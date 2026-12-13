@@ -1,9 +1,9 @@
-# Runout
+# Endgroove
 
 Vinyl record photo scanner, liner-notes companion, cross-device `@username` shelf, and multi-user **Sign in with Discogs** (OAuth 1.0a) sync & import.
 
 ## 1. Deploy to Netlify
-Upload the contents of `runout/` to your public GitHub repo and connect it to Netlify. Never commit keys or tokens to GitHub.
+Upload the contents of `endgroove/` to your public GitHub repo and connect it to Netlify. Never commit keys or tokens to GitHub.
 
 ## 2. Enable Real Album Photo Recognition (1-Time Setup)
 1. Get a free Gemini API key at https://aistudio.google.com/apikey.
