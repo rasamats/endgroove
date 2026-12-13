@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "@netlify/blobs": "^8.0.0"
+    "@netlify/blobs": "^8.0.0",
+    "@netlify/identity": "latest"
   },
   "scripts": {
     "test": "node --test tests/integration.test.mjs",

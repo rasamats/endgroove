@@ -2,6 +2,18 @@ import crypto from "node:crypto";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-2.5-flash-lite"
+];
+
+function getGeminiModelCandidates() {
+  const custom = (process.env.GEMINI_MODEL || "").trim();
+  const list = custom ? [custom, ...DEFAULT_GEMINI_MODELS] : [...DEFAULT_GEMINI_MODELS];
+  return [...new Set(list.filter(Boolean))];
+}
+
 function buildDiscogsAuth({ token, oauthToken, oauthTokenSecret }) {
   const consumerKey = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
   const consumerSecret = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
@@ -24,17 +36,402 @@ function parseScore(v) {
   return 8.5;
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractResponseText(gemData) {
+  const parts = gemData?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return "";
+  // Skip internal reasoning/thought parts emitted by thinking-enabled models
+  const visible = parts
+    .filter(p => p && !p.thought && typeof p.text === "string" && p.text.trim())
+    .map(p => p.text)
+    .join("\n")
+    .trim();
+  if (visible) return visible;
+  const firstText = parts.find(p => p && typeof p.text === "string");
+  return firstText ? firstText.text.trim() : "";
+}
+
+function parseGeminiJson(rawText) {
+  const cleaned = String(rawText || "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  if (!cleaned) throw new Error("Empty model response");
+  try {
+    return JSON.parse(cleaned);
+  } catch (e) {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw e;
+  }
+}
+
+async function callGeminiWithFallback({ geminiKey, parts }) {
+  const models = getGeminiModelCandidates();
+  let lastError = "Gemini API request failed";
+  let lastStatus = 502;
+
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    try {
+      const gemRes = await fetchWithTimeout(
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              responseMimeType: "application/json"
+            }
+          })
+        },
+        14000
+      );
+
+      const gemData = await gemRes.json().catch(() => ({}));
+      if (!gemRes.ok) {
+        const msg = (gemData.error && gemData.error.message) || `Gemini API error (${gemRes.status})`;
+        lastError = `${model}: ${msg}`;
+        lastStatus = gemRes.status;
+        // Retry next model on model-not-found / unsupported / rate-limit / server error
+        if ([400, 404, 429, 500, 502, 503, 504].includes(gemRes.status)) {
+          continue;
+        }
+        break;
+      }
+
+      const rawText = extractResponseText(gemData);
+      const info = parseGeminiJson(rawText);
+      if (info && typeof info === "object") {
+        return { ok: true, info, model };
+      }
+      lastError = `${model}: returned non-object JSON`;
+    } catch (err) {
+      const isAbort = err && (err.name === "AbortError" || /aborted/i.test(String(err.message)));
+      lastError = `${model}: ${isAbort ? "request timed out" : (err.message || "request failed")}`;
+      lastStatus = isAbort ? 504 : 502;
+    }
+  }
+
+  return { ok: false, error: lastError, status: lastStatus };
+}
+
+async function fetchItunesEnrichment(artist, title) {
+  try {
+    const itRes = await fetchWithTimeout(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`)}&entity=album&limit=3`,
+      {},
+      4500
+    );
+    if (!itRes.ok) return null;
+    const itData = await itRes.json().catch(() => ({}));
+    const hit = (itData.results && itData.results[0]) || null;
+    if (!hit) return null;
+    return {
+      albumUrl: hit.collectionViewUrl || null,
+      artistUrl: hit.artistViewUrl || null,
+      albumId: hit.collectionId ? String(hit.collectionId) : null,
+      artistId: hit.artistId ? String(hit.artistId) : null,
+      cover: hit.artworkUrl100 ? hit.artworkUrl100.replace("100x100", "600x600") : null
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchDiscogsSearchHit(artist, title, authOpts) {
+  try {
+    const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
+    const auth = buildDiscogsAuth(authOpts);
+    if (auth) dHeaders["Authorization"] = auth;
+    const dRes = await fetchWithTimeout(
+      `https://api.discogs.com/database/search?q=${encodeURIComponent(`${artist} ${title}`)}&type=release&format=vinyl&per_page=3`,
+      { headers: dHeaders },
+      4500
+    );
+    if (!dRes.ok) return null;
+    const dData = await dRes.json().catch(() => ({}));
+    return (dData.results && dData.results[0]) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchDiscogsReleaseFallback(releaseId, authOpts) {
+  if (!releaseId) return null;
+  try {
+    const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
+    const auth = buildDiscogsAuth(authOpts);
+    if (auth) dHeaders["Authorization"] = auth;
+    const res = await fetchWithTimeout(
+      `https://api.discogs.com/releases/${encodeURIComponent(String(releaseId))}`,
+      { headers: dHeaders },
+      5000
+    );
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchWikipediaExtractForLang(artist, title, wikiLang) {
+  const safeLang = /^[a-z]{2,3}$/i.test(String(wikiLang || "")) ? String(wikiLang).toLowerCase() : "en";
+  const base = `https://${safeLang}.wikipedia.org/w/api.php`;
+  const cleanTitle = String(title || "").trim();
+  const cleanArtist = String(artist || "").replace(/\s*\(\d+\)$/, "").trim();
+  const searchQueries = [
+    `${cleanTitle} ${cleanArtist} album`,
+    `${cleanTitle} (${cleanArtist} album)`,
+    `${cleanTitle} ${cleanArtist}`
+  ];
+
+  const headers = { "User-Agent": USER_AGENT, "Accept": "application/json" };
+  let pageTitle = null;
+
+  for (const q of searchQueries) {
+    try {
+      const sUrl = `${base}?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=5&format=json`;
+      const sRes = await fetchWithTimeout(sUrl, { headers }, 4500);
+      if (!sRes.ok) continue;
+      const sData = await sRes.json().catch(() => ({}));
+      const hits = sData?.query?.search || [];
+      if (!hits.length) continue;
+
+      const titleLower = cleanTitle.toLowerCase();
+      const artistLower = cleanArtist.toLowerCase();
+      const scored = hits.map(h => {
+        const t = String(h.title || "").toLowerCase();
+        const sn = String(h.snippet || "").toLowerCase();
+        let score = 0;
+        if (t.includes(titleLower)) score += 4;
+        if (t.includes("album") || sn.includes("album") || sn.includes("альбом") || sn.includes("álbum")) score += 3;
+        if (artistLower && (t.includes(artistLower) || sn.includes(artistLower))) score += 3;
+        if (t.includes("(song)") || t.includes("(film)") || t.includes("(novel)")) score -= 5;
+        return { title: h.title, score };
+      }).sort((a, b) => b.score - a.score);
+
+      if (scored[0] && scored[0].score >= 3) {
+        pageTitle = scored[0].title;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  if (!pageTitle) return null;
+
+  try {
+    const eUrl = `${base}?action=query&prop=extracts|info&inprop=url&exintro=1&explaintext=1&redirects=1&titles=${encodeURIComponent(pageTitle)}&format=json`;
+    const eRes = await fetchWithTimeout(eUrl, { headers }, 4500);
+    if (!eRes.ok) return null;
+    const eData = await eRes.json().catch(() => ({}));
+    const pages = eData?.query?.pages || {};
+    const page = Object.values(pages)[0];
+    if (!page || page.missing || !page.extract) return null;
+    const paragraphs = String(page.extract)
+      .split(/\n+/)
+      .map(p => p.trim())
+      .filter(p => p.length > 35)
+      .slice(0, 3);
+    if (!paragraphs.length) return null;
+    return {
+      title: page.title || pageTitle,
+      url: page.fullurl || `https://${safeLang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, "_"))}`,
+      paragraphs,
+      lang: safeLang
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchWikipediaAlbumStory(artist, title, language) {
+  const shortLang = String(language || "en").split("-")[0].toLowerCase();
+  if (shortLang && shortLang !== "en") {
+    const localized = await fetchWikipediaExtractForLang(artist, title, shortLang);
+    if (localized) return localized;
+  }
+  return await fetchWikipediaExtractForLang(artist, title, "en");
+}
+
+function buildFallbackStoryAlbum({
+  reqArtist,
+  reqTitle,
+  reqYear,
+  reqLabel,
+  reqCatalogNo,
+  reqReleaseId,
+  language,
+  wiki,
+  discogsRel,
+  discogsHit,
+  itunes
+}) {
+  const relId = reqReleaseId ? String(reqReleaseId) : (discogsHit && discogsHit.id ? String(discogsHit.id) : "");
+  const masterId = (discogsRel && discogsRel.master_id)
+    ? String(discogsRel.master_id)
+    : (discogsHit && discogsHit.master_id ? String(discogsHit.master_id) : "");
+  const id = relId ? `discogs-${relId}` : `scan-${Date.now()}`;
+
+  const year = String(
+    (discogsRel && (discogsRel.year || discogsRel.released)) ||
+    reqYear ||
+    (discogsHit && discogsHit.year) ||
+    "Unknown"
+  );
+  const label =
+    (discogsRel && Array.isArray(discogsRel.labels) && discogsRel.labels[0] && discogsRel.labels[0].name) ||
+    reqLabel ||
+    (discogsHit && Array.isArray(discogsHit.label) ? discogsHit.label[0] : "Vinyl LP");
+  const catalogNo =
+    (discogsRel && Array.isArray(discogsRel.labels) && discogsRel.labels[0] && discogsRel.labels[0].catno && discogsRel.labels[0].catno !== "none" ? discogsRel.labels[0].catno : "") ||
+    reqCatalogNo ||
+    (discogsHit && discogsHit.catno) ||
+    (relId ? `r${relId}` : "LP");
+
+  const genres = []
+    .concat(Array.isArray(discogsRel?.genres) ? discogsRel.genres : [])
+    .concat(Array.isArray(discogsRel?.styles) ? discogsRel.styles : []);
+  const genre = genres.slice(0, 2).join(" · ") || "Vinyl";
+
+  const cover =
+    (discogsRel && Array.isArray(discogsRel.images) && discogsRel.images[0] && discogsRel.images[0].uri) ||
+    (discogsHit && discogsHit.cover_image && !discogsHit.cover_image.includes("spacer.gif") ? discogsHit.cover_image : "") ||
+    (itunes && itunes.cover) ||
+    "";
+
+  const storyParagraphs = [];
+  if (wiki && Array.isArray(wiki.paragraphs) && wiki.paragraphs.length) {
+    storyParagraphs.push(...wiki.paragraphs);
+  }
+  if (discogsRel && typeof discogsRel.notes === "string" && discogsRel.notes.trim().length > 25) {
+    const cleanNotes = discogsRel.notes.replace(/\r\n/g, "\n").trim().slice(0, 650);
+    if (!storyParagraphs.length || storyParagraphs.length < 2) {
+      storyParagraphs.push(`Pressing & Sleeve Notes (Discogs): ${cleanNotes}`);
+    }
+  }
+
+  const tracks = Array.isArray(discogsRel?.tracklist)
+    ? discogsRel.tracklist.filter(tr => tr.type_ !== "heading").map((tr, i) => ({
+        side: tr.position || String(i + 1),
+        title: tr.title || "Track",
+        length: tr.duration || ""
+      }))
+    : [];
+
+  const extraPersonnel = Array.isArray(discogsRel?.extraartists)
+    ? discogsRel.extraartists.slice(0, 14).map(p => ({
+        name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
+        role: p.role || "Credit",
+        note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
+      }))
+    : [];
+  const personnel = [
+    { name: reqArtist, role: "Primary Artist", note: "Main release artist" },
+    ...extraPersonnel
+  ];
+
+  const identifiers = Array.isArray(discogsRel?.identifiers)
+    ? discogsRel.identifiers.filter(idItem => idItem && idItem.value).slice(0, 6).map(idItem => `${idItem.type}: ${idItem.value}`)
+    : [];
+
+  const avgRating = discogsRel?.community?.rating?.average;
+  const score10 = avgRating ? Math.round(avgRating * 2 * 10) / 10 : null;
+
+  const firstSentence = storyParagraphs[0]
+    ? (storyParagraphs[0].split(/(?<=[.!?])\s+/)[0] || storyParagraphs[0]).slice(0, 150)
+    : `${reqArtist} — ${reqTitle} (${year})`;
+
+  const secondParagraph = storyParagraphs[1] || "";
+
+  return {
+    id,
+    title: reqTitle,
+    artist: reqArtist,
+    year,
+    label,
+    catalogNo,
+    genre,
+    cover,
+    accent: "#f59e0b",
+    tagline: firstSentence,
+    story: storyParagraphs,
+    sessionFacts: [
+      { label: "Released", value: (discogsRel && (discogsRel.released_formatted || discogsRel.released)) || year || "Unknown" },
+      { label: "Label", value: label || "Vinyl LP" },
+      { label: "Origin", value: (discogsRel && discogsRel.country) || "—" },
+      { label: "Catalog #", value: catalogNo || "—" }
+    ],
+    historicalImportance: secondParagraph || (wiki ? `Documented on Wikipedia (${wiki.title}) and cataloged on Discogs.` : `Cataloged on Discogs${relId ? ` as release #${relId}` : ""}.`),
+    titleOrigin: `Released by ${reqArtist}${year && year !== "Unknown" ? ` in ${year}` : ""}${label ? ` on ${label}` : ""}.`,
+    genreInfluence: genres.length ? `Filed under ${genres.join(", ")}.` : `Filed under ${genre}.`,
+    recordingNotes: (discogsRel && discogsRel.notes) ? discogsRel.notes.slice(0, 500) : (wiki ? `Source: Wikipedia (${wiki.title}).` : ""),
+    personnel,
+    tracks,
+    bestPressings: relId ? [{
+      name: `${year !== "Unknown" ? year + " " : ""}${label} (${catalogNo})`.trim(),
+      note: "Matched Discogs vinyl pressing.",
+      discogsUrl: `https://www.discogs.com/release/${relId}`
+    }] : [],
+    ratings: {
+      historic: {
+        score: score10,
+        note: avgRating ? `Derived from Discogs community rating (${Number(avgRating).toFixed(2)}/5).` : "Open Discogs below for collector ratings."
+      },
+      audiophile: {
+        score: score10,
+        note: "Pressing evaluation based on Discogs collector feedback."
+      }
+    },
+    pressing: {
+      editionName: `${year !== "Unknown" ? year + " " : ""}${label}`.trim(),
+      runoutSample: identifiers.find(x => /matrix|runout/i.test(x)) || catalogNo || "—",
+      catalog: catalogNo || "—",
+      country: (discogsRel && discogsRel.country) || "—",
+      plants: label || "—",
+      hallmarks: identifiers.length ? identifiers : ["Check matrix/runout and center label text to confirm pressing."],
+      marketRange: discogsRel && discogsRel.lowest_price != null
+        ? `From $${Number(discogsRel.lowest_price).toFixed(2)} (${discogsRel.num_for_sale || 0} for sale on Discogs)`
+        : "Tap Marketplace below for live pricing",
+      versionsCount: masterId ? `Master #${masterId} on Discogs` : (relId ? `Release #${relId} on Discogs` : "Vinyl LP")
+    },
+    similarAlbums: [],
+    discogs: {
+      masterUrl: masterId ? `https://www.discogs.com/master/${masterId}` : (relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${reqArtist} ${reqTitle}`)}&type=master`),
+      releaseUrl: relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${reqArtist} ${reqTitle}`)}&type=release`,
+      marketplaceUrl: relId ? `https://www.discogs.com/sell/release/${relId}?ev=rb` : `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${reqArtist} ${reqTitle}`)}&format=Vinyl`,
+      releaseId: relId,
+      releaseLabel: relId ? `${label} ${catalogNo} [r${relId}]`.trim() : `${reqArtist} — ${reqTitle}`
+    },
+    appleMusic: {
+      albumId: itunes ? itunes.albumId : null,
+      artistId: itunes ? itunes.artistId : null,
+      albumUrl: itunes ? itunes.albumUrl : null,
+      artistUrl: itunes ? itunes.artistUrl : null
+    },
+    isDiscogsImport: true,
+    storyLoaded: storyParagraphs.length > 0 || tracks.length > 0,
+    storyLang: language,
+    storySource: wiki ? "wikipedia+discogs" : "discogs"
+  };
+}
+
 export default async (req) => {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
-  }
-
-  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (!geminiKey) {
-    return Response.json(
-      { ok: false, needsApiKey: true, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables." },
-      { status: 501 }
-    );
   }
 
   let body;
@@ -67,6 +464,17 @@ export default async (req) => {
   }
   if (isStoryOnly && (!reqArtist || !reqTitle)) {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
+  }
+
+  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const authOpts = { token, oauthToken, oauthTokenSecret };
+
+  // Photo scanning requires Gemini Vision; story mode gracefully falls back to Wikipedia + Discogs if GEMINI_API_KEY is absent
+  if (!geminiKey && !isStoryOnly) {
+    return Response.json(
+      { ok: false, needsApiKey: true, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables." },
+      { status: 501 }
+    );
   }
 
   const schemaSpec = `Return ONLY valid JSON with this exact schema (no markdown fences):
@@ -127,86 +535,89 @@ ${schemaSpec}`;
   }
 
   try {
-    const gemRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            response_mime_type: "application/json",
-            temperature: 0.25
-          }
-        })
-      }
-    );
+    let gemResult = { ok: false, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables.", status: 501 };
+    let itunesPromise = null;
+    let discogsSearchPromise = null;
 
-    const gemData = await gemRes.json().catch(() => ({}));
-    if (!gemRes.ok) {
+    if (isStoryOnly) {
+      // Run Apple Music (and Discogs search if needed) in parallel with Gemini so total latency stays fast
+      itunesPromise = fetchItunesEnrichment(reqArtist, reqTitle);
+      if (!reqReleaseId) {
+        discogsSearchPromise = fetchDiscogsSearchHit(reqArtist, reqTitle, authOpts);
+      }
+    }
+
+    if (geminiKey) {
+      gemResult = await callGeminiWithFallback({ geminiKey, parts });
+    }
+
+    if (!gemResult.ok) {
+      if (isStoryOnly) {
+        // Graceful live fallback: Wikipedia + Discogs release notes so "Load Full Story" works even without Gemini
+        const [wiki, discogsRel, discogsHit, itunes] = await Promise.all([
+          fetchWikipediaAlbumStory(reqArtist, reqTitle, language),
+          fetchDiscogsReleaseFallback(reqReleaseId, authOpts),
+          discogsSearchPromise || Promise.resolve(null),
+          itunesPromise || Promise.resolve(null)
+        ]);
+
+        const fallbackAlbum = buildFallbackStoryAlbum({
+          reqArtist,
+          reqTitle,
+          reqYear,
+          reqLabel,
+          reqCatalogNo,
+          reqReleaseId,
+          language,
+          wiki,
+          discogsRel,
+          discogsHit,
+          itunes
+        });
+
+        const notice = !geminiKey
+          ? "Loaded liner story from Wikipedia & Discogs (add GEMINI_API_KEY in Netlify for AI deep-dive notes)."
+          : `Loaded liner story from Wikipedia & Discogs (Gemini fallback: ${gemResult.error}).`;
+
+        if (fallbackAlbum.story.length > 0 || fallbackAlbum.tracks.length > 0) {
+          return Response.json({
+            ok: true,
+            storySource: fallbackAlbum.storySource,
+            notice,
+            needsApiKey: !geminiKey,
+            album: fallbackAlbum
+          });
+        }
+      }
+
       return Response.json(
-        { ok: false, error: (gemData.error && gemData.error.message) || `Vision API error (${gemRes.status})` },
-        { status: 502 }
+        {
+          ok: false,
+          needsApiKey: !geminiKey,
+          error: gemResult.error || "Story generation failed"
+        },
+        { status: !geminiKey ? 501 : (gemResult.status === 504 ? 504 : 502) }
       );
     }
 
-    const rawText = gemData.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-    const info = JSON.parse(cleaned);
-
+    const info = gemResult.info;
     const finalArtist = (info && info.artist) || reqArtist;
     const finalTitle = (info && info.title) || reqTitle;
     if (!finalTitle || !finalArtist) {
       return Response.json({ ok: false, error: "Could not recognize a vinyl album." }, { status: 422 });
     }
 
-    // Enrich with Discogs Release ID & URLs (skip search if releaseId already provided)
-    let discogsHit = null;
-    if (!reqReleaseId) {
-      try {
-        const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
-        const auth = buildDiscogsAuth({ token, oauthToken, oauthTokenSecret });
-        if (auth) dHeaders["Authorization"] = auth;
-        const dRes = await fetch(
-          `https://api.discogs.com/database/search?q=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&type=release&format=vinyl&per_page=3`,
-          { headers: dHeaders }
-        );
-        if (dRes.ok) {
-          const dData = await dRes.json();
-          discogsHit = (dData.results && dData.results[0]) || null;
-        }
-      } catch (e) {}
-    }
-
-    // Enrich with direct Apple Music URLs
-    let appleAlbumUrl = null;
-    let appleArtistUrl = null;
-    let appleAlbumId = null;
-    let appleArtistId = null;
-    let itunesCover = null;
-    try {
-      const itRes = await fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&entity=album&limit=3`
-      );
-      if (itRes.ok) {
-        const itData = await itRes.json();
-        const hit = (itData.results && itData.results[0]) || null;
-        if (hit) {
-          appleAlbumUrl = hit.collectionViewUrl || null;
-          appleArtistUrl = hit.artistViewUrl || null;
-          appleAlbumId = hit.collectionId ? String(hit.collectionId) : null;
-          appleArtistId = hit.artistId ? String(hit.artistId) : null;
-          itunesCover = hit.artworkUrl100 ? hit.artworkUrl100.replace("100x100", "600x600") : null;
-        }
-      }
-    } catch (e) {}
+    const [discogsHit, itunes] = await Promise.all([
+      discogsSearchPromise || (!reqReleaseId ? fetchDiscogsSearchHit(finalArtist, finalTitle, authOpts) : Promise.resolve(null)),
+      itunesPromise || fetchItunesEnrichment(finalArtist, finalTitle)
+    ]);
 
     const relId = reqReleaseId ? String(reqReleaseId) : (discogsHit && discogsHit.id ? String(discogsHit.id) : "");
     const masterId = discogsHit && discogsHit.master_id ? String(discogsHit.master_id) : "";
     const id = relId ? `discogs-${relId}` : `scan-${Date.now()}`;
     const cover = (discogsHit && discogsHit.cover_image && !discogsHit.cover_image.includes("spacer.gif"))
       ? discogsHit.cover_image
-      : (itunesCover || "");
+      : ((itunes && itunes.cover) || "");
 
     const storyArr = Array.isArray(info.story)
       ? info.story.filter(Boolean)
@@ -274,17 +685,18 @@ ${schemaSpec}`;
         releaseLabel: relId ? `${info.label || reqLabel || "Discogs"} ${info.catalogNo || reqCatalogNo || ""} [r${relId}]`.trim() : `${finalArtist} — ${finalTitle}`
       },
       appleMusic: {
-        albumId: appleAlbumId,
-        artistId: appleArtistId,
-        albumUrl: appleAlbumUrl,
-        artistUrl: appleArtistUrl
+        albumId: itunes ? itunes.albumId : null,
+        artistId: itunes ? itunes.artistId : null,
+        albumUrl: itunes ? itunes.albumUrl : null,
+        artistUrl: itunes ? itunes.artistUrl : null
       },
       isDiscogsImport: true,
       storyLoaded: true,
-      storyLang: language
+      storyLang: language,
+      storySource: `gemini:${gemResult.model}`
     };
 
-    return Response.json({ ok: true, album });
+    return Response.json({ ok: true, storySource: `gemini:${gemResult.model}`, model: gemResult.model, album });
   } catch (err) {
     return Response.json({ ok: false, error: err.message || "Story generation failed" }, { status: 500 });
   }

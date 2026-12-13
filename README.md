@@ -25,15 +25,21 @@ iPhone-first vinyl record scanner, liner-notes companion, My Shelf & Crates orga
 | --- | --- |
 | `GEMINI_API_KEY` | Enables Cover Art, Label/Deadwax, and AI liner-notes generation (`identify.mjs`) |
 
-### User Accounts (Apple, Google, Facebook & Email/Password)
+### User Accounts & Netlify Identity User Management
+
+Endgroove integrates directly with **Netlify Identity** (free on all Netlify plans):
+
+1. Open **Netlify Dashboard → Project configuration → Identity** and click **Enable Identity**.
+2. **Email & Password** sign-up, login, email confirmation links (`#confirmation_token`), **Forgot Password** resets (`#recovery_token`), **Invite-Only** onboarding (`#invite_token`), role badges (`app_metadata.roles`), and **Nickname / Avatar** updates (`user_metadata`) automatically route through Netlify Identity — manage all users directly in **Netlify Dashboard → Identity**.
+3. **Google Sign-In**: Enable **Google** under **Netlify Dashboard → Identity → External providers** (zero env vars needed), or set `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` for custom Google OAuth.
+4. **Apple & Facebook Sign-In**: Configure the OAuth env vars below — signed-in Apple & Facebook users are **automatically mirrored into Netlify Identity** via `@netlify/identity`'s `admin` API so every collector appears in your Netlify Users dashboard.
+
 | Variable | Purpose |
 | --- | --- |
-| `AUTH_SESSION_SECRET` | Secret for signing 30-day HMAC-SHA256 session tokens (`auth.mjs`) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Enables **Continue with Google** (Callback: `https://<your-site>/.netlify/functions/auth?action=callback&provider=google`) |
-| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Enables **Continue with Facebook** (Callback: `https://<your-site>/.netlify/functions/auth?action=callback&provider=facebook`) |
+| `AUTH_SESSION_SECRET` | Secret for signing session/OAuth state tokens (`auth.mjs`) |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Enables **Continue with Apple** (Callback: `https://<your-site>/.netlify/functions/auth?action=callback&provider=apple`) |
-
-> Email & Password sign-in/sign-up works immediately on Netlify with zero extra OAuth configuration.
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Enables **Continue with Facebook** (Callback: `https://<your-site>/.netlify/functions/auth?action=callback&provider=facebook`) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional custom Google OAuth override (not needed if Google is enabled inside Netlify Identity) |
 
 ### Discogs & Live Vinyl Prices (Optional)
 | Variable | Purpose |

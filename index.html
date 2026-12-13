@@ -392,7 +392,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "4344d5ed61f3c81694533f29cad13fa1a01201ef";
+    const BUILD_COMMIT_SHA = "79ddd5476d33dfea4d08f83d944217f821630b22";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2437,6 +2437,10 @@
       username: "", // active signed-in handle only (never arbitrary username login)
       authUser: null, // { id, email, name, nickname, handle, provider, avatarUrl }
       authToken: "",
+      authRefreshToken: "",
+      authInfoNotice: "",
+      authActionToken: "",
+      authActionType: "", // "recovery" | "invite"
       authPanelMode: "signin", // 'signin' | 'signup'
       authEmailDraft: "",
       authPasswordDraft: "",
@@ -2483,6 +2487,7 @@
       manualLookupBusy: false,
       manualLookupResults: [],
       storyLoadingId: null,
+      storyNoticeById: {},
       isScanning: false
     };
 
@@ -2638,7 +2643,12 @@
 
     function canCallCloudApi() {
       try {
-        return window.location.protocol === "https:" && Boolean(window.location.hostname) && !window.location.hostname.includes("googleusercontent");
+        const host = window.location.hostname || "";
+        const proto = window.location.protocol || "";
+        if (!host || host.includes("googleusercontent")) return false;
+        if (proto === "https:") return true;
+        if (proto === "http:" && (host === "localhost" || host === "127.0.0.1")) return true;
+        return false;
       } catch (e) {
         return false;
       }
@@ -3138,7 +3148,8 @@
         if (state.authUser && state.authToken) {
           localStorage.setItem("endgroove_auth_session_v1", JSON.stringify({
             user: state.authUser,
-            token: state.authToken
+            token: state.authToken,
+            refreshToken: state.authRefreshToken || ""
           }));
           localStorage.setItem("endgroove_active_user_v1", state.authUser.handle || "");
         } else {
@@ -3160,6 +3171,7 @@
             avatarUrl: parsed.user.avatarUrl || ""
           };
           state.authToken = parsed.token;
+          state.authRefreshToken = parsed.refreshToken || "";
           state.username = sanitizeUsername(state.authUser.handle || "");
           return state.authUser;
         }
@@ -3167,22 +3179,29 @@
       return null;
     }
 
-    function applySignedInUser(user, token, { carryGuestShelf = true, silent = false } = {}) {
+    function applySignedInUser(user, token, { carryGuestShelf = true, silent = false, refreshToken = "" } = {}) {
       const handle = sanitizeUsername(user.handle || user.nickname || user.name || (user.email ? user.email.split("@")[0] : "")) || `collector_${Date.now().toString(36).slice(-4)}`;
       const cleanUser = {
         id: user.id || `usr_${handle}`,
+        identityId: user.identityId || "",
         email: String(user.email || "").toLowerCase(),
         name: user.name || user.nickname || handle,
         nickname: sanitizeNickname(user.nickname || user.name || handle) || handle,
         handle,
         provider: user.provider || "email",
-        avatarUrl: user.avatarUrl || ""
+        avatarUrl: user.avatarUrl || "",
+        roles: Array.isArray(user.roles) ? user.roles : [],
+        managedBy: user.managedBy || ""
       };
       const prevCrate = [...state.crateIds];
       const prevDiscogs = [...state.discogsCollectionIds];
 
       state.authUser = cleanUser;
       state.authToken = token || `local_${Date.now()}`;
+      state.authRefreshToken = refreshToken || state.authRefreshToken || "";
+      state.authInfoNotice = "";
+      state.authActionToken = "";
+      state.authActionType = "";
       state.username = handle;
       state.showAuthModal = false;
       state.authError = "";
@@ -3209,8 +3228,20 @@
     }
 
     function signOutUser() {
+      const prevToken = state.authToken;
+      if (prevToken && canCallCloudApi()) {
+        fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${prevToken}` },
+          body: JSON.stringify({ action: "logout", token: prevToken })
+        }).catch(() => {});
+      }
       state.authUser = null;
       state.authToken = "";
+      state.authRefreshToken = "";
+      state.authInfoNotice = "";
+      state.authActionToken = "";
+      state.authActionType = "";
       state.username = "";
       state.editingProfile = false;
       state.authError = "";
@@ -3290,9 +3321,18 @@
             })
           });
           const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok && data.user) {
+          if (res.ok && data.ok && data.confirmationRequired) {
             state.authBusy = false;
-            applySignedInUser(data.user, data.token);
+            state.authError = "";
+            state.authInfoNotice = data.message || "Check your email inbox to confirm your account before signing in.";
+            state.authPanelMode = "signin";
+            state.authPasswordDraft = "";
+            render();
+            return { ok: true, confirmationRequired: true, message: state.authInfoNotice };
+          }
+          if (res.ok && data.ok && data.user && data.token) {
+            state.authBusy = false;
+            applySignedInUser(data.user, data.token, { refreshToken: data.refreshToken || "" });
             return { ok: true, user: state.authUser };
           }
           if (res.status !== 404 && res.status !== 502) {
@@ -3450,9 +3490,107 @@
       return true;
     }
 
+    async function requestPasswordRecovery(emailRaw) {
+      const cleanEmail = String(emailRaw !== undefined ? emailRaw : state.authEmailDraft || "").trim().toLowerCase();
+      if (!isValidEmailAddress(cleanEmail)) {
+        state.authError = "Please enter a valid email address.";
+        render();
+        return { ok: false, error: state.authError };
+      }
+      state.authBusy = true;
+      state.authError = "";
+      state.authInfoNotice = "";
+      render();
+      if (!canCallCloudApi()) {
+        state.authBusy = false;
+        state.authInfoNotice = "Password recovery emails are sent by Netlify Identity on your deployed site.";
+        render();
+        return { ok: true, preview: true };
+      }
+      try {
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "recover", email: cleanEmail })
+        });
+        const data = await res.json().catch(() => ({}));
+        state.authBusy = false;
+        if (res.ok && data.ok) {
+          state.authInfoNotice = data.message || "If an account exists for that email, a reset link has been sent.";
+          state.authPanelMode = "signin";
+          render();
+          return { ok: true, message: state.authInfoNotice };
+        }
+        state.authError = data.error || "Could not send password reset email.";
+        render();
+        return { ok: false, error: state.authError };
+      } catch (e) {
+        state.authBusy = false;
+        state.authError = "Network error while requesting password reset.";
+        render();
+        return { ok: false, error: state.authError };
+      }
+    }
+
+    async function completeIdentityTokenAuth({ type = state.authActionType, token = state.authActionToken, password, nickname } = {}) {
+      const cleanType = ["signup", "recovery", "invite"].includes(String(type || "").toLowerCase()) ? String(type).toLowerCase() : "signup";
+      const cleanTok = String(token || "").trim();
+      const rawPw = password !== undefined ? String(password) : String(state.authPasswordDraft || "");
+      const cleanNick = nickname !== undefined ? sanitizeNickname(nickname) : sanitizeNickname(state.authNicknameDraft || "");
+
+      if (!cleanTok) {
+        state.authError = "Missing verification token.";
+        render();
+        return { ok: false, error: state.authError };
+      }
+      if ((cleanType === "recovery" || cleanType === "invite") && rawPw.length < 8) {
+        state.authError = "Password must be at least 8 characters.";
+        render();
+        return { ok: false, error: state.authError };
+      }
+
+      state.authBusy = true;
+      state.authError = "";
+      render();
+      try {
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "verify",
+            type: cleanType,
+            token: cleanTok,
+            password: rawPw || undefined,
+            nickname: cleanNick || undefined
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        state.authBusy = false;
+        if (res.ok && data.ok && data.user && data.token) {
+          state.authPanelMode = "signin";
+          applySignedInUser(data.user, data.token, { refreshToken: data.refreshToken || "" });
+          showToast(cleanType === "recovery" ? "Password updated & signed in!" : "Account verified & signed in!");
+          return { ok: true, user: state.authUser };
+        }
+        state.authError = data.error || "Verification link is invalid or expired.";
+        state.showAuthModal = true;
+        render();
+        return { ok: false, error: state.authError };
+      } catch (e) {
+        state.authBusy = false;
+        state.authError = "Could not verify link. Please try again.";
+        state.showAuthModal = true;
+        render();
+        return { ok: false, error: state.authError };
+      }
+    }
+
     function handleAuthOAuthHash() {
       try {
         const hash = window.location.hash || "";
+        if (!hash || hash.length < 2) return false;
+
+        // 1. Endgroove custom OAuth callback (#auth=<base64url>)
         if (hash.startsWith("#auth=")) {
           const b64 = hash.slice("#auth=".length).replace(/-/g, "+").replace(/_/g, "/");
           const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
@@ -3462,9 +3600,70 @@
             state.showAuthModal = true;
             setTimeout(() => showToast(decoded.error), 250);
           } else if (decoded && decoded.user && decoded.token) {
-            applySignedInUser(decoded.user, decoded.token, { carryGuestShelf: true, silent: true });
+            applySignedInUser(decoded.user, decoded.token, { carryGuestShelf: true, silent: true, refreshToken: decoded.refreshToken || "" });
             setTimeout(() => showToast(`Signed in with ${(AUTH_PROVIDER_META[decoded.user.provider]?.label) || "Endgroove"} as ${decoded.user.nickname || decoded.user.name}`), 250);
           }
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          return true;
+        }
+
+        // 2. Netlify Identity callbacks (#access_token, #confirmation_token, #recovery_token, #invite_token)
+        const params = new URLSearchParams(hash.slice(1));
+        const accessTok = params.get("access_token");
+        const refreshTok = params.get("refresh_token") || "";
+        const confirmTok = params.get("confirmation_token");
+        const recoveryTok = params.get("recovery_token");
+        const inviteTok = params.get("invite_token");
+        const errDesc = params.get("error_description") || params.get("error");
+
+        if (errDesc) {
+          state.authError = errDesc;
+          state.showAuthModal = true;
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          return true;
+        }
+
+        if (accessTok) {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          if (canCallCloudApi()) {
+            fetch("/.netlify/functions/auth", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessTok}` },
+              body: JSON.stringify({ action: "me", token: accessTok, refreshToken: refreshTok })
+            })
+              .then(r => r.json().then(d => ({ ok: r.ok, d })))
+              .then(({ ok, d }) => {
+                if (ok && d && d.ok && d.user) {
+                  applySignedInUser(d.user, d.token || accessTok, { carryGuestShelf: true, silent: true, refreshToken: d.refreshToken || refreshTok });
+                  showToast(`Signed in via Netlify Identity as ${d.user.nickname || d.user.name}`);
+                } else {
+                  state.authError = (d && d.error) || "Could not complete Netlify Identity sign-in.";
+                  state.showAuthModal = true;
+                  render();
+                }
+              })
+              .catch(() => {});
+          }
+          return true;
+        }
+
+        if (confirmTok) {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          if (canCallCloudApi()) {
+            completeIdentityTokenAuth({ type: "signup", token: confirmTok });
+          }
+          return true;
+        }
+
+        if (recoveryTok || inviteTok) {
+          state.authActionType = recoveryTok ? "recovery" : "invite";
+          state.authActionToken = recoveryTok || inviteTok;
+          state.authPanelMode = state.authActionType;
+          state.authError = "";
+          state.authInfoNotice = recoveryTok
+            ? "Choose a new password to finish recovering your Netlify Identity account."
+            : "You've been invited to Endgroove! Set a nickname and password to activate your account.";
+          state.showAuthModal = true;
           window.history.replaceState(null, "", window.location.pathname + window.location.search);
           return true;
         }
@@ -4386,6 +4585,72 @@
       showToast(`Matched "${albumObj.title}"`);
     }
 
+    function escapeStoryText(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function fetchBrowserWikipediaStory(artist, title, language) {
+      const cleanTitle = String(title || "").trim();
+      const cleanArtist = String(artist || "").replace(/\s*\(\d+\)$/, "").trim();
+      if (!cleanTitle) return null;
+      const shortLang = String(language || "en").split("-")[0].toLowerCase();
+      const langsToTry = (shortLang && shortLang !== "en" && /^[a-z]{2,3}$/.test(shortLang)) ? [shortLang, "en"] : ["en"];
+
+      for (const wl of langsToTry) {
+        const base = `https://${wl}.wikipedia.org/w/api.php`;
+        const queries = [`${cleanTitle} ${cleanArtist} album`, `${cleanTitle} ${cleanArtist}`];
+        let matchedTitle = null;
+        for (const q of queries) {
+          try {
+            const sRes = await fetch(`${base}?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=5&format=json&origin=*`);
+            if (!sRes.ok) continue;
+            const sData = await sRes.json();
+            const hits = (sData && sData.query && sData.query.search) || [];
+            if (!hits.length) continue;
+            const tl = cleanTitle.toLowerCase();
+            const al = cleanArtist.toLowerCase();
+            const ranked = hits.map(h => {
+              const t = String(h.title || "").toLowerCase();
+              const sn = String(h.snippet || "").toLowerCase();
+              let score = 0;
+              if (t.includes(tl)) score += 4;
+              if (t.includes("album") || sn.includes("album") || sn.includes("альбом") || sn.includes("álbum")) score += 3;
+              if (al && (t.includes(al) || sn.includes(al))) score += 3;
+              if (t.includes("(song)") || t.includes("(film)") || t.includes("(novel)")) score -= 5;
+              return { title: h.title, score };
+            }).sort((a, b) => b.score - a.score);
+            if (ranked[0] && ranked[0].score >= 3) {
+              matchedTitle = ranked[0].title;
+              break;
+            }
+          } catch (e) {}
+        }
+        if (!matchedTitle) continue;
+        try {
+          const eRes = await fetch(`${base}?action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&titles=${encodeURIComponent(matchedTitle)}&format=json&origin=*`);
+          if (!eRes.ok) continue;
+          const eData = await eRes.json();
+          const pages = (eData && eData.query && eData.query.pages) || {};
+          const page = Object.values(pages)[0];
+          if (page && !page.missing && page.extract) {
+            const paragraphs = String(page.extract)
+              .split(/\n+/)
+              .map(p => p.trim())
+              .filter(p => p.length > 35)
+              .slice(0, 3);
+            if (paragraphs.length) {
+              return { title: page.title || matchedTitle, paragraphs, lang: wl };
+            }
+          }
+        } catch (e) {}
+      }
+      return null;
+    }
+
     async function loadFullStoryForAlbum(albumId, forceRefresh = false) {
       const existing = ALBUMS[albumId];
       if (!existing) return;
@@ -4394,16 +4659,18 @@
       if (state.storyLoadingId === albumId) return;
 
       state.storyLoadingId = albumId;
+      delete state.storyNoticeById[albumId];
       render();
 
       try {
         const updated = { ...existing };
         const relId = updated.discogs && updated.discogs.releaseId ? String(updated.discogs.releaseId) : "";
+        const cloudAvailable = canCallCloudApi();
 
-        // Step 1: Fetch real full Discogs release metadata (tracklist, credits, country, matrix/identifiers)
-        if (relId) {
-          let relData = null;
-          if (canCallCloudApi()) {
+        // Step 1 & Step 2 run in parallel to keep total load latency fast
+        const discogsPromise = (async () => {
+          if (!relId) return null;
+          if (cloudAvailable) {
             try {
               const r = await fetch("/.netlify/functions/discogs", {
                 method: "POST",
@@ -4412,76 +4679,43 @@
               });
               if (r.ok) {
                 const j = await r.json();
-                if (j && j.ok && j.release) relData = j.release;
-              }
-            } catch (e) {}
-          } else {
-            // Direct public Discogs GET works in browser preview for release details
-            try {
-              const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
-              if (r.ok) {
-                const d = await r.json();
-                relData = {
-                  tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
-                    side: tr.position || String(i + 1),
-                    title: tr.title || "Track",
-                    length: tr.duration || ""
-                  })),
-                  personnel: (d.extraartists || []).slice(0, 14).map(p => ({
-                    name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
-                    role: p.role || "Credit",
-                    note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
-                  })),
-                  country: d.country || "",
-                  released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
-                  notes: d.notes || "",
-                  identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
-                  lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
-                  numForSale: d.num_for_sale || 0,
-                  communityRating: d.community && d.community.rating ? d.community.rating.average : null
-                };
+                if (j && j.ok && j.release) return j.release;
               }
             } catch (e) {}
           }
-
-          if (relData) {
-            if (relData.tracks && relData.tracks.length) updated.tracks = relData.tracks;
-            if (relData.personnel && relData.personnel.length) {
-              updated.personnel = [
-                { name: updated.artist, role: "Primary Artist", note: "Main release artist" },
-                ...relData.personnel
-              ];
-            }
-            updated.pressing = {
-              ...(updated.pressing || {}),
-              country: relData.country || (updated.pressing && updated.pressing.country) || "—",
-              runoutSample: (relData.identifiers && relData.identifiers.find(x => /matrix|runout/i.test(x))) || (updated.pressing && updated.pressing.runoutSample) || updated.catalogNo,
-              hallmarks: (relData.identifiers && relData.identifiers.length) ? relData.identifiers : (updated.pressing && updated.pressing.hallmarks),
-              marketRange: relData.lowestPrice
-                ? `From ${relData.lowestPrice} (${relData.numForSale || 0} for sale on Discogs)`
-                : (updated.pressing && updated.pressing.marketRange)
-            };
-            if (relData.notes && (!updated.recordingNotes || updated.recordingNotes.startsWith("Format"))) {
-              updated.recordingNotes = relData.notes.slice(0, 500);
-            }
-            if (relData.communityRating && (!updated.ratings || !updated.ratings.historic || !updated.ratings.historic.score)) {
-              const score10 = Math.round(relData.communityRating * 2 * 10) / 10;
-              updated.ratings = {
-                historic: { score: score10, note: `Derived from Discogs community rating (${relData.communityRating.toFixed(2)}/5).` },
-                audiophile: { score: score10, note: "Pressing evaluation based on Discogs collector feedback." }
+          // Direct public Discogs GET fallback (browser preview or proxy error)
+          try {
+            const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
+            if (r.ok) {
+              const d = await r.json();
+              return {
+                tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
+                  side: tr.position || String(i + 1),
+                  title: tr.title || "Track",
+                  length: tr.duration || ""
+                })),
+                personnel: (d.extraartists || []).slice(0, 14).map(p => ({
+                  name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
+                  role: p.role || "Credit",
+                  note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
+                })),
+                country: d.country || "",
+                released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
+                notes: d.notes || "",
+                identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+                lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
+                numForSale: d.num_for_sale || 0,
+                communityRating: d.community && d.community.rating ? d.community.rating.average : null
               };
             }
-            updated.sessionFacts = [
-              { label: "Released", value: relData.released || updated.year || "Unknown" },
-              { label: "Label", value: updated.label || "Vinyl LP" },
-              { label: "Origin", value: relData.country || "—" },
-              { label: "Catalog #", value: updated.catalogNo || "—" }
-            ];
-          }
-        }
+          } catch (e) {}
+          return null;
+        })();
 
-        // Step 2: Generate rich localized liner story via Netlify identify function (Gemini)
-        if (canCallCloudApi()) {
+        const storyPromise = (async () => {
+          if (!cloudAvailable) {
+            return { ok: false, reason: "preview", error: "Preview mode: loaded live Wikipedia & Discogs metadata." };
+          }
           try {
             const sRes = await fetch("/.netlify/functions/identify", {
               method: "POST",
@@ -4498,44 +4732,163 @@
                 ...getDiscogsAuthPayload()
               })
             });
-            if (sRes.ok) {
-              const sData = await sRes.json();
-              if (sData && sData.ok && sData.album) {
-                const gen = sData.album;
-                updated.tagline = gen.tagline || updated.tagline;
-                updated.story = gen.story && gen.story.length ? gen.story : updated.story;
-                updated.historicalImportance = gen.historicalImportance || updated.historicalImportance;
-                updated.titleOrigin = gen.titleOrigin || updated.titleOrigin;
-                updated.genreInfluence = gen.genreInfluence || updated.genreInfluence;
-                updated.recordingNotes = gen.recordingNotes || updated.recordingNotes;
-                if (gen.sessionFacts && gen.sessionFacts.length) updated.sessionFacts = gen.sessionFacts;
-                if (gen.bestPressings && gen.bestPressings.length) updated.bestPressings = gen.bestPressings;
-                if (gen.similarAlbums && gen.similarAlbums.length) updated.similarAlbums = gen.similarAlbums;
-                if (gen.personnel && gen.personnel.length && (!updated.personnel || updated.personnel.length <= 1)) {
-                  updated.personnel = gen.personnel;
-                }
-                if (gen.tracks && gen.tracks.length && (!updated.tracks || updated.tracks.length === 0)) {
-                  updated.tracks = gen.tracks;
-                }
-                if (gen.ratings && gen.ratings.historic && gen.ratings.historic.score != null) {
-                  updated.ratings = gen.ratings;
-                }
-                if (gen.appleMusic && gen.appleMusic.albumUrl) {
-                  updated.appleMusic = gen.appleMusic;
-                }
-                updated.storyLoaded = true;
-                updated.storyLang = lang;
-              }
+            const sData = await sRes.json().catch(() => null);
+            if (sRes.ok && sData && sData.ok && sData.album) {
+              return {
+                ok: true,
+                album: sData.album,
+                storySource: sData.storySource || sData.album.storySource || "gemini",
+                notice: sData.notice || ""
+              };
             }
+            const errMsg = (sData && sData.error)
+              ? sData.error
+              : (sRes.status === 504
+                  ? "Story service timed out (504) — retrying via Wikipedia & Discogs."
+                  : `Story service returned HTTP ${sRes.status}.`);
+            return { ok: false, reason: "http_error", status: sRes.status, error: errMsg };
           } catch (e) {
-            // Non-fatal: Discogs release details still display cleanly
+            return { ok: false, reason: "network_error", error: (e && e.message) || "Could not reach story service." };
           }
+        })();
+
+        const [relData, storyRes] = await Promise.all([discogsPromise, storyPromise]);
+
+        let loadedStoryContent = false;
+        let noticeText = "";
+        let noticeLevel = "info";
+
+        if (relData) {
+          if (relData.tracks && relData.tracks.length) updated.tracks = relData.tracks;
+          if (relData.personnel && relData.personnel.length) {
+            updated.personnel = [
+              { name: updated.artist, role: "Primary Artist", note: "Main release artist" },
+              ...relData.personnel
+            ];
+          }
+          updated.pressing = {
+            ...(updated.pressing || {}),
+            country: relData.country || (updated.pressing && updated.pressing.country) || "—",
+            runoutSample: (relData.identifiers && relData.identifiers.find(x => /matrix|runout/i.test(x))) || (updated.pressing && updated.pressing.runoutSample) || updated.catalogNo,
+            hallmarks: (relData.identifiers && relData.identifiers.length) ? relData.identifiers : (updated.pressing && updated.pressing.hallmarks),
+            marketRange: relData.lowestPrice
+              ? `From ${relData.lowestPrice} (${relData.numForSale || 0} for sale on Discogs)`
+              : (updated.pressing && updated.pressing.marketRange)
+          };
+          if (relData.notes && (!updated.recordingNotes || updated.recordingNotes.startsWith("Format"))) {
+            updated.recordingNotes = relData.notes.slice(0, 500);
+          }
+          if (relData.communityRating && (!updated.ratings || !updated.ratings.historic || !updated.ratings.historic.score)) {
+            const score10 = Math.round(relData.communityRating * 2 * 10) / 10;
+            updated.ratings = {
+              historic: { score: score10, note: `Derived from Discogs community rating (${relData.communityRating.toFixed(2)}/5).` },
+              audiophile: { score: score10, note: "Pressing evaluation based on Discogs collector feedback." }
+            };
+          }
+          updated.sessionFacts = [
+            { label: "Released", value: relData.released || updated.year || "Unknown" },
+            { label: "Label", value: updated.label || "Vinyl LP" },
+            { label: "Origin", value: relData.country || "—" },
+            { label: "Catalog #", value: updated.catalogNo || "—" }
+          ];
+        }
+
+        if (storyRes && storyRes.ok && storyRes.album) {
+          const gen = storyRes.album;
+          updated.tagline = gen.tagline || updated.tagline;
+          updated.story = gen.story && gen.story.length ? gen.story : updated.story;
+          updated.historicalImportance = gen.historicalImportance || updated.historicalImportance;
+          updated.titleOrigin = gen.titleOrigin || updated.titleOrigin;
+          updated.genreInfluence = gen.genreInfluence || updated.genreInfluence;
+          updated.recordingNotes = gen.recordingNotes || updated.recordingNotes;
+          if (gen.sessionFacts && gen.sessionFacts.length) updated.sessionFacts = gen.sessionFacts;
+          if (gen.bestPressings && gen.bestPressings.length) updated.bestPressings = gen.bestPressings;
+          if (gen.similarAlbums && gen.similarAlbums.length) updated.similarAlbums = gen.similarAlbums;
+          if (gen.personnel && gen.personnel.length && (!updated.personnel || updated.personnel.length <= 1)) {
+            updated.personnel = gen.personnel;
+          }
+          if (gen.tracks && gen.tracks.length && (!updated.tracks || updated.tracks.length === 0)) {
+            updated.tracks = gen.tracks;
+          }
+          if (gen.ratings && gen.ratings.historic && gen.ratings.historic.score != null) {
+            updated.ratings = gen.ratings;
+          }
+          if (gen.appleMusic && gen.appleMusic.albumUrl) {
+            updated.appleMusic = gen.appleMusic;
+          }
+          updated.storyLoaded = true;
+          updated.storyLang = lang;
+          updated.storySource = storyRes.storySource || "gemini";
+          loadedStoryContent = true;
+          if (storyRes.notice) {
+            noticeText = storyRes.notice;
+            noticeLevel = "info";
+          }
+        } else {
+          // Direct browser Wikipedia + Discogs fallback so Load Full Story still enriches even if Netlify function errors or in Canvas preview
+          const wiki = await fetchBrowserWikipediaStory(updated.artist, updated.title, lang);
+          if (wiki && wiki.paragraphs && wiki.paragraphs.length) {
+            const firstSentence = (wiki.paragraphs[0].split(/(?<=[.!?])\s+/)[0] || wiki.paragraphs[0]).slice(0, 150);
+            updated.tagline = firstSentence || updated.tagline;
+            updated.story = wiki.paragraphs.slice();
+            if (relData && relData.notes && relData.notes.trim().length > 25 && updated.story.length < 2) {
+              updated.story.push(`Pressing & Sleeve Notes (Discogs): ${relData.notes.trim().slice(0, 600)}`);
+            }
+            if (wiki.paragraphs[1]) {
+              updated.historicalImportance = wiki.paragraphs[1];
+            }
+            updated.storyLoaded = true;
+            updated.storyLang = lang;
+            updated.storySource = "wikipedia+discogs";
+            loadedStoryContent = true;
+            noticeText = storyRes && storyRes.reason === "preview"
+              ? "Loaded liner story from Wikipedia & Discogs."
+              : `Loaded from Wikipedia & Discogs (${(storyRes && storyRes.error) || "cloud AI unavailable"}).`;
+            noticeLevel = "info";
+          } else if (relData && ((relData.notes && relData.notes.trim().length > 20) || (relData.tracks && relData.tracks.length > 0))) {
+            if (relData.notes && relData.notes.trim().length > 20) {
+              updated.story = [relData.notes.trim().slice(0, 750)];
+            }
+            updated.storyLoaded = true;
+            updated.storyLang = lang;
+            updated.storySource = "discogs";
+            loadedStoryContent = true;
+            noticeText = (storyRes && storyRes.error)
+              ? `Loaded Discogs tracks & release notes (${storyRes.error}).`
+              : "Loaded Discogs tracks, credits & pressing details.";
+            noticeLevel = "info";
+          } else {
+            noticeText = (storyRes && storyRes.error)
+              ? `Couldn't load full story: ${storyRes.error}`
+              : "Couldn't load full story right now. Check your connection or Netlify GEMINI_API_KEY and try again.";
+            noticeLevel = "error";
+          }
+        }
+
+        if (noticeText) {
+          state.storyNoticeById[albumId] = { text: noticeText, level: noticeLevel };
         }
 
         const norm = normalizeAlbum(updated);
         state.importedAlbums[albumId] = norm;
         ALBUMS[albumId] = norm;
-        persistCrate();
+        try {
+          persistCrate();
+        } catch (e) {}
+
+        if (forceRefresh) {
+          if (loadedStoryContent) {
+            showToast(updated.storySource && updated.storySource.startsWith("gemini")
+              ? "Full liner story loaded"
+              : "Loaded story from Wikipedia & Discogs");
+          } else {
+            showToast(noticeText.slice(0, 90));
+          }
+        }
+      } catch (err) {
+        const msg = (err && err.message) || "Unexpected error loading story.";
+        state.storyNoticeById[albumId] = { text: `Couldn't load full story: ${msg}`, level: "error" };
+        if (forceRefresh) showToast("Couldn't load full story");
       } finally {
         if (state.storyLoadingId === albumId) {
           state.storyLoadingId = null;
@@ -6263,6 +6616,12 @@
                   <span>${album.storyLoaded ? 'Refresh Story' : 'Load Full Story'}</span>
                 </button>
               </div>
+              ${state.storyNoticeById && state.storyNoticeById[album.id] ? `
+                <div id="story-status-notice" class="p-3 rounded-2xl ${state.storyNoticeById[album.id].level === 'error' ? 'bg-rose-500/10 border border-rose-400/35 text-rose-300' : 'bg-amber-500/10 border border-amber-400/35 text-amber-300'} flex items-start gap-2 text-[11.5px] leading-snug">
+                  <i data-lucide="${state.storyNoticeById[album.id].level === 'error' ? 'alert-circle' : 'info'}" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
+                  <span>${escapeStoryText(state.storyNoticeById[album.id].text)}</span>
+                </div>
+              ` : ''}
             ` : '')}
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <p class="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-2">${t("howCameTogether")}</p>
@@ -6680,7 +7039,41 @@
     }
 
     function renderAuthButtonsAndEmailForm({ compact = false } = {}) {
-      const isSignUp = state.authPanelMode === "signup";
+      const mode = state.authPanelMode || "signin";
+      const isSignUp = mode === "signup";
+      const isRecover = mode === "recover";
+      const isTokenFlow = mode === "recovery" || mode === "invite";
+
+      if (isTokenFlow) {
+        const isInvite = mode === "invite";
+        return `
+          <div id="auth-providers-panel" class="space-y-3">
+            ${state.authInfoNotice ? `
+              <p id="auth-info-msg" class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">${state.authInfoNotice}</p>
+            ` : ''}
+            <form id="identity-token-form" class="space-y-2.5">
+              ${isInvite ? `
+                <div>
+                  <label for="auth-nickname-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Nickname</label>
+                  <input id="auth-nickname-input" type="text" maxlength="40" value="${(state.authNicknameDraft || '').replace(/"/g, '&quot;')}" placeholder="e.g. Vinyl Kate" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                </div>
+              ` : ''}
+              <div>
+                <label for="auth-password-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">New Password (min 8 chars)</label>
+                <input id="auth-password-input" type="password" autocomplete="new-password" value="${(state.authPasswordDraft || '').replace(/"/g, '&quot;')}" placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+              </div>
+              ${state.authError ? `
+                <p id="auth-error-msg" class="text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5">${state.authError}</p>
+              ` : ''}
+              <button type="submit" id="identity-token-submit-btn" ${state.authBusy ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition shadow-sm">
+                ${state.authBusy ? 'Working…' : (isInvite ? 'Accept Invite & Sign In' : 'Save New Password')}
+              </button>
+              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">Back to Sign In</button>
+            </form>
+          </div>
+        `;
+      }
+
       return `
         <div id="auth-providers-panel" class="space-y-2.5">
           <div class="space-y-2">
@@ -6726,25 +7119,41 @@
               <label for="auth-email-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Email</label>
               <input id="auth-email-input" type="email" autocomplete="email" value="${(state.authEmailDraft || '').replace(/"/g, '&quot;')}" placeholder="you@example.com" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
             </div>
-            <div>
-              <label for="auth-password-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Password ${isSignUp ? '(min 8 chars)' : ''}</label>
-              <input id="auth-password-input" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" value="${(state.authPasswordDraft || '').replace(/"/g, '&quot;')}" placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-            </div>
+            ${!isRecover ? `
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label for="auth-password-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Password ${isSignUp ? '(min 8 chars)' : ''}</label>
+                  ${!isSignUp ? `<button type="button" id="auth-forgot-password-btn" class="text-[10px] font-semibold text-amber-400 hover:underline">Forgot password?</button>` : ''}
+                </div>
+                <input id="auth-password-input" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" value="${(state.authPasswordDraft || '').replace(/"/g, '&quot;')}" placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+              </div>
+            ` : `
+              <p class="text-[10.5px] text-zinc-400 leading-snug">Enter your email and Netlify Identity will send a password reset link.</p>
+            `}
+
+            ${state.authInfoNotice ? `
+              <p id="auth-info-msg" class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5">${state.authInfoNotice}</p>
+            ` : ''}
 
             ${state.authError ? `
               <p id="auth-error-msg" class="text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5">${state.authError}</p>
             ` : ''}
 
             <button type="submit" id="email-auth-submit-btn" ${state.authBusy ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition shadow-sm">
-              ${state.authBusy ? 'Working…' : (isSignUp ? 'Create Account with Email' : 'Sign In with Email')}
+              ${state.authBusy ? 'Working…' : (isRecover ? 'Send Password Reset Email' : (isSignUp ? 'Create Account with Email' : 'Sign In with Email'))}
             </button>
+            ${isRecover ? `
+              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">Back to Sign In</button>
+            ` : ''}
           </form>
 
           ${state.authProviderNotice ? `
             <div id="auth-provider-notice" class="p-3 rounded-xl bg-zinc-950/80 border border-amber-400/40 space-y-2">
               <p class="text-[11px] font-semibold text-amber-300">${state.authProviderNotice.label} Sign-In Setup</p>
               <p class="text-[10.5px] text-zinc-400 leading-relaxed">
-                On your deployed Netlify site, add <span class="font-mono text-zinc-200">${state.authProviderNotice.requiredEnv.join(", ")}</span> in Site Settings → Environment Variables to enable live ${state.authProviderNotice.label} OAuth.
+                ${state.authProviderNotice.provider === "google"
+                  ? `Enable <strong>Google</strong> in <strong>Netlify Dashboard → Identity → External providers</strong>, or add <span class="font-mono text-zinc-200">${state.authProviderNotice.requiredEnv.join(", ")}</span> in Environment Variables.`
+                  : `On your deployed Netlify site, add <span class="font-mono text-zinc-200">${state.authProviderNotice.requiredEnv.join(", ")}</span> in Site Settings → Environment Variables to enable live ${state.authProviderNotice.label} OAuth (users automatically sync to Netlify Identity when enabled).`}
               </p>
               <div class="flex items-center gap-2">
                 <button type="button" id="preview-social-signin-btn" data-preview-provider="${state.authProviderNotice.provider}" class="flex-1 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
@@ -7496,6 +7905,12 @@
                       ${state.authUser ? `${state.authUser.nickname || state.authUser.name} (@${state.authUser.handle})` : t("notSignedIn")}
                     </p>
                     ${state.authUser && state.authUser.email ? `<p class="text-[10.5px] text-zinc-400 truncate">${state.authUser.email}</p>` : '<p class="text-[10.5px] text-zinc-500 mt-0.5">Apple, Google, Facebook or Email &amp; Password</p>'}
+                    ${state.authUser && state.authUser.managedBy === "netlify-identity" ? `
+                      <div id="settings-identity-badges" class="flex flex-wrap items-center gap-1 mt-1">
+                        <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9.5px] font-semibold text-emerald-300">Netlify Identity</span>
+                        ${(state.authUser.roles || []).map(r => `<span class="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[9.5px] font-semibold text-amber-300 uppercase">${String(r).replace(/</g, '&lt;')}</span>`).join('')}
+                      </div>
+                    ` : ''}
                   </div>
                 </div>
                 ${state.authUser ? `
@@ -8307,6 +8722,29 @@
           render();
         });
       });
+      const forgotPwBtn = document.getElementById("auth-forgot-password-btn");
+      if (forgotPwBtn) {
+        forgotPwBtn.addEventListener("click", () => {
+          state.authPanelMode = "recover";
+          state.authError = "";
+          state.authInfoNotice = "";
+          render();
+        });
+      }
+      const identityTokenForm = document.getElementById("identity-token-form");
+      if (identityTokenForm) {
+        identityTokenForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const passEl = document.getElementById("auth-password-input");
+          const nickEl = document.getElementById("auth-nickname-input");
+          completeIdentityTokenAuth({
+            type: state.authActionType,
+            token: state.authActionToken,
+            password: passEl ? passEl.value : state.authPasswordDraft,
+            nickname: nickEl ? nickEl.value : state.authNicknameDraft
+          });
+        });
+      }
       const emailAuthForm = document.getElementById("email-auth-form");
       if (emailAuthForm) {
         emailAuthForm.addEventListener("submit", (e) => {
@@ -8314,6 +8752,10 @@
           const emailEl = document.getElementById("auth-email-input");
           const passEl = document.getElementById("auth-password-input");
           const nickEl = document.getElementById("auth-nickname-input");
+          if (state.authPanelMode === "recover") {
+            requestPasswordRecovery(emailEl ? emailEl.value : state.authEmailDraft);
+            return;
+          }
           submitEmailAuth({
             mode: state.authPanelMode,
             email: emailEl ? emailEl.value : state.authEmailDraft,
