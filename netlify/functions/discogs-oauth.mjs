@@ -5,7 +5,7 @@ const USER_AGENT = "RunoutApp/1.0 (+https://runout.netlify.app)";
 
 function buildOAuthHeader(params) {
   const parts = Object.entries(params).map(
-    ([k, v]) => `${k}="${String(v).replace(/"/g, '\\"')}"`
+    ([k, v]) => `${k}="${String(v).replace(/"/g, '\"')}"`
   );
   return `OAuth ${parts.join(", ")}`;
 }
