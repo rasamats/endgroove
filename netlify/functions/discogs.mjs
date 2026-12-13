@@ -172,6 +172,46 @@ export default async (req) => {
       return Response.json({ ok: true, results });
     }
 
+    if (action === "release") {
+      if (!releaseId) return Response.json({ error: "Missing releaseId" }, { status: 400 });
+      const relHeaders = { ...headers };
+      if (!relHeaders["Authorization"]) {
+        const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
+        const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
+        if (ck && cs) relHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
+      }
+      const res = await fetch(
+        `https://api.discogs.com/releases/${encodeURIComponent(String(releaseId))}`,
+        { headers: relHeaders }
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return Response.json({ error: d.message || `Discogs release lookup failed (${res.status})` }, { status: res.status });
+      }
+      return Response.json({
+        ok: true,
+        release: {
+          tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
+            side: tr.position || String(i + 1),
+            title: tr.title || "Track",
+            length: tr.duration || ""
+          })),
+          personnel: (d.extraartists || []).slice(0, 14).map(p => ({
+            name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
+            role: p.role || "Credit",
+            note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
+          })),
+          country: d.country || "",
+          released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
+          notes: d.notes || "",
+          identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+          lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
+          numForSale: d.num_for_sale || 0,
+          communityRating: d.community && d.community.rating ? d.community.rating.average : null
+        }
+      });
+    }
+
     return Response.json({ error: "Unknown action" }, { status: 400 });
   } catch (err) {
     return Response.json({ error: err.message || "Discogs proxy error" }, { status: 502 });

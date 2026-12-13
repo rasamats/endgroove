@@ -15,6 +15,15 @@ function buildDiscogsAuth({ token, oauthToken, oauthTokenSecret }) {
   return "";
 }
 
+function parseScore(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const m = v.match(/(\d+(?:\.\d+)?)/);
+    if (m) return parseFloat(m[1]);
+  }
+  return 8.5;
+}
+
 export default async (req) => {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -35,18 +44,32 @@ export default async (req) => {
     return Response.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { imageBase64, mimeType = "image/jpeg", scanMode = "cover", language = "en", token, oauthToken, oauthTokenSecret } = body || {};
-  if (!imageBase64) {
+  const {
+    action = "identify",
+    imageBase64,
+    mimeType = "image/jpeg",
+    scanMode = "cover",
+    language = "en",
+    artist: reqArtist,
+    title: reqTitle,
+    year: reqYear,
+    label: reqLabel,
+    catalogNo: reqCatalogNo,
+    releaseId: reqReleaseId,
+    token,
+    oauthToken,
+    oauthTokenSecret
+  } = body || {};
+
+  const isStoryOnly = action === "story";
+  if (!isStoryOnly && !imageBase64) {
     return Response.json({ ok: false, error: "Missing photo data" }, { status: 400 });
   }
+  if (isStoryOnly && (!reqArtist || !reqTitle)) {
+    return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
+  }
 
-  const prompt = `You are Endgroove, an expert vinyl record archivist and discographer.
-Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : "album sleeve or cover art"}).
-Identify the exact album and pressing details if visible.
-Write all descriptive prose fields (tagline, story, historicalImportance, titleOrigin, genreInfluence, recordingNotes, bestPressings notes, ratings notes, pressing notes, similarAlbums reasons) in the user's language: "${language}".
-Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
-
-Return ONLY valid JSON with this exact schema (no markdown fences):
+  const schemaSpec = `Return ONLY valid JSON with this exact schema (no markdown fences):
 {
   "artist": "string",
   "title": "string",
@@ -55,28 +78,53 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
   "catalogNo": "string",
   "genre": "string",
   "tagline": "1 crisp sentence",
-  "story": "2-3 rich sentences on how the album was made",
+  "story": ["Paragraph 1 on how the album came together", "Paragraph 2 on recording sessions and atmosphere"],
+  "sessionFacts": [{"label": "Recorded", "value": "string"}, {"label": "Studio", "value": "string"}, {"label": "Producer", "value": "string"}, {"label": "Format", "value": "Vinyl LP"}],
   "historicalImportance": "1-2 sentences",
   "titleOrigin": "1-2 sentences",
   "genreInfluence": "1-2 sentences",
   "recordingNotes": "1-2 sentences on studio, gear, producer, engineers",
   "personnel": [{"name": "string", "role": "string", "note": "string"}],
-  "tracks": [{"side": "A1", "title": "string", "duration": "0:00"}],
+  "tracks": [{"side": "A1", "title": "string", "length": "0:00"}],
   "bestPressings": [{"name": "string", "note": "string"}],
   "ratings": {
-    "historic": {"score": "9.0/10", "note": "string"},
-    "audiophile": {"score": "8.8/10", "note": "string"}
+    "historic": {"score": 9.0, "note": "string"},
+    "audiophile": {"score": 8.8, "note": "string"}
   },
   "pressing": {
     "editionName": "string",
-    "runoutMatrix": "string",
+    "runoutSample": "string",
     "plants": "string",
-    "hallmarks": "string",
+    "country": "string",
+    "hallmarks": ["hallmark 1", "hallmark 2"],
     "marketRange": "string",
     "versionsCount": "Vinyl LP"
   },
   "similarAlbums": [{"artist": "string", "title": "string", "year": "YYYY", "reason": "string"}]
 }`;
+
+  const prompt = isStoryOnly
+    ? `You are Endgroove, an expert vinyl record archivist and discographer.
+Write the rich vinyl liner-notes story, recording craft, pressing guide, ratings, and recommendations for:
+Artist: "${reqArtist}"
+Album: "${reqTitle}"
+Year: "${reqYear || ""}"
+Label: "${reqLabel || ""}"
+Catalog #: "${reqCatalogNo || ""}"
+Write all descriptive prose fields in the user's language: "${language}".
+Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
+${schemaSpec}`
+    : `You are Endgroove, an expert vinyl record archivist and discographer.
+Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : "album sleeve or cover art"}).
+Identify the exact album and pressing details if visible.
+Write all descriptive prose fields in the user's language: "${language}".
+Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
+${schemaSpec}`;
+
+  const parts = [{ text: prompt }];
+  if (!isStoryOnly) {
+    parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
+  }
 
   try {
     const gemRes = await fetch(
@@ -85,15 +133,10 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mimeType, data: imageBase64 } }
-            ]
-          }],
+          contents: [{ parts }],
           generationConfig: {
             response_mime_type: "application/json",
-            temperature: 0.2
+            temperature: 0.25
           }
         })
       }
@@ -111,30 +154,31 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
     const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
     const info = JSON.parse(cleaned);
 
-    if (!info || !info.title || !info.artist) {
-      return Response.json({ ok: false, error: "Could not recognize a vinyl album in this photo." }, { status: 422 });
+    const finalArtist = (info && info.artist) || reqArtist;
+    const finalTitle = (info && info.title) || reqTitle;
+    if (!finalTitle || !finalArtist) {
+      return Response.json({ ok: false, error: "Could not recognize a vinyl album." }, { status: 422 });
     }
 
-    // Enrich with real Discogs Release ID & URLs
+    // Enrich with Discogs Release ID & URLs (skip search if releaseId already provided)
     let discogsHit = null;
-    try {
-      const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
-      const auth = buildDiscogsAuth({ token, oauthToken, oauthTokenSecret });
-      if (auth) dHeaders["Authorization"] = auth;
-      const q = `${info.artist} ${info.title}`;
-      const dRes = await fetch(
-        `https://api.discogs.com/database/search?q=${encodeURIComponent(q)}&type=release&format=vinyl&per_page=3`,
-        { headers: dHeaders }
-      );
-      if (dRes.ok) {
-        const dData = await dRes.json();
-        discogsHit = (dData.results && dData.results[0]) || null;
-      }
-    } catch (e) {
-      // Non-fatal
+    if (!reqReleaseId) {
+      try {
+        const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
+        const auth = buildDiscogsAuth({ token, oauthToken, oauthTokenSecret });
+        if (auth) dHeaders["Authorization"] = auth;
+        const dRes = await fetch(
+          `https://api.discogs.com/database/search?q=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&type=release&format=vinyl&per_page=3`,
+          { headers: dHeaders }
+        );
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          discogsHit = (dData.results && dData.results[0]) || null;
+        }
+      } catch (e) {}
     }
 
-    // Enrich with real direct Apple Music album & artist URLs
+    // Enrich with direct Apple Music URLs
     let appleAlbumUrl = null;
     let appleArtistUrl = null;
     let appleAlbumId = null;
@@ -142,7 +186,7 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
     let itunesCover = null;
     try {
       const itRes = await fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(`${info.artist} ${info.title}`)}&entity=album&limit=3`
+        `https://itunes.apple.com/search?term=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&entity=album&limit=3`
       );
       if (itRes.ok) {
         const itData = await itRes.json();
@@ -155,59 +199,79 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
           itunesCover = hit.artworkUrl100 ? hit.artworkUrl100.replace("100x100", "600x600") : null;
         }
       }
-    } catch (e) {
-      // Non-fatal
-    }
+    } catch (e) {}
 
-    const relId = discogsHit && discogsHit.id ? String(discogsHit.id) : "";
+    const relId = reqReleaseId ? String(reqReleaseId) : (discogsHit && discogsHit.id ? String(discogsHit.id) : "");
     const masterId = discogsHit && discogsHit.master_id ? String(discogsHit.master_id) : "";
     const id = relId ? `discogs-${relId}` : `scan-${Date.now()}`;
     const cover = (discogsHit && discogsHit.cover_image && !discogsHit.cover_image.includes("spacer.gif"))
       ? discogsHit.cover_image
       : (itunesCover || "");
 
+    const storyArr = Array.isArray(info.story)
+      ? info.story.filter(Boolean)
+      : (typeof info.story === "string" && info.story.trim() ? [info.story.trim()] : []);
+
+    const hallmarksArr = info.pressing && Array.isArray(info.pressing.hallmarks)
+      ? info.pressing.hallmarks.filter(Boolean)
+      : (info.pressing && typeof info.pressing.hallmarks === "string" ? [info.pressing.hallmarks] : ["Check matrix/runout and label text to confirm pressing."]);
+
     const album = {
       id,
-      title: info.title,
-      artist: info.artist,
-      year: String(info.year || (discogsHit && discogsHit.year) || "Unknown"),
-      label: info.label || (discogsHit && Array.isArray(discogsHit.label) ? discogsHit.label[0] : "Vinyl LP"),
-      catalogNo: info.catalogNo || (discogsHit && discogsHit.catno) || (relId ? `r${relId}` : "LP"),
+      title: finalTitle,
+      artist: finalArtist,
+      year: String(info.year || reqYear || (discogsHit && discogsHit.year) || "Unknown"),
+      label: info.label || reqLabel || (discogsHit && Array.isArray(discogsHit.label) ? discogsHit.label[0] : "Vinyl LP"),
+      catalogNo: info.catalogNo || reqCatalogNo || (discogsHit && discogsHit.catno) || (relId ? `r${relId}` : "LP"),
       genre: info.genre || "Vinyl",
       cover,
       accent: "#f59e0b",
-      tagline: info.tagline || `${info.artist} (${info.year || ""})`,
-      story: info.story || "",
+      tagline: info.tagline || `${finalArtist} (${info.year || reqYear || ""})`,
+      story: storyArr,
+      sessionFacts: Array.isArray(info.sessionFacts) && info.sessionFacts.length
+        ? info.sessionFacts
+        : [
+            { label: "Released", value: String(info.year || reqYear || "Unknown") },
+            { label: "Label", value: info.label || reqLabel || "Vinyl LP" },
+            { label: "Catalog #", value: info.catalogNo || reqCatalogNo || "—" },
+            { label: "Genre", value: info.genre || "Vinyl" }
+          ],
       historicalImportance: info.historicalImportance || "",
       titleOrigin: info.titleOrigin || "",
       genreInfluence: info.genreInfluence || "",
       recordingNotes: info.recordingNotes || "",
-      personnel: Array.isArray(info.personnel) && info.personnel.length ? info.personnel : [{ name: info.artist, role: "Artist", note: "Primary credit" }],
-      tracks: Array.isArray(info.tracks) ? info.tracks : [],
+      personnel: Array.isArray(info.personnel) && info.personnel.length ? info.personnel : [{ name: finalArtist, role: "Artist", note: "Primary credit" }],
+      tracks: Array.isArray(info.tracks) ? info.tracks.map((tr, i) => ({
+        side: tr.side || String(i + 1),
+        title: tr.title || "Track",
+        length: tr.length || tr.duration || ""
+      })) : [],
       bestPressings: (Array.isArray(info.bestPressings) ? info.bestPressings : []).map(bp => ({
         name: bp.name || "Original Pressing",
         note: bp.note || "",
-        discogsUrl: relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${info.artist} ${info.title} ${bp.name || ""}`)}&type=release`
+        discogsUrl: relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${finalArtist} ${finalTitle} ${bp.name || ""}`)}&type=release`
       })),
       ratings: {
-        historic: (info.ratings && info.ratings.historic) || { score: "—", note: "" },
-        audiophile: (info.ratings && info.ratings.audiophile) || { score: "—", note: "" }
+        historic: { score: parseScore(info.ratings && info.ratings.historic && info.ratings.historic.score), note: (info.ratings && info.ratings.historic && info.ratings.historic.note) || "" },
+        audiophile: { score: parseScore(info.ratings && info.ratings.audiophile && info.ratings.audiophile.score), note: (info.ratings && info.ratings.audiophile && info.ratings.audiophile.note) || "" }
       },
       pressing: {
-        editionName: (info.pressing && info.pressing.editionName) || `${info.year || ""} ${info.label || "Vinyl LP"}`.trim(),
-        runoutMatrix: (info.pressing && info.pressing.runoutMatrix) || info.catalogNo || "—",
-        plants: (info.pressing && info.pressing.plants) || info.label || "—",
-        hallmarks: (info.pressing && info.pressing.hallmarks) || "Vinyl LP",
+        editionName: (info.pressing && info.pressing.editionName) || `${info.year || reqYear || ""} ${info.label || reqLabel || "Vinyl LP"}`.trim(),
+        runoutSample: (info.pressing && (info.pressing.runoutSample || info.pressing.runoutMatrix)) || info.catalogNo || reqCatalogNo || "—",
+        catalog: info.catalogNo || reqCatalogNo || "—",
+        country: (info.pressing && info.pressing.country) || "—",
+        plants: (info.pressing && info.pressing.plants) || info.label || reqLabel || "—",
+        hallmarks: hallmarksArr,
         marketRange: (info.pressing && info.pressing.marketRange) || "Tap Marketplace below for live pricing",
         versionsCount: (info.pressing && info.pressing.versionsCount) || (relId ? `Release #${relId} on Discogs` : "Vinyl LP")
       },
       similarAlbums: Array.isArray(info.similarAlbums) ? info.similarAlbums : [],
       discogs: {
-        masterUrl: masterId ? `https://www.discogs.com/master/${masterId}` : (relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${info.artist} ${info.title}`)}&type=master`),
-        releaseUrl: relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${info.artist} ${info.title}`)}&type=release`,
-        marketplaceUrl: relId ? `https://www.discogs.com/sell/release/${relId}?ev=rb` : `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${info.artist} ${info.title}`)}&format=Vinyl`,
+        masterUrl: masterId ? `https://www.discogs.com/master/${masterId}` : (relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&type=master`),
+        releaseUrl: relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&type=release`,
+        marketplaceUrl: relId ? `https://www.discogs.com/sell/release/${relId}?ev=rb` : `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${finalArtist} ${finalTitle}`)}&format=Vinyl`,
         releaseId: relId,
-        releaseLabel: relId ? `${info.label || "Discogs"} ${info.catalogNo || ""} [r${relId}]`.trim() : `${info.artist} — ${info.title}`
+        releaseLabel: relId ? `${info.label || reqLabel || "Discogs"} ${info.catalogNo || reqCatalogNo || ""} [r${relId}]`.trim() : `${finalArtist} — ${finalTitle}`
       },
       appleMusic: {
         albumId: appleAlbumId,
@@ -215,11 +279,13 @@ Return ONLY valid JSON with this exact schema (no markdown fences):
         albumUrl: appleAlbumUrl,
         artistUrl: appleArtistUrl
       },
-      isDiscogsImport: true
+      isDiscogsImport: true,
+      storyLoaded: true,
+      storyLang: language
     };
 
     return Response.json({ ok: true, album });
   } catch (err) {
-    return Response.json({ ok: false, error: err.message || "Photo recognition failed" }, { status: 500 });
+    return Response.json({ ok: false, error: err.message || "Story generation failed" }, { status: 500 });
   }
 };
