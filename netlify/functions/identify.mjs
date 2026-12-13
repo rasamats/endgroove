@@ -524,7 +524,8 @@ Keep artist name, album title, track titles, and catalog numbers in their canoni
 ${schemaSpec}`
     : `You are Endgroove, an expert vinyl record archivist and discographer.
 Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
-Identify the exact album and pressing details if visible.
+Identify the exact album and pressing details ONLY if you can genuinely recognize the release from this photo.
+CRITICAL: If the photo is blurry, dark, obstructed, does not clearly show a vinyl record/sleeve/label/barcode, or you cannot confidently identify the exact artist and album title, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
 Write all descriptive prose fields in the user's language: "${language}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`;
@@ -601,10 +602,21 @@ ${schemaSpec}`;
     }
 
     const info = gemResult.info;
+    const isUnknownPlaceholder = (val) => {
+      const s = String(val || "").trim();
+      return !s || /^(unknown|unknown artist|untitled|n\/a|none|unidentified|not found)$/i.test(s);
+    };
     const finalArtist = (info && info.artist) || reqArtist;
     const finalTitle = (info && info.title) || reqTitle;
-    if (!finalTitle || !finalArtist) {
-      return Response.json({ ok: false, error: "Could not recognize a vinyl album." }, { status: 422 });
+    if ((info && info.notFound) || isUnknownPlaceholder(finalTitle) || isUnknownPlaceholder(finalArtist)) {
+      return Response.json(
+        {
+          ok: false,
+          notFound: true,
+          error: (info && info.reason) || "Album not found — could not recognize a vinyl record in this photo."
+        },
+        { status: 422 }
+      );
     }
 
     const [discogsHit, itunes] = await Promise.all([

@@ -3102,3 +3102,117 @@ test("Live Camera Viewfinder: handles denied camera permission gracefully and st
   assert.equal(evalInApp(`state.cameraLive`), false, "Switching to Search mode must turn off live camera");
   assert.ok(stoppedCount >= 1, "Tracks must be stopped when entering Search mode");
 });
+// ============================================================================
+// 21. Scan Failure Handling (Never Fall Back to Demo Albums; Clear Album Not Found + Retry)
+// ============================================================================
+test("Scan Failure: identify.mjs rejects unrecognized photos with HTTP 422 notFound instead of guessing a classic album", async () => {
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+
+  let sentPrompt = "";
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      const body = JSON.parse(opts.body);
+      sentPrompt = body.contents?.[0]?.parts?.[0]?.text || "";
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({ notFound: true, reason: "Image is too blurry to identify the vinyl cover." })
+            }]
+          }
+        }]
+      }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${urlStr}`);
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "identify", imageBase64: "BLURRYDATA==", scanMode: "cover", language: "en" })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 422, "Unrecognized vinyl photo must return HTTP 422");
+    const data = await res.json();
+    assert.equal(data.ok, false);
+    assert.equal(data.notFound, true);
+    assert.ok(data.error.includes("too blurry"), "Must surface the clear recognition failure reason");
+    assert.ok(sentPrompt.includes("DO NOT substitute a famous classic album"), "Vision prompt must explicitly forbid guessing classic demo albums");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});
+
+test("Scan Failure: client never falls back to demo albums, shows Album Not Found card, and supports Retry Scan", async () => {
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: async (url) => {
+      if (String(url) === "/.netlify/functions/identify") {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({
+            ok: false,
+            notFound: true,
+            error: "Album not found — could not recognize a vinyl record in this photo."
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  // 1. Even if a curated demo album was previously selected, failed photo scan MUST NOT open or show it
+  evalInApp(`
+    state.selectedAlbumId = "kind-of-blue";
+    state.lastIdentifiedAlbumId = "kind-of-blue";
+    state.customPhotoUrl = "data:image/jpeg;base64,FAKEPHOTO==";
+    state.customPhotoBase64 = "FAKEPHOTO==";
+  `);
+
+  await evalInApp(`triggerScan("cover")`);
+
+  assert.equal(evalInApp(`state.activeTab`), "scan", "Failed scan must stay on Scan tab (never jump to demo Story)");
+  assert.equal(evalInApp(`state.isScanning`), false);
+  const scanErr = evalInApp(`state.scanError`);
+  assert.ok(scanErr && scanErr.title === "Album Not Found", "state.scanError must record Album Not Found");
+
+  const failedHtml = evalInApp(`renderScanView()`);
+  assert.ok(failedHtml.includes('id="scan-failed-card"'), "Must render visible #scan-failed-card alert");
+  assert.ok(failedHtml.includes("Album Not Found"), "Must clearly tell the user the album was not found");
+  assert.ok(failedHtml.includes('id="retry-scan-btn"'), "Must provide Retry Scan button");
+  assert.ok(failedHtml.includes('id="retry-same-photo-btn"'), "Must provide Try Photo Again button when photo is loaded");
+  assert.ok(failedHtml.includes('id="scan-failed-search-btn"'), "Must provide Search Manually button");
+  assert.ok(!failedHtml.includes('id="identified-album-card"'), "Must hide stale/demo identified album card while scan error is active");
+
+  // 2. Calling triggerScan() with no photo MUST NOT run a fake demo scan either
+  evalInApp(`
+    state.scanError = null;
+    state.customPhotoUrl = null;
+    state.customPhotoBase64 = null;
+    state.selectedAlbumId = "rumours";
+  `);
+  await evalInApp(`triggerScan("cover")`);
+  assert.equal(evalInApp(`state.activeTab`), "scan", "triggerScan with no photo must NOT fall back to demo album Story");
+  assert.equal(evalInApp(`state.scanError.title`), "Album Not Found");
+
+  // 3. Retry Scan clears error & failed photo and restarts live camera cleanly
+  let cameraStarted = false;
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      cameraStarted = true;
+      const tr = { stop() {}, getCapabilities() { return {}; } };
+      return { getTracks() { return [tr]; }, getVideoTracks() { return [tr]; } };
+    }
+  };
+  await evalInApp(`retryScanCapture()`);
+  assert.equal(evalInApp(`state.scanError`), null, "Retry Scan must clear scanError");
+  assert.equal(evalInApp(`state.customPhotoBase64`), null, "Retry Scan must clear failed photo");
+  assert.equal(cameraStarted, true, "Retry Scan must relaunch live viewfinder when available");
+});

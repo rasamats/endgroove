@@ -192,6 +192,8 @@
     body.theme-day #shutter-btn > span { background-color: #18181b !important; }
     body.theme-day #shutter-btn svg { color: #fafaf9 !important; stroke: #fafaf9 !important; }
     body.theme-day #live-vf-stage .vf-pill { background-color: rgba(0, 0, 0, 0.72) !important; color: #f4f4f5 !important; }
+    body.theme-day #scan-failed-card { background-color: #fff1f2 !important; border-color: #fda4af !important; }
+    body.theme-day #scan-failed-card p, body.theme-day #scan-failed-card button#dismiss-scan-error-btn { color: #9f1239 !important; }
     body.theme-day .sample-classic-toggle-btn {
       background-color: #f6f8fb !important;
       border-color: #d7dee8 !important;
@@ -393,7 +395,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "83f5c49052bc6d2b87949bbd72baff8225d9aa1c";
+    const BUILD_COMMIT_SHA = "3e5ff22827819818857464795ef03590f818e506";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2495,6 +2497,7 @@
       cameraFacingMode: "environment",
       cameraTorchOn: false,
       cameraTorchSupported: false,
+      scanError: null,
       isScanning: false
     };
 
@@ -4514,7 +4517,15 @@
           }
         }
         state.manualLookupResults = results;
+        if (results.length > 0) state.scanError = null;
         if (results.length === 0) {
+          if (barcodeDigits) {
+            state.scanError = {
+              title: "Album Not Found",
+              message: `No vinyl pressing matched barcode "${barcodeDigits}". Double-check the digits, try Cover Art or Label & Deadwax, or retry.`,
+              canRetrySamePhoto: false
+            };
+          }
           showToast(`No vinyl matches found for "${fallbackTerm || q}"`);
         }
       } catch (err) {
@@ -4921,11 +4932,40 @@
       }
     }
 
+    function retryScanCapture() {
+      state.scanError = null;
+      state.customPhotoUrl = null;
+      state.customPhotoBase64 = null;
+      state.activeTab = "scan";
+      if (state.scanMode === "search") state.scanMode = "cover";
+      if (isLiveCameraSupported() && !state.cameraError) {
+        startLiveCamera();
+      } else {
+        render();
+        const inp = document.getElementById("photo-upload-input");
+        if (inp && typeof inp.click === "function") inp.click();
+      }
+    }
+
     async function triggerScan(modeOverride) {
       if (state.isScanning) return;
-      state.isScanning = true;
       const mode = modeOverride || state.scanMode;
-      const demoAlbum = ALBUMS[state.selectedAlbumId];
+
+      // Never fall back to demo albums when no photo was captured
+      if (!state.customPhotoBase64) {
+        state.scanError = {
+          title: "Album Not Found",
+          message: "No vinyl photo was captured yet. Point the live viewfinder at a cover, center label, or barcode and tap the shutter to retry.",
+          canRetrySamePhoto: false
+        };
+        state.activeTab = "scan";
+        showToast("Album not found — capture a vinyl photo to retry");
+        render();
+        return;
+      }
+
+      state.isScanning = true;
+      state.scanError = null;
       const overlay = document.getElementById("scan-overlay");
       const img = document.getElementById("scan-overlay-img");
       const badge = document.getElementById("scan-mode-badge");
@@ -4933,128 +4973,99 @@
       const sub = document.getElementById("scan-status-sub");
       const bar = document.getElementById("scan-progress-bar");
 
-      // REAL PHOTO SCAN PATH when the user took/uploaded a real album photo
-      if (state.customPhotoBase64) {
-        img.src = state.customPhotoUrl;
+      if (img) img.src = state.customPhotoUrl || "";
+      if (badge) {
         badge.textContent = mode === "pressing"
           ? "AI Vision + Deadwax OCR"
           : (mode === "barcode" ? "Barcode Scanner + Discogs Match" : "AI Vision + Discogs Match");
+      }
+      if (title) {
         title.textContent = mode === "pressing"
           ? "Reading Runout & Label…"
           : (mode === "barcode" ? "Reading Vinyl Barcode…" : "Identifying Your Album…");
+      }
+      if (sub) {
         sub.textContent = mode === "barcode"
           ? "Decoding UPC / EAN barcode against Discogs releases"
           : "Analyzing cover art, text & catalog markings";
-        bar.style.width = "30%";
-        overlay.classList.remove("hidden");
-
-        try {
-          if (!canCallCloudApi()) {
-            throw new Error("PREVIEW_MODE");
-          }
-          const res = await fetch("/.netlify/functions/identify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              imageBase64: state.customPhotoBase64,
-              mimeType: "image/jpeg",
-              scanMode: mode,
-              language: getEffectiveLanguage(),
-              ...getDiscogsAuthPayload()
-            })
-          });
-          bar.style.width = "75%";
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok || !data.album) {
-            if (data.needsApiKey) {
-              throw new Error("NEEDS_GEMINI_KEY");
-            }
-            throw new Error(data.error || `Could not identify album (${res.status})`);
-          }
-
-          const identified = data.album;
-          // Prefer user's photo if Discogs didn't return cover art
-          if (!identified.cover) identified.cover = state.customPhotoUrl;
-          state.importedAlbums[identified.id] = identified;
-          ALBUMS[identified.id] = identified;
-          state.selectedAlbumId = identified.id;
-          state.lastIdentifiedAlbumId = identified.id;
-          state.customPhotoUrl = null;
-          state.customPhotoBase64 = null;
-          persistCrate();
-
-          title.textContent = "Album Identified!";
-          sub.textContent = `${identified.artist} — ${identified.title}`;
-          bar.style.width = "100%";
-
-          setTimeout(() => {
-            overlay.classList.add("hidden");
-            state.isScanning = false;
-            state.storySection = mode === "pressing" ? "pressing" : "story";
-            state.activeTab = "story";
-            showToast(`Identified "${identified.title}"`);
-            render();
-          }, 350);
-          return;
-        } catch (err) {
-          overlay.classList.add("hidden");
-          state.isScanning = false;
-          state.showManualLookup = true;
-          if (err && err.message === "NEEDS_GEMINI_KEY") {
-            showToast("Add GEMINI_API_KEY in Netlify for auto photo AI—or search by title below");
-          } else if (err && err.message === "PREVIEW_MODE") {
-            showToast("Photo AI runs on Netlify—type the album title below to search Discogs now");
-          } else {
-            showToast(err.message || "Couldn't read that photo—try better light or search below");
-          }
-          render();
-          return;
-        }
       }
+      if (bar) bar.style.width = "30%";
+      if (overlay) overlay.classList.remove("hidden");
 
-      if (!demoAlbum) {
+      try {
+        if (!canCallCloudApi()) {
+          throw new Error("PREVIEW_MODE");
+        }
+        const res = await fetch("/.netlify/functions/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: state.customPhotoBase64,
+            mimeType: "image/jpeg",
+            scanMode: mode,
+            language: getEffectiveLanguage(),
+            ...getDiscogsAuthPayload()
+          })
+        });
+        if (bar) bar.style.width = "75%";
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok || !data.album) {
+          if (data.needsApiKey) {
+            throw new Error("NEEDS_GEMINI_KEY");
+          }
+          if (data.notFound || res.status === 422) {
+            throw new Error(data.error || "NOT_FOUND");
+          }
+          throw new Error(data.error || `Could not identify album (HTTP ${res.status})`);
+        }
+
+        const identified = data.album;
+        // Prefer user's photo if Discogs didn't return cover art
+        if (!identified.cover) identified.cover = state.customPhotoUrl;
+        state.importedAlbums[identified.id] = identified;
+        ALBUMS[identified.id] = identified;
+        state.selectedAlbumId = identified.id;
+        state.lastIdentifiedAlbumId = identified.id;
+        state.customPhotoUrl = null;
+        state.customPhotoBase64 = null;
+        state.scanError = null;
+        persistCrate();
+
+        if (title) title.textContent = "Album Identified!";
+        if (sub) sub.textContent = `${identified.artist} — ${identified.title}`;
+        if (bar) bar.style.width = "100%";
+
+        setTimeout(() => {
+          if (overlay) overlay.classList.add("hidden");
+          state.isScanning = false;
+          state.storySection = mode === "pressing" ? "pressing" : "story";
+          state.activeTab = "story";
+          showToast(`Identified "${identified.title}"`);
+          render();
+        }, 350);
+        return;
+      } catch (err) {
+        if (overlay) overlay.classList.add("hidden");
         state.isScanning = false;
-        showToast("Take a photo of an LP or search the catalog first");
+        state.activeTab = "scan";
+        const code = err && err.message ? String(err.message) : "";
+        let friendlyMsg = "Couldn't recognize a vinyl album in that photo. Try brighter light, fill the viewfinder guide, or switch to Label & Deadwax / Barcode.";
+        if (code === "NEEDS_GEMINI_KEY") {
+          friendlyMsg = "Photo identification requires GEMINI_API_KEY in Netlify Environment Variables. Retry after adding the key or use Search.";
+        } else if (code === "PREVIEW_MODE") {
+          friendlyMsg = "Live photo identification runs on your deployed Netlify site. Retry there or tap Search Manually.";
+        } else if (code && code !== "NOT_FOUND") {
+          friendlyMsg = `${code} Try retaking the photo with clearer framing or search manually.`;
+        }
+        state.scanError = {
+          title: "Album Not Found",
+          message: friendlyMsg,
+          canRetrySamePhoto: Boolean(state.customPhotoBase64)
+        };
+        showToast("Album not found — tap Retry Scan");
+        render();
         return;
       }
-
-      // CURATED / SELECTED LP SCAN PATH
-      img.src = demoAlbum.cover;
-      badge.textContent = mode === "pressing" ? "Vision OCR + Deadwax Match" : "Cover Recognition + Discogs";
-      title.textContent = mode === "pressing" ? "Reading Runout & Label…" : "Analyzing Sleeve Art…";
-      sub.textContent = mode === "pressing"
-        ? `Detecting ${demoAlbum.pressing.ocrHint || demoAlbum.pressing.runoutMatrix}`
-        : "Matching visual fingerprint against Discogs Master Releases";
-      bar.style.width = "20%";
-      overlay.classList.remove("hidden");
-
-      setTimeout(() => {
-        title.textContent = "Querying Discogs API…";
-        sub.textContent = `Found ${demoAlbum.artist} — ${demoAlbum.title} (${demoAlbum.year})`;
-        bar.style.width = "62%";
-      }, 450);
-
-      setTimeout(() => {
-        title.textContent = mode === "pressing" ? "Exact Pressing Locked!" : "Compiling Liner Story…";
-        sub.textContent = mode === "pressing"
-          ? demoAlbum.pressing.editionName
-          : "Loading personnel, studio sessions & pressing notes";
-        bar.style.width = "95%";
-      }, 900);
-
-      setTimeout(() => {
-        overlay.classList.add("hidden");
-        state.isScanning = false;
-        if (mode === "pressing") {
-          state.pressingVerified[demoAlbum.id] = true;
-          state.storySection = "pressing";
-          showToast("Exact pressing verified!");
-        } else {
-          state.storySection = "story";
-        }
-        state.activeTab = "story";
-        render();
-      }, 1300);
     }
 
     const VINYL_FALLBACK_SVG = "data:image/svg+xml," + encodeURIComponent(
@@ -6333,6 +6344,7 @@
       stopLiveCamera(true);
       state.cameraStarting = true;
       state.cameraError = "";
+      state.scanError = null;
       state.customPhotoUrl = null;
       state.customPhotoBase64 = null;
       render();
@@ -6796,6 +6808,36 @@
                 <span>${escapeStoryText(state.cameraError)}</span>
               </div>
             ` : ''}
+            ${state.scanError ? `
+              <div id="scan-failed-card" role="alert" class="mb-3 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-400/40 space-y-2.5">
+                <div class="flex items-start gap-2.5">
+                  <i data-lucide="alert-circle" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xs font-bold text-rose-200">${escapeStoryText(state.scanError.title || 'Album Not Found')}</p>
+                    <p class="text-[11px] text-rose-200/90 leading-snug mt-0.5">${escapeStoryText(state.scanError.message || "Couldn't recognize that vinyl album. Please try again.")}</p>
+                  </div>
+                  <button type="button" id="dismiss-scan-error-btn" aria-label="Dismiss error" class="p-1 rounded-lg text-rose-300 hover:text-white transition shrink-0">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" id="retry-scan-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span>Retry Scan</span>
+                  </button>
+                  ${state.scanError.canRetrySamePhoto && state.customPhotoBase64 ? `
+                    <button type="button" id="retry-same-photo-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-100 transition">
+                      <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>Try Photo Again</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" id="scan-failed-search-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
+                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    <span>Search Manually</span>
+                  </button>
+                </div>
+              </div>
+            ` : ''}
 
             ${isBarcodeMode ? `
               <!-- Direct UPC / EAN Barcode Lookup -->
@@ -6871,7 +6913,7 @@
                 : (isBarcodeMode ? 'Tap camera for live barcode viewfinder' : (isPressingMode ? 'Tap camera for live label & deadwax viewfinder' : 'Tap camera for live cover art viewfinder'))}</p>
             ` : ''}
 
-            ${identifiedAlbum ? `
+            ${identifiedAlbum && !state.scanError ? `
               <!-- Identified Album Card (Bottom of First Screen — Clickable to Story) -->
               <button type="button" id="identified-album-card" data-open-identified-story="${identifiedAlbum.id}" class="mt-3 w-full flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-900/90 border border-amber-400/40 hover:border-amber-400 text-left shadow-lg active:scale-[0.99] transition cursor-pointer">
                 <img src="${identifiedAlbum.cover || VINYL_FALLBACK_SVG}" alt="${identifiedAlbum.title}" class="w-12 h-12 rounded-xl object-cover shrink-0 bg-zinc-800 ring-1 ring-amber-400/30" />
@@ -8714,6 +8756,32 @@
         clearPhoto.addEventListener("click", () => {
           state.customPhotoUrl = null;
           state.customPhotoBase64 = null;
+          state.scanError = null;
+          render();
+        });
+      }
+
+      const retryScanBtn = document.getElementById("retry-scan-btn");
+      if (retryScanBtn) {
+        retryScanBtn.addEventListener("click", () => retryScanCapture());
+      }
+      const retrySamePhotoBtn = document.getElementById("retry-same-photo-btn");
+      if (retrySamePhotoBtn) {
+        retrySamePhotoBtn.addEventListener("click", () => triggerScan());
+      }
+      const scanFailedSearchBtn = document.getElementById("scan-failed-search-btn");
+      if (scanFailedSearchBtn) {
+        scanFailedSearchBtn.addEventListener("click", () => {
+          state.scanError = null;
+          state.scanMode = "search";
+          stopLiveCamera(true);
+          render();
+        });
+      }
+      const dismissScanErrBtn = document.getElementById("dismiss-scan-error-btn");
+      if (dismissScanErrBtn) {
+        dismissScanErrBtn.addEventListener("click", () => {
+          state.scanError = null;
           render();
         });
       }
@@ -9119,7 +9187,18 @@
 
       const pinpointBtn = document.getElementById("pinpoint-pressing-btn");
       if (pinpointBtn) {
-        pinpointBtn.addEventListener("click", () => triggerScan("pressing"));
+        pinpointBtn.addEventListener("click", () => {
+          state.activeTab = "scan";
+          state.scanMode = "pressing";
+          state.scanError = null;
+          state.customPhotoUrl = null;
+          state.customPhotoBase64 = null;
+          if (isLiveCameraSupported() && !state.cameraError) {
+            startLiveCamera();
+          } else {
+            render();
+          }
+        });
       }
 
       const discogsColBtn = document.getElementById("discogs-add-collection-btn");
