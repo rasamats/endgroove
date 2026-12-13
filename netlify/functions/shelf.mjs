@@ -9,7 +9,7 @@ export default async (req) => {
     return Response.json({ error: "Missing username" }, { status: 400 });
   }
 
-  const store = getStore("why-kneel-shelves");
+  const store = getStore("endgroove-shelves");
 
   if (req.method === "GET") {
     const existing = await store.get(user, { type: "json" });

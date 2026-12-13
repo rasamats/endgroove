@@ -1,6 +1,6 @@
 {
-  "name": "Runout",
-  "short_name": "Runout",
+  "name": "Endgroove",
+  "short_name": "Endgroove",
   "description": "Vinyl record scanner, liner notes, and Discogs collection companion",
   "start_url": "/",
   "display": "standalone",

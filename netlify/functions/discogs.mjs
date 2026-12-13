@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-const USER_AGENT = "RunoutApp/1.0 (+https://runout.netlify.app)";
+const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
 function buildAuthHeader({ token, oauthToken, oauthTokenSecret }) {
   const consumerKey = (process.env.DISCOGS_CONSUMER_KEY || "").trim();

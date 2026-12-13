@@ -1,11 +1,11 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
-const USER_AGENT = "RunoutApp/1.0 (+https://runout.netlify.app)";
+const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
 function buildOAuthHeader(params) {
   const parts = Object.entries(params).map(
-    ([k, v]) => `${k}="${String(v).replace(/"/g, '\"')}"`
+    ([k, v]) => `${k}="${String(v).replace(/"/g, '\\"')}"`
   );
   return `OAuth ${parts.join(", ")}`;
 }
@@ -38,7 +38,7 @@ export default async (req) => {
     );
   }
 
-  const store = getStore("why-kneel-discogs-oauth");
+  const store = getStore("endgroove-discogs-oauth");
 
   if (action === "start") {
     const returnTo = url.searchParams.get("returnTo") || `${url.origin}/`;

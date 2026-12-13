@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-const USER_AGENT = "RunoutApp/1.0 (+https://runout.netlify.app)";
+const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
 function buildDiscogsAuth({ token, oauthToken, oauthTokenSecret }) {
   const consumerKey = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
@@ -40,7 +40,7 @@ export default async (req) => {
     return Response.json({ ok: false, error: "Missing photo data" }, { status: 400 });
   }
 
-  const prompt = `You are Runout, an expert vinyl record archivist and discographer.
+  const prompt = `You are Endgroove, an expert vinyl record archivist and discographer.
 Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : "album sleeve or cover art"}).
 Identify the exact album and pressing details if visible.
 Write all descriptive prose fields (tagline, story, historicalImportance, titleOrigin, genreInfluence, recordingNotes, bestPressings notes, ratings notes, pressing notes, similarAlbums reasons) in the user's language: "${language}".
