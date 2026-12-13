@@ -191,6 +191,7 @@
     body.theme-day #shutter-btn { border-color: #27272a !important; }
     body.theme-day #shutter-btn > span { background-color: #18181b !important; }
     body.theme-day #shutter-btn svg { color: #fafaf9 !important; stroke: #fafaf9 !important; }
+    body.theme-day #live-vf-stage .vf-pill { background-color: rgba(0, 0, 0, 0.72) !important; color: #f4f4f5 !important; }
     body.theme-day .sample-classic-toggle-btn {
       background-color: #f6f8fb !important;
       border-color: #d7dee8 !important;
@@ -392,7 +393,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "79ddd5476d33dfea4d08f83d944217f821630b22";
+    const BUILD_COMMIT_SHA = "83f5c49052bc6d2b87949bbd72baff8225d9aa1c";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2488,6 +2489,12 @@
       manualLookupResults: [],
       storyLoadingId: null,
       storyNoticeById: {},
+      cameraLive: false,
+      cameraStarting: false,
+      cameraError: "",
+      cameraFacingMode: "environment",
+      cameraTorchOn: false,
+      cameraTorchSupported: false,
       isScanning: false
     };
 
@@ -6192,6 +6199,292 @@
       }
     }
 
+    // =========================================================================
+    // Live Camera-in-Viewfinder Engine (getUserMedia -> <video> + Mode Guides)
+    // =========================================================================
+    let liveCameraStream = null;
+    let liveBarcodeTimer = null;
+
+    function isLiveCameraSupported() {
+      try {
+        return typeof navigator !== "undefined" &&
+          Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function");
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function getViewfinderHintForMode(mode, live) {
+      if (mode === "barcode") {
+        return live
+          ? "Hold UPC / EAN barcode flat across the glowing line · Tap shutter to scan"
+          : "Align the sleeve barcode inside the frame, or type digits below";
+      }
+      if (mode === "pressing") {
+        return live
+          ? "Center the round record label in the ring · Tilt slightly to catch etched deadwax"
+          : "Center the round record label & etched deadwax inside the ring";
+      }
+      return live
+        ? "Fill the frame with the square album cover · Avoid harsh sleeve glare"
+        : "Frame the square album jacket inside the corner guides";
+    }
+
+    function stopLiveBarcodeLoop() {
+      if (liveBarcodeTimer) {
+        clearInterval(liveBarcodeTimer);
+        liveBarcodeTimer = null;
+      }
+    }
+
+    function stopLiveCamera(silent = false) {
+      stopLiveBarcodeLoop();
+      if (liveCameraStream) {
+        try {
+          if (typeof liveCameraStream.getTracks === "function") {
+            liveCameraStream.getTracks().forEach(tr => {
+              try { tr.stop(); } catch (e) {}
+            });
+          }
+        } catch (e) {}
+        liveCameraStream = null;
+      }
+      const wasLive = state.cameraLive || state.cameraStarting;
+      state.cameraLive = false;
+      state.cameraStarting = false;
+      state.cameraTorchOn = false;
+      state.cameraTorchSupported = false;
+      const vid = document.getElementById("live-camera-video");
+      if (vid) {
+        try { vid.srcObject = null; } catch (e) {}
+      }
+      if (wasLive && !silent) {
+        render();
+      }
+    }
+
+    function startLiveBarcodeLoop() {
+      stopLiveBarcodeLoop();
+      if (!state.cameraLive || state.scanMode !== "barcode") return;
+      if (typeof window === "undefined" || typeof window.BarcodeDetector !== "function") return;
+      let detector = null;
+      try {
+        detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] });
+      } catch (e) {
+        try { detector = new window.BarcodeDetector(); } catch (e2) { return; }
+      }
+      let busy = false;
+      liveBarcodeTimer = setInterval(async () => {
+        if (busy || !state.cameraLive || state.scanMode !== "barcode" || state.manualLookupBusy) return;
+        const vid = document.getElementById("live-camera-video");
+        if (!vid || (vid.readyState != null && vid.readyState < 2)) return;
+        busy = true;
+        try {
+          const hits = await detector.detect(vid);
+          const rawVal = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).replace(/[^0-9]/g, "") : "";
+          if (rawVal && rawVal.length >= 8) {
+            state.barcodeQuery = rawVal;
+            stopLiveCamera(true);
+            showToast(`Detected barcode ${rawVal}`);
+            render();
+            searchCatalogManual(rawVal, { barcode: true });
+          }
+        } catch (e) {}
+        busy = false;
+      }, 650);
+    }
+
+    function attachLiveCameraVideo() {
+      if (state.activeTab !== "scan" || state.scanMode === "search") {
+        if (liveCameraStream || state.cameraLive) stopLiveCamera(true);
+        return;
+      }
+      if (!state.cameraLive || !liveCameraStream) return;
+      const vid = document.getElementById("live-camera-video");
+      if (!vid) return;
+      if (vid.srcObject !== liveCameraStream) {
+        try { vid.srcObject = liveCameraStream; } catch (e) {}
+      }
+      if (typeof vid.play === "function") {
+        try {
+          const p = vid.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) {}
+      }
+      if (state.scanMode === "barcode") {
+        startLiveBarcodeLoop();
+      } else {
+        stopLiveBarcodeLoop();
+      }
+    }
+
+    async function startLiveCamera(facingOverride) {
+      if (state.scanMode === "search") {
+        state.scanMode = "cover";
+      }
+      if (!isLiveCameraSupported()) {
+        state.cameraError = "Live viewfinder isn't supported in this browser — tap the camera button to use native capture.";
+        render();
+        return false;
+      }
+      if (state.cameraStarting) return false;
+      const targetFacing = facingOverride || state.cameraFacingMode || "environment";
+
+      stopLiveCamera(true);
+      state.cameraStarting = true;
+      state.cameraError = "";
+      state.customPhotoUrl = null;
+      state.customPhotoBase64 = null;
+      render();
+
+      try {
+        let stream = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: targetFacing },
+              width: { ideal: 1920 },
+              height: { ideal: 1440 }
+            },
+            audio: false
+          });
+        } catch (firstErr) {
+          // Retry with relaxed constraints for desktop webcams or older iOS devices
+          if (firstErr && (firstErr.name === "OverconstrainedError" || firstErr.name === "ConstraintNotSatisfiedError")) {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          } else {
+            throw firstErr;
+          }
+        }
+
+        // If user navigated away while permission dialog was open, stop immediately
+        if (state.activeTab !== "scan" || state.scanMode === "search") {
+          try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+          state.cameraStarting = false;
+          render();
+          return false;
+        }
+
+        liveCameraStream = stream;
+        state.cameraFacingMode = targetFacing;
+        state.cameraLive = true;
+        state.cameraStarting = false;
+        state.cameraError = "";
+        state.cameraTorchOn = false;
+        state.cameraTorchSupported = false;
+
+        try {
+          const vTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+          if (vTrack && typeof vTrack.getCapabilities === "function") {
+            const caps = vTrack.getCapabilities();
+            if (caps && caps.torch) state.cameraTorchSupported = true;
+          }
+        } catch (e) {}
+
+        render();
+        return true;
+      } catch (err) {
+        state.cameraStarting = false;
+        state.cameraLive = false;
+        const name = err && err.name ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          state.cameraError = "Camera access denied — allow camera in Safari Settings or tap the shutter for native camera.";
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          state.cameraError = "No camera found — tap Library or the shutter button to pick a vinyl photo.";
+        } else {
+          state.cameraError = "Live viewfinder unavailable here — tap the shutter button to use native camera.";
+        }
+        showToast("Live camera unavailable — using native camera");
+        render();
+        return false;
+      }
+    }
+
+    async function toggleCameraTorch() {
+      if (!liveCameraStream || !state.cameraTorchSupported) return;
+      try {
+        const vTrack = liveCameraStream.getVideoTracks && liveCameraStream.getVideoTracks()[0];
+        if (!vTrack || typeof vTrack.applyConstraints !== "function") return;
+        const nextVal = !state.cameraTorchOn;
+        await vTrack.applyConstraints({ advanced: [{ torch: nextVal }] });
+        state.cameraTorchOn = nextVal;
+        render();
+      } catch (e) {
+        showToast("Flashlight unavailable on this lens");
+      }
+    }
+
+    async function flipLiveCamera() {
+      const nextFacing = state.cameraFacingMode === "environment" ? "user" : "environment";
+      await startLiveCamera(nextFacing);
+    }
+
+    async function captureLiveCameraFrame() {
+      const vid = document.getElementById("live-camera-video");
+      if (!vid || !state.cameraLive || !liveCameraStream) {
+        return false;
+      }
+      const vw = vid.videoWidth || 1280;
+      const vh = vid.videoHeight || 960;
+      const maxDim = 1280;
+      let outW = vw;
+      let outH = vh;
+      if (outW > maxDim || outH > maxDim) {
+        if (outW >= outH) {
+          outH = Math.round((outH * maxDim) / outW);
+          outW = maxDim;
+        } else {
+          outW = Math.round((outW * maxDim) / outH);
+          outH = maxDim;
+        }
+      }
+
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext("2d");
+        if (ctx && typeof ctx.drawImage === "function") {
+          ctx.drawImage(vid, 0, 0, outW, outH);
+        }
+
+        // In Barcode mode, try instant native BarcodeDetector before Vision scan
+        if (state.scanMode === "barcode" && typeof window !== "undefined" && typeof window.BarcodeDetector === "function") {
+          try {
+            const det = new window.BarcodeDetector();
+            const hits = await det.detect(canvas);
+            const rawVal = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).replace(/[^0-9]/g, "") : "";
+            if (rawVal && rawVal.length >= 8) {
+              state.barcodeQuery = rawVal;
+              stopLiveCamera(true);
+              showToast(`Scanned barcode ${rawVal}`);
+              render();
+              searchCatalogManual(rawVal, { barcode: true });
+              return true;
+            }
+          } catch (e) {}
+        }
+
+        const dataUrl = typeof canvas.toDataURL === "function"
+          ? canvas.toDataURL("image/jpeg", 0.85)
+          : "";
+        const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+        if (!base64) {
+          showToast("Camera frame not ready — tap shutter again");
+          return false;
+        }
+        stopLiveCamera(true);
+        state.customPhotoUrl = dataUrl;
+        state.customPhotoBase64 = base64;
+        render();
+        triggerScan();
+        return true;
+      } catch (err) {
+        showToast("Could not capture camera frame — try again");
+        return false;
+      }
+    }
+
     const QUICK_SEARCH_GENRES = ["Jazz", "Funk / Soul", "Rock", "Reggae", "Electronic", "Hip Hop", "Classical", "Blues"];
 
     function renderScanView() {
@@ -6339,33 +6632,43 @@
               `}
             </div>
           ` : `
-            <!-- Camera Viewfinder -->
-            <div class="scan-empty-vf relative w-full aspect-[4/3] rounded-3xl overflow-hidden bg-zinc-950 border border-zinc-800 shadow-2xl mb-3 group">
-              ${hasPreview ? `
+            <!-- Live Camera Viewfinder -->
+            <div id="live-vf-stage" class="scan-empty-vf relative w-full ${state.cameraLive ? 'aspect-[3/4] max-h-[370px]' : 'aspect-[4/3]'} rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
+              ${state.cameraLive ? `
+                <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/40 pointer-events-none"></div>
+              ` : (hasPreview ? `
                 <img src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover transition duration-500 ${isPressingMode ? 'scale-125 brightness-75' : 'scale-100'}" />
                 <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35"></div>
               ` : `
-                <div class="w-full h-full flex flex-col items-center justify-end pb-3.5 px-6 text-center">
-                  <p class="vf-overlay-sub text-[11px] font-medium text-zinc-400">
-                    ${isBarcodeMode
-                      ? 'Align the sleeve barcode inside the frame, or type digits below'
-                      : (isPressingMode
-                        ? 'Center the round record label &amp; etched deadwax inside the ring'
-                        : 'Frame the square album jacket inside the corner guides')}
+                <div class="w-full h-full flex flex-col items-center justify-end pb-3.5 px-5 text-center">
+                  ${state.cameraStarting ? `
+                    <div class="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300">
+                      <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>
+                      <span>Starting live camera…</span>
+                    </div>
+                  ` : `
+                    <button type="button" id="start-live-camera-btn" class="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold shadow-md transition">
+                      <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                      <span>Start Live Viewfinder</span>
+                    </button>
+                  `}
+                  <p id="vf-framing-hint" class="vf-overlay-sub text-[11px] font-medium text-zinc-400">
+                    ${escapeStoryText(getViewfinderHintForMode(state.scanMode, false))}
                   </p>
                 </div>
-              `}
+              `)}
 
               ${isCoverMode ? `
                 <!-- Cover Art Corner Brackets & Minimalist LP Sleeve Guide -->
-                <div id="vf-corner-brackets" class="absolute inset-x-5 top-4 bottom-11 pointer-events-none">
+                <div id="vf-corner-brackets" class="absolute inset-x-5 top-11 bottom-12 pointer-events-none">
                   <div class="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-amber-400 rounded-tl-xl"></div>
                   <div class="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-amber-400 rounded-tr-xl"></div>
                   <div class="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-amber-400 rounded-bl-xl"></div>
                   <div class="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-amber-400 rounded-br-xl"></div>
                 </div>
-                ${!hasPreview ? `
-                  <div id="cover-vf-guide" class="absolute inset-0 flex items-center justify-center pt-2 pb-4 pointer-events-none">
+                ${!hasPreview && !state.cameraLive ? `
+                  <div id="cover-vf-guide" class="absolute inset-0 flex items-center justify-center pb-10 pointer-events-none">
                     <svg xmlns="http://www.w3.org/2000/svg" width="112" height="92" viewBox="0 0 112 92" fill="none" aria-hidden="true" class="opacity-70">
                       <circle cx="76" cy="46" r="28" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 3"/>
                       <circle cx="76" cy="46" r="10" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.2"/>
@@ -6377,23 +6680,24 @@
                 ` : ''}
               ` : (isPressingMode ? `
                 <!-- Circular Center-Label & Deadwax Reticle (No corner brackets) -->
-                <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center pt-3 pb-3 pointer-events-none">
-                  <div class="w-40 h-40 rounded-full border-2 border-amber-400/85 flex items-center justify-center ${hasPreview ? 'bg-black/25' : ''}">
-                    <div class="w-24 h-24 rounded-full border border-dashed border-amber-400/65 flex flex-col items-center justify-center px-2 text-center">
-                      ${hasPreview ? `
+                <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none">
+                  <div class="w-44 h-44 rounded-full border-2 border-amber-400/90 flex items-center justify-center ${hasPreview ? 'bg-black/25' : ''} shadow-[0_0_24px_rgba(251,191,36,0.2)]">
+                    <div class="w-24 h-24 rounded-full border border-dashed border-amber-400/75 flex flex-col items-center justify-center px-2 text-center">
+                      ${hasPreview && !state.cameraLive ? `
                         <span class="text-[9.5px] uppercase tracking-wider text-amber-300 font-semibold">Macro OCR</span>
                         <span class="text-[10.5px] font-mono text-white mt-0.5 leading-tight">${album ? album.catalogNo : 'Matrix / Cat #'}</span>
                       ` : `
                         <span class="w-3 h-3 rounded-full border-2 border-amber-400/90"></span>
+                        ${state.cameraLive ? `<span class="mt-1.5 text-[8.5px] font-mono uppercase tracking-wider text-amber-300">Label</span>` : ''}
                       `}
                     </div>
                   </div>
                 </div>
               ` : `
                 <!-- Horizontal Barcode Target & Laser Scanline -->
-                <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center pt-3 pb-3 pointer-events-none px-7">
-                  <div class="relative w-full max-w-[248px] h-24 rounded-2xl border-2 border-amber-400/85 ${hasPreview ? 'bg-black/25' : 'bg-black/20'} flex flex-col items-center justify-center overflow-hidden">
-                    ${!hasPreview ? `
+                <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none px-7">
+                  <div class="relative w-full max-w-[256px] h-24 rounded-2xl border-2 border-amber-400/90 ${hasPreview ? 'bg-black/25' : 'bg-black/15'} flex flex-col items-center justify-center overflow-hidden shadow-[0_0_20px_rgba(251,191,36,0.18)]">
+                    ${!hasPreview && !state.cameraLive ? `
                       <svg xmlns="http://www.w3.org/2000/svg" width="176" height="44" viewBox="0 0 176 44" fill="none" aria-hidden="true" class="opacity-35">
                         <rect x="4" y="4" width="3" height="36" fill="#f59e0b"/>
                         <rect x="11" y="4" width="1.5" height="36" fill="#f59e0b"/>
@@ -6425,14 +6729,44 @@
                 </div>
               `)}
 
-              <!-- Live Vision Pill -->
-              <div class="vf-pill absolute top-3.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[11px] font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap">
-                <i data-lucide="${isBarcodeMode ? 'scan-barcode' : (isPressingMode ? 'scan-text' : 'sparkles')}" class="w-3.5 h-3.5 text-amber-400"></i>
-                <span>${isBarcodeMode ? 'Barcode • Align UPC / EAN' : (isPressingMode ? (album && album.pressing ? album.pressing.ocrHint : 'Macro OCR • Center Label & Matrix') : t("visionReady"))}</span>
+              <!-- Top Vision Status Pill & Live Camera Controls -->
+              <div class="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
+                <div class="vf-pill pointer-events-auto px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap">
+                  ${state.cameraLive ? `
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                    <span class="font-semibold text-emerald-300">LIVE</span>
+                    <span class="text-zinc-400">·</span>
+                    <span>${isBarcodeMode ? 'Barcode' : (isPressingMode ? 'Label & Matrix' : 'Cover Art')}</span>
+                  ` : `
+                    <i data-lucide="${isBarcodeMode ? 'scan-barcode' : (isPressingMode ? 'scan-text' : 'sparkles')}" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>${isBarcodeMode ? 'Barcode • Align UPC / EAN' : (isPressingMode ? (album && album.pressing ? album.pressing.ocrHint : 'Macro OCR • Center Label & Matrix') : t("visionReady"))}</span>
+                  `}
+                </div>
+                ${state.cameraLive ? `
+                  <div class="pointer-events-auto flex items-center gap-1.5">
+                    ${state.cameraTorchSupported ? `
+                      <button type="button" id="camera-torch-btn" aria-label="Toggle flashlight" class="w-7 h-7 rounded-full ${state.cameraTorchOn ? 'bg-amber-400 text-zinc-950' : 'bg-black/70 text-zinc-200 border border-white/15'} backdrop-blur-md flex items-center justify-center transition">
+                        <i data-lucide="${state.cameraTorchOn ? 'zap' : 'zap-off'}" class="w-3.5 h-3.5"></i>
+                      </button>
+                    ` : ''}
+                    <button type="button" id="camera-flip-btn" aria-label="Switch camera lens" class="w-7 h-7 rounded-full bg-black/70 hover:bg-black/85 border border-white/15 text-zinc-200 backdrop-blur-md flex items-center justify-center transition">
+                      <i data-lucide="switch-camera" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button type="button" id="stop-live-camera-btn" aria-label="Stop live camera" class="w-7 h-7 rounded-full bg-black/70 hover:bg-black/85 border border-white/15 text-zinc-200 backdrop-blur-md flex items-center justify-center transition">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                ` : ''}
               </div>
 
-              <!-- Bottom Viewfinder Caption -->
-              ${hasPreview ? `
+              <!-- Bottom Viewfinder Live Hint or Captured Photo Caption -->
+              ${state.cameraLive ? `
+                <div class="absolute bottom-3 inset-x-3 pointer-events-none flex justify-center">
+                  <div id="live-camera-hint-pill" class="vf-pill px-3 py-1.5 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 text-[11px] font-medium text-zinc-100 text-center leading-snug max-w-full">
+                    ${escapeStoryText(getViewfinderHintForMode(state.scanMode, true))}
+                  </div>
+                </div>
+              ` : (hasPreview ? `
                 <div class="absolute bottom-3.5 inset-x-4 flex items-center justify-between gap-2 text-xs">
                   <div class="min-w-0">
                     <p class="vf-overlay-text text-white font-semibold truncate">${state.customPhotoUrl ? t("customPhotoLoaded") : album.title}</p>
@@ -6454,8 +6788,14 @@
                     `}
                   </div>
                 </div>
-              ` : ''}
+              ` : '')}
             </div>
+            ${state.cameraError ? `
+              <div id="camera-error-banner" class="mb-3 px-3 py-2 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-300 flex items-start gap-2 leading-snug">
+                <i data-lucide="info" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
+                <span>${escapeStoryText(state.cameraError)}</span>
+              </div>
+            ` : ''}
 
             ${isBarcodeMode ? `
               <!-- Direct UPC / EAN Barcode Lookup -->
@@ -6504,12 +6844,31 @@
           <div class="mt-auto flex flex-col items-center justify-center pt-1">
             ${!isSearchMode ? `
               <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
-              <label id="shutter-btn" for="photo-upload-input" role="button" tabindex="0" aria-label="Open camera to scan vinyl album" class="cursor-pointer relative w-16 h-16 rounded-full border-[3px] border-white/90 p-1 flex items-center justify-center active:scale-95 transition-transform shadow-[0_0_25px_rgba(255,255,255,0.14)]">
-                <span class="w-full h-full rounded-full bg-white hover:bg-amber-300 transition-colors flex items-center justify-center">
-                  <i data-lucide="camera" class="w-5 h-5 text-zinc-950"></i>
-                </span>
-              </label>
-              <p class="text-center text-[11px] text-zinc-500 mt-1.5">${isBarcodeMode ? 'Tap camera button to photograph vinyl barcode' : (isPressingMode ? 'Tap camera button to photograph center label or matrix' : 'Tap camera button to photograph cover art')}</p>
+              <input id="photo-library-input" type="file" accept="image/*" class="hidden" />
+              <div class="flex items-center justify-center gap-6">
+                <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Choose vinyl photo from library" class="cursor-pointer flex flex-col items-center gap-1 text-zinc-400 hover:text-white transition">
+                  <span class="w-10 h-10 rounded-full bg-zinc-900/90 border border-zinc-800 flex items-center justify-center">
+                    <i data-lucide="image" class="w-4 h-4"></i>
+                  </span>
+                  <span class="text-[10px] font-medium">Library</span>
+                </label>
+
+                <label id="shutter-btn" for="photo-upload-input" role="button" tabindex="0" aria-label="${state.cameraLive ? 'Capture frame from live viewfinder' : 'Start live camera viewfinder or take vinyl photo'}" class="cursor-pointer relative w-16 h-16 rounded-full border-[3px] ${state.cameraLive ? 'border-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.35)]' : 'border-white/90 shadow-[0_0_25px_rgba(255,255,255,0.14)]'} p-1 flex items-center justify-center active:scale-95 transition-transform">
+                  <span class="w-full h-full rounded-full ${state.cameraLive ? 'bg-amber-400 hover:bg-amber-300' : 'bg-white hover:bg-amber-300'} transition-colors flex items-center justify-center">
+                    <i data-lucide="camera" class="w-5 h-5 text-zinc-950"></i>
+                  </span>
+                </label>
+
+                <button type="button" id="toggle-live-camera-btn" aria-label="${state.cameraLive ? 'Stop live viewfinder' : 'Start live viewfinder'}" class="flex flex-col items-center gap-1 ${state.cameraLive ? 'text-amber-400' : 'text-zinc-400 hover:text-white'} transition">
+                  <span class="w-10 h-10 rounded-full ${state.cameraLive ? 'bg-amber-400/15 border border-amber-400/50' : 'bg-zinc-900/90 border border-zinc-800'} flex items-center justify-center">
+                    <i data-lucide="${state.cameraLive ? 'video-off' : 'video'}" class="w-4 h-4"></i>
+                  </span>
+                  <span class="text-[10px] font-medium">${state.cameraLive ? 'Stop' : 'Live'}</span>
+                </button>
+              </div>
+              <p class="text-center text-[11px] text-zinc-500 mt-1.5">${state.cameraLive
+                ? (isBarcodeMode ? 'Line up barcode & tap shutter to snap' : (isPressingMode ? 'Center label in ring & tap shutter to snap' : 'Frame cover in guides & tap shutter to snap'))
+                : (isBarcodeMode ? 'Tap camera for live barcode viewfinder' : (isPressingMode ? 'Tap camera for live label & deadwax viewfinder' : 'Tap camera for live cover art viewfinder'))}</p>
             ` : ''}
 
             ${identifiedAlbum ? `
@@ -8265,10 +8624,13 @@
       `;
     }
     function bindEvents() {
-      // Scan mode toggle
+      // Scan mode toggle (keeps live camera stream active across Cover / Label / Barcode; stops it in Search)
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           state.scanMode = btn.dataset.scanMode;
+          if (state.scanMode === "search") {
+            stopLiveCamera(true);
+          }
           render();
         });
       });
@@ -8284,22 +8646,66 @@
       });
 
       // Real camera / photo upload with automatic iPhone resize & auto-scan
+      const handlePhotoFileSelected = async (file) => {
+        if (!file) return;
+        stopLiveCamera(true);
+        try {
+          showToast("Preparing photo…");
+          const { dataUrl, base64 } = await compressPhotoFile(file, 1024, 0.82);
+          state.customPhotoUrl = dataUrl;
+          state.customPhotoBase64 = base64;
+          render();
+          // Automatically scan the captured album photo right away
+          triggerScan();
+        } catch (err) {
+          showToast("Could not read photo—try again");
+        }
+      };
+
       const photoInput = document.getElementById("photo-upload-input");
       if (photoInput) {
-        photoInput.addEventListener("change", async (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          try {
-            showToast("Preparing photo…");
-            const { dataUrl, base64 } = await compressPhotoFile(file, 1024, 0.82);
-            state.customPhotoUrl = dataUrl;
-            state.customPhotoBase64 = base64;
-            render();
-            // Automatically scan the captured album photo right away
-            triggerScan();
-          } catch (err) {
-            showToast("Could not read photo—try again");
-          }
+        photoInput.addEventListener("change", (e) => handlePhotoFileSelected(e.target.files && e.target.files[0]));
+      }
+
+      const photoLibraryInput = document.getElementById("photo-library-input");
+      if (photoLibraryInput) {
+        photoLibraryInput.addEventListener("change", (e) => handlePhotoFileSelected(e.target.files && e.target.files[0]));
+      }
+
+      // Live Camera-in-Viewfinder Controls
+      const startLiveBtn = document.getElementById("start-live-camera-btn");
+      if (startLiveBtn) {
+        startLiveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          startLiveCamera();
+        });
+      }
+      const toggleLiveBtn = document.getElementById("toggle-live-camera-btn");
+      if (toggleLiveBtn) {
+        toggleLiveBtn.addEventListener("click", () => {
+          if (state.cameraLive) stopLiveCamera();
+          else startLiveCamera();
+        });
+      }
+      const stopLiveBtn = document.getElementById("stop-live-camera-btn");
+      if (stopLiveBtn) {
+        stopLiveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          stopLiveCamera();
+        });
+      }
+      const flipCamBtn = document.getElementById("camera-flip-btn");
+      if (flipCamBtn) {
+        flipCamBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          flipLiveCamera();
+        });
+      }
+      const torchCamBtn = document.getElementById("camera-torch-btn");
+      if (torchCamBtn) {
+        torchCamBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleCameraTorch();
         });
       }
 
@@ -8431,14 +8837,31 @@
         });
       });
 
-      // Round camera button natively opens the iPhone camera via <label for="photo-upload-input">
+      // Round camera shutter: captures frame when live camera is running, starts live viewfinder when supported, or falls back to native capture="environment"
       const shutter = document.getElementById("shutter-btn");
       if (shutter) {
+        shutter.addEventListener("click", (e) => {
+          if (state.cameraLive) {
+            e.preventDefault();
+            captureLiveCameraFrame();
+            return;
+          }
+          if (isLiveCameraSupported() && !state.cameraError) {
+            e.preventDefault();
+            startLiveCamera();
+          }
+        });
         shutter.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            const inp = document.getElementById("photo-upload-input");
-            if (inp) inp.click();
+            if (state.cameraLive) {
+              captureLiveCameraFrame();
+            } else if (isLiveCameraSupported() && !state.cameraError) {
+              startLiveCamera();
+            } else {
+              const inp = document.getElementById("photo-upload-input");
+              if (inp) inp.click();
+            }
           }
         });
       }
@@ -9360,6 +9783,7 @@
 
       updateTabBar();
       bindEvents();
+      attachLiveCameraVideo();
 
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
@@ -9370,9 +9794,21 @@
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         state.activeTab = btn.dataset.tab;
+        if (state.activeTab !== "scan") {
+          stopLiveCamera(true);
+        }
         render();
       });
     });
+
+    // Release camera cleanly when app goes to background on iPhone
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && (state.cameraLive || liveCameraStream)) {
+          stopLiveCamera();
+        }
+      });
+    }
 
     // Live clock in status bar
     function updateClock() {

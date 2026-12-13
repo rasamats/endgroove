@@ -2956,3 +2956,149 @@ test("Load Full Story: client handles cloud errors gracefully with browser Wikip
   assert.ok(storyHtml.includes('id="story-status-notice"'), "Visible status notice must explain the fallback");
   assert.ok(storyHtml.includes("Gemini quota exceeded"), "Notice must surface the underlying cloud error rather than failing silently");
 });
+// ============================================================================
+// 20. Live Camera-in-Viewfinder (getUserMedia, Mode Guides & Hints, Cleanup & Fallback)
+// ============================================================================
+test("Live Camera Viewfinder: streams rear camera video into viewfinder with mode-specific guides, live hints, and torch/flip controls", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  let requestedConstraints = null;
+  let trackStopped = false;
+  let torchApplied = null;
+  const mockTrack = {
+    stop() { trackStopped = true; },
+    getCapabilities() { return { torch: true }; },
+    async applyConstraints(c) { torchApplied = c; }
+  };
+  const mockStream = {
+    getTracks() { return [mockTrack]; },
+    getVideoTracks() { return [mockTrack]; }
+  };
+
+  ctx.navigator.mediaDevices = {
+    async getUserMedia(constraints) {
+      requestedConstraints = constraints;
+      return mockStream;
+    }
+  };
+
+  // Start live camera
+  const started = await evalInApp(`startLiveCamera()`);
+  assert.equal(started, true, "startLiveCamera() must succeed when getUserMedia resolves");
+  assert.equal(requestedConstraints.video.facingMode.ideal, "environment", "Must default to rear iPhone camera (environment)");
+  assert.equal(requestedConstraints.audio, false, "Must not request microphone audio");
+  assert.equal(evalInApp(`state.cameraLive`), true);
+  assert.equal(evalInApp(`state.cameraTorchSupported`), true);
+
+  // Cover mode live viewfinder HTML
+  const coverLiveHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
+  assert.ok(coverLiveHtml.includes('<video id="live-camera-video" autoplay playsinline muted'), "Live video element must include autoplay playsinline muted for iOS Safari");
+  assert.ok(coverLiveHtml.includes('id="vf-corner-brackets"'), "Cover Art mode must keep corner brackets over live video");
+  assert.ok(coverLiveHtml.includes('id="live-camera-hint-pill"'), "Live camera view must render framing hint pill");
+  assert.ok(coverLiveHtml.includes("Fill the frame with the square album cover"), "Cover Art live hint must appear over live video");
+  assert.ok(coverLiveHtml.includes('id="camera-torch-btn"'), "Torch button must render when supported");
+  assert.ok(coverLiveHtml.includes('id="camera-flip-btn"'), "Camera flip button must render");
+  assert.ok(coverLiveHtml.includes('id="stop-live-camera-btn"'), "Stop live camera button must render");
+
+  // Switching to Label & Deadwax keeps live camera running, swaps reticle (no yellow corners!) and hint
+  const pressingLiveHtml = evalInApp(`state.scanMode = "pressing"; renderScanView();`);
+  assert.equal(evalInApp(`state.cameraLive`), true, "Switching to Label & Deadwax must keep live stream active");
+  assert.ok(pressingLiveHtml.includes('<video id="live-camera-video"'), "Live video must remain in Label & Deadwax mode");
+  assert.ok(pressingLiveHtml.includes('id="pressing-circle-reticle"'), "Circular label reticle must float over live video");
+  assert.ok(!pressingLiveHtml.includes('id="vf-corner-brackets"'), "Label & Deadwax live view must NOT show yellow corner brackets");
+  assert.ok(pressingLiveHtml.includes("Center the round record label in the ring"), "Label & Deadwax live hint must appear");
+
+  // Switching to Barcode keeps live camera running and displays barcode reticle & hint
+  const barcodeLiveHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
+  assert.ok(barcodeLiveHtml.includes('id="barcode-reticle"'), "Barcode laser target must float over live video");
+  assert.ok(barcodeLiveHtml.includes("Hold UPC / EAN barcode flat"), "Barcode live hint must appear");
+
+  // Torch toggle works cleanly
+  await evalInApp(`toggleCameraTorch()`);
+  assert.equal(evalInApp(`state.cameraTorchOn`), true);
+  assert.equal(torchApplied.advanced[0].torch, true);
+
+  // Stop live camera releases tracks cleanly
+  evalInApp(`stopLiveCamera()`);
+  assert.equal(trackStopped, true, "stopLiveCamera() must stop active MediaStream tracks");
+  assert.equal(evalInApp(`state.cameraLive`), false);
+});
+
+test("Live Camera Viewfinder: shutter frame capture extracts JPEG, stops tracks, and triggers scan", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  let trackStopped = false;
+  let drawImageCalled = false;
+  const mockTrack = { stop() { trackStopped = true; }, getCapabilities() { return {}; } };
+  const mockStream = { getTracks() { return [mockTrack]; }, getVideoTracks() { return [mockTrack]; } };
+  ctx.navigator.mediaDevices = { async getUserMedia() { return mockStream; } };
+
+  // Mock live video element + offscreen canvas for frame capture
+  const origGetEl = ctx.document.getElementById;
+  ctx.document.getElementById = (id) => {
+    if (id === "live-camera-video") {
+      return { videoWidth: 1600, videoHeight: 1200, srcObject: mockStream, play() { return Promise.resolve(); } };
+    }
+    return origGetEl(id);
+  };
+  const origCreateEl = ctx.document.createElement;
+  ctx.document.createElement = (tag) => {
+    if (tag === "canvas") {
+      return {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            drawImage() { drawImageCalled = true; }
+          };
+        },
+        toDataURL() { return "data:image/jpeg;base64,MOCKCAPTUREDLPFRAME=="; }
+      };
+    }
+    return origCreateEl(tag);
+  };
+
+  await evalInApp(`startLiveCamera()`);
+  const captured = await evalInApp(`captureLiveCameraFrame()`);
+  assert.equal(captured, true, "captureLiveCameraFrame() must return true on valid video frame");
+  assert.equal(drawImageCalled, true, "Frame capture must draw <video> onto offscreen canvas");
+  assert.equal(trackStopped, true, "Capturing a frame must stop the live camera tracks");
+  assert.equal(evalInApp(`state.cameraLive`), false);
+  assert.equal(evalInApp(`state.customPhotoBase64`), "MOCKCAPTUREDLPFRAME==");
+  assert.ok(evalInApp(`state.customPhotoUrl`).startsWith("data:image/jpeg;base64,"));
+});
+
+test("Live Camera Viewfinder: handles denied camera permission gracefully and stops camera when switching to Search or other tabs", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  // 1. Permission denied sets visible cameraError banner while keeping native capture="environment" fallback
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      const err = new Error("Permission denied");
+      err.name = "NotAllowedError";
+      throw err;
+    }
+  };
+  const okDenied = await evalInApp(`startLiveCamera()`);
+  assert.equal(okDenied, false);
+  assert.equal(evalInApp(`state.cameraLive`), false);
+  const deniedHtml = evalInApp(`renderScanView()`);
+  assert.ok(deniedHtml.includes('id="camera-error-banner"'), "Denied camera access must display helpful banner");
+  assert.ok(deniedHtml.includes("Camera access denied"), "Banner must explain permission issue");
+  assert.ok(deniedHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'), "Native camera input fallback must remain intact");
+  assert.ok(deniedHtml.includes('id="photo-library-input"'), "Photo library picker must remain available");
+
+  // 2. Switching to Search mode or another tab stops active live stream automatically
+  let stoppedCount = 0;
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      const tr = { stop() { stoppedCount++; }, getCapabilities() { return {}; } };
+      return { getTracks() { return [tr]; }, getVideoTracks() { return [tr]; } };
+    }
+  };
+  await evalInApp(`startLiveCamera()`);
+  assert.equal(evalInApp(`state.cameraLive`), true);
+  evalInApp(`state.scanMode = "search"; render();`);
+  assert.equal(evalInApp(`state.cameraLive`), false, "Switching to Search mode must turn off live camera");
+  assert.ok(stoppedCount >= 1, "Tracks must be stopped when entering Search mode");
+});
