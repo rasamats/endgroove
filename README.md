@@ -14,3 +14,6 @@ Upload the contents of `endgroove/` to your public GitHub repo and connect it to
 ## 3. Enable "Sign in with Discogs" for All Users (1-Time Setup)
 1. Create an app at https://www.discogs.com/settings/developers and copy your Consumer Key & Secret.
 2. Add `DISCOGS_CONSUMER_KEY` and `DISCOGS_CONSUMER_SECRET` to Netlify Environment Variables and redeploy.
+
+## 4. Run Integration Tests (Zero Discogs Writes)
+Run `npm test` locally (uses Node 20's built-in test runner—no extra packages needed). Every outbound call to Discogs and Gemini is mocked behind a strict write-blocking firewall, and GitHub Actions (`.github/workflows/test.yml`) runs the suite automatically on every push.
