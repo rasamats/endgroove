@@ -73,18 +73,18 @@
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
     }
 
-    /* Day / Light Theme Overrides */
+    /* Day / Light Theme Overrides (Crisp Neutral Daylight Palette) */
     body.theme-day {
-      background: radial-gradient(circle at 50% 0%, #ede8df 0%, #dfd9ce 75%);
+      background: radial-gradient(circle at 50% 0%, #eef1f5 0%, #e1e5ec 75%);
       color: #18181b;
     }
     body.theme-day .phone-shell {
-      background-color: #f7f5f0 !important;
-      border-color: #d6d0c4 !important;
+      background-color: #f4f6f9 !important;
+      border-color: #d4dae3 !important;
     }
     body.theme-day .day-status-bar,
     body.theme-day #app-viewport {
-      background-color: #f7f5f0 !important;
+      background-color: #f4f6f9 !important;
       color: #18181b;
     }
     body.theme-day .day-status-bar .text-zinc-100,
@@ -92,30 +92,32 @@
       color: #18181b !important;
     }
     body.theme-day .glass-bar {
-      background: rgba(247, 245, 240, 0.9) !important;
-      border-top-color: #e2ddd3 !important;
+      background: rgba(244, 246, 249, 0.92) !important;
+      border-top-color: #dfe4ec !important;
     }
     body.theme-day .ios-segment-active {
       background: #ffffff !important;
       color: #18181b !important;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12) !important;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1) !important;
     }
     body.theme-day .text-white { color: #18181b !important; }
-    body.theme-day .text-zinc-100 { color: #27272a !important; }
-    body.theme-day .text-zinc-200 { color: #3f3f46 !important; }
-    body.theme-day .text-zinc-300 { color: #52525b !important; }
-    body.theme-day .text-zinc-400 { color: #6b7280 !important; }
-    body.theme-day .text-zinc-500 { color: #71717a !important; }
+    body.theme-day .text-zinc-100 { color: #1f242d !important; }
+    body.theme-day .text-zinc-200 { color: #333b48 !important; }
+    body.theme-day .text-zinc-300 { color: #475161 !important; }
+    body.theme-day .text-zinc-400 { color: #647082 !important; }
+    body.theme-day .text-zinc-500 { color: #768396 !important; }
     body.theme-day .text-amber-400 { color: #b45309 !important; }
     body.theme-day .text-amber-300 { color: #b45309 !important; }
     body.theme-day .text-amber-200 { color: #92400e !important; }
     body.theme-day .text-emerald-300,
-    body.theme-day .text-emerald-400 { color: #047857 !important; }
+    body.theme-day .text-emerald-400,
+    body.theme-day .text-emerald-200 { color: #047857 !important; }
     body.theme-day .text-rose-300,
     body.theme-day .text-rose-200 { color: #be123c !important; }
     body.theme-day .text-sky-300,
     body.theme-day .text-sky-200 { color: #0369a1 !important; }
     body.theme-day .bg-zinc-900,
+    body.theme-day .bg-zinc-900\/95,
     body.theme-day .bg-zinc-900\/90,
     body.theme-day .bg-zinc-900\/80,
     body.theme-day .bg-zinc-900\/60,
@@ -123,20 +125,44 @@
       background-color: #ffffff !important;
     }
     body.theme-day .bg-zinc-950,
+    body.theme-day .bg-zinc-950\/90,
     body.theme-day .bg-zinc-950\/80,
+    body.theme-day .bg-zinc-950\/70,
+    body.theme-day .bg-zinc-950\/60,
     body.theme-day .bg-\[\#0c0c0f\],
     body.theme-day .bg-\[\#0c0c0f\]\/95 {
-      background-color: #f1ede4 !important;
+      background-color: #eef1f6 !important;
     }
     body.theme-day .bg-zinc-800,
     body.theme-day .bg-zinc-800\/90,
-    body.theme-day .bg-zinc-800\/80 {
-      background-color: #e7e2d8 !important;
+    body.theme-day .bg-zinc-800\/80,
+    body.theme-day .bg-zinc-800\/40,
+    body.theme-day .bg-zinc-700 {
+      background-color: #e6eaf0 !important;
+    }
+    body.theme-day .hover\:bg-zinc-800:hover,
+    body.theme-day .hover\:bg-zinc-800\/80:hover,
+    body.theme-day .hover\:bg-zinc-700:hover {
+      background-color: #dce2eb !important;
+    }
+    body.theme-day .lang-pick-btn {
+      background-color: #f6f8fb !important;
+      border-color: #dde3ec !important;
+      color: #1f242d !important;
+    }
+    body.theme-day .lang-pick-btn:hover {
+      background-color: #ecf0f6 !important;
+      border-color: #cbd3e0 !important;
+    }
+    body.theme-day .lang-pick-btn.bg-amber-400\/15 {
+      background-color: #fef6e4 !important;
+      border-color: #d97706 !important;
+      color: #18181b !important;
     }
     body.theme-day .bg-black\/45,
     body.theme-day .bg-black\/60,
     body.theme-day .bg-black\/70 {
-      background-color: #f4f1ea !important;
+      background-color: #eef1f6 !important;
     }
     body.theme-day .border-zinc-800,
     body.theme-day .border-zinc-800\/90,
@@ -146,16 +172,16 @@
     body.theme-day .border-zinc-700,
     body.theme-day .border-zinc-700\/80,
     body.theme-day .border-zinc-700\/70 {
-      border-color: #e2ddd3 !important;
+      border-color: #dfe4ec !important;
     }
     body.theme-day .divide-zinc-800\/70 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #e7e2d8 !important;
+      border-color: #e6eaf0 !important;
     }
     body.theme-day .from-zinc-900\/90 {
-      --tw-gradient-from: #ebe6dc !important;
+      --tw-gradient-from: #e9edf3 !important;
     }
     body.theme-day .to-\[\#0c0c0f\] {
-      --tw-gradient-to: #f7f5f0 !important;
+      --tw-gradient-to: #f4f6f9 !important;
     }
     /* Keep viewfinder dark overlay legible over album art in Day mode */
     body.theme-day .vf-overlay-text { color: #ffffff !important; }
@@ -1067,7 +1093,7 @@
       document.body.classList.toggle("theme-day", isDay);
       document.documentElement.style.colorScheme = isDay ? "light" : "dark";
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.setAttribute("content", isDay ? "#f7f5f0" : "#0c0c0f");
+      if (metaTheme) metaTheme.setAttribute("content", isDay ? "#f4f6f9" : "#0c0c0f");
     }
 
     function setThemeMode(mode) {
