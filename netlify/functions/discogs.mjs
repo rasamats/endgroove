@@ -133,35 +133,130 @@ export default async (req) => {
       });
     }
 
-    if (action === "search") {
+    if (action === "suggest") {
+      const field = String(body.field || "query").toLowerCase();
       const q = String(body.query || "").trim();
-      if (!q) return Response.json({ error: "Missing search query" }, { status: 400 });
+      if (q.length < 2) {
+        return Response.json({ ok: true, suggestions: [] });
+      }
       const searchHeaders = { ...headers };
       if (!searchHeaders["Authorization"]) {
         const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
         const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
         if (ck && cs) searchHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
       }
-      const res = await fetch(
-        `https://api.discogs.com/database/search?q=${encodeURIComponent(q)}&type=release&format=vinyl&per_page=8`,
-        { headers: searchHeaders }
-      );
+      const params = new URLSearchParams({ q, per_page: "8" });
+      if (field === "artist") {
+        params.set("type", "artist");
+      } else if (field === "label") {
+        params.set("type", "label");
+      } else {
+        params.set("type", "release");
+        params.set("format", "vinyl");
+      }
+
+      const res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders });
       const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return Response.json({ ok: true, suggestions: [] });
+      }
+
+      const seen = new Set();
+      const suggestions = [];
+      for (const r of data.results || []) {
+        if (field === "artist" || field === "label") {
+          const clean = String(r.title || "").replace(/\s*\(\d+\)$/, "").trim();
+          const key = clean.toLowerCase();
+          if (clean && !seen.has(key)) {
+            seen.add(key);
+            suggestions.push({
+              value: clean,
+              sublabel: field === "artist" ? "Discogs artist" : "Discogs label",
+              source: "discogs"
+            });
+          }
+        } else {
+          const fullTitle = String(r.title || "").trim();
+          const parts = fullTitle.split(" - ");
+          const parsedArtist = parts.length > 1 ? parts[0].replace(/\s*\(\d+\)$/, "").trim() : "";
+          const parsedTitle = parts.length > 1 ? parts.slice(1).join(" - ").trim() : fullTitle;
+          const key = `${parsedTitle.toLowerCase()}|${parsedArtist.toLowerCase()}`;
+          if (parsedTitle && !seen.has(key)) {
+            seen.add(key);
+            suggestions.push({
+              value: parsedTitle,
+              artist: parsedArtist,
+              sublabel: [parsedArtist, r.year ? String(r.year) : "", Array.isArray(r.label) && r.label[0] ? r.label[0] : ""].filter(Boolean).join(" · "),
+              source: "discogs"
+            });
+          }
+        }
+        if (suggestions.length >= 6) break;
+      }
+      return Response.json({ ok: true, suggestions });
+    }
+
+    if (action === "search") {
+      const q = String(body.query || "").trim();
+      const barcode = String(body.barcode || "").replace(/[^0-9]/g, "").trim();
+      const artist = String(body.artist || "").trim();
+      const genre = String(body.genre || "").trim();
+      const year = String(body.year || "").trim();
+      const label = String(body.label || "").trim();
+      const country = String(body.country || "").trim();
+      const catno = String(body.catno || "").trim();
+
+      if (!q && !barcode && !artist && !genre && !year && !label && !country && !catno) {
+        return Response.json({ error: "Missing search criteria" }, { status: 400 });
+      }
+      const searchHeaders = { ...headers };
+      if (!searchHeaders["Authorization"]) {
+        const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
+        const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
+        if (ck && cs) searchHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
+      }
+
+      const params = new URLSearchParams();
+      if (barcode) params.set("barcode", barcode);
+      else if (q) params.set("q", q);
+      if (artist) params.set("artist", artist);
+      if (genre) params.set("genre", genre);
+      if (year) params.set("year", year);
+      if (label) params.set("label", label);
+      if (country) params.set("country", country);
+      if (catno) params.set("catno", catno);
+      params.set("type", "release");
+      params.set("format", "vinyl");
+      params.set("per_page", "12");
+
+      let res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders });
+      let data = await res.json().catch(() => ({}));
+
+      if (res.ok && barcode && (!data.results || data.results.length === 0)) {
+        const fallbackParams = new URLSearchParams({ q: barcode, type: "release", format: "vinyl", per_page: "12" });
+        const fbRes = await fetch(`https://api.discogs.com/database/search?${fallbackParams.toString()}`, { headers: searchHeaders });
+        if (fbRes.ok) {
+          res = fbRes;
+          data = await fbRes.json().catch(() => ({}));
+        }
+      }
+
       if (!res.ok) {
         return Response.json({ error: data.message || `Discogs search failed (${res.status})` }, { status: res.status });
       }
       const results = (data.results || []).map(r => {
         const fullTitle = String(r.title || "");
         const parts = fullTitle.split(" - ");
-        const artist = parts.length > 1 ? parts[0].trim() : "Unknown Artist";
-        const title = parts.length > 1 ? parts.slice(1).join(" - ").trim() : fullTitle;
+        const parsedArtist = parts.length > 1 ? parts[0].trim() : "Unknown Artist";
+        const parsedTitle = parts.length > 1 ? parts.slice(1).join(" - ").trim() : fullTitle;
         return {
           id: `discogs-${r.id}`,
           releaseId: String(r.id || ""),
           masterId: r.master_id ? String(r.master_id) : "",
-          artist,
-          title,
+          artist: parsedArtist,
+          title: parsedTitle,
           year: r.year ? String(r.year) : "Unknown",
+          country: r.country || "",
           label: Array.isArray(r.label) && r.label[0] ? r.label[0] : "Vinyl LP",
           catno: r.catno && r.catno !== "none" ? r.catno : "",
           format: Array.isArray(r.format) ? r.format.join(", ") : "Vinyl, LP",

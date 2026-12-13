@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
@@ -16,8 +17,8 @@ const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"),
  * Boot Endgroove's inline client script inside an isolated VM with a strict
  * mock fetch firewall — ZERO real network calls or Discogs writes can occur.
  */
-function createClientHarness({ fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app" } = {}) {
-  const m = INDEX_HTML.match(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/);
+function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app" } = {}) {
+  const m = htmlSource.match(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/);
   assert.ok(m, "index.html must contain the main inline script block");
 
   const storage = new Map();
@@ -38,6 +39,8 @@ function createClientHarness({ fetchHandler, protocol = "https:", hostname = "en
       querySelectorAll: () => [],
       setAttribute: noop,
       focus: noop,
+      click: noop,
+      scrollIntoView: noop,
       setSelectionRange: noop
     };
     if (id) elements.set(id, el);
@@ -63,7 +66,7 @@ function createClientHarness({ fetchHandler, protocol = "https:", hostname = "en
 
   const ctx = {
     console,
-    setTimeout: (fn) => { return 0; },
+    setTimeout: () => 0,
     clearTimeout: noop,
     URL,
     URLSearchParams,
@@ -120,7 +123,123 @@ function createClientHarness({ fetchHandler, protocol = "https:", hostname = "en
 }
 
 // ============================================================================
-// 1. Crate -> Click Imported Discogs Album -> Story Tab & Async Hydration
+// 1. Clean Default Experience (No Classics Pre-Loaded) + Settings 10-LP Picker
+// ============================================================================
+test("Default startup has empty crate, no preloaded classic on Scan, and clean Story empty state", () => {
+  const { evalInApp } = createClientHarness();
+
+  assert.equal(evalInApp(`state.crateIds.length`), 0, "Crate must start empty by default");
+  assert.equal(evalInApp(`state.selectedAlbumId`), null, "No classic album should be preloaded on startup");
+
+  const scanHtml = evalInApp(`renderScanView()`);
+  assert.ok(scanHtml.includes('id="cover-vf-guide"'), "Scan viewfinder should show Cover Art LP sleeve guide");
+  assert.ok(scanHtml.includes("Frame the square album jacket"), "Cover Art viewfinder should show mode-specific guidance");
+  assert.ok(!scanHtml.includes('alt="Endgroove scanner ready"'), "Viewfinder must not display the generic Endgroove app icon");
+  assert.ok(!scanHtml.includes("Test with a Classic LP"), "Default Scan view must not show bottom demo LP strip");
+  assert.ok(!scanHtml.includes("Kind of Blue"), "Default Scan view must not preload Kind of Blue");
+
+  const crateHtml = evalInApp(`renderCrateView()`);
+  assert.ok(!crateHtml.includes("load-demo-shelf-btn"), "Crate must not expose old Load 3 Demo LPs button");
+  assert.ok(crateHtml.includes("empty-open-samples-btn"), "Empty crate should link to Settings Sample Classic LPs");
+
+  const storyHtml = evalInApp(`renderStoryView()`);
+  assert.ok(storyHtml.includes("No record selected yet"), "Story tab should render a clean empty state when nothing is selected");
+  assert.ok(!storyHtml.includes(">undefined<"), "Empty Story state must not leak undefined");
+});
+
+test("Settings offers 10 selectable classic albums; chosen classics appear in My Crate and open full Story", () => {
+  const { evalInApp } = createClientHarness();
+
+  const classicIds = evalInApp(`CLASSIC_ALBUM_IDS`);
+  assert.equal(classicIds.length, 10, "Settings Sample Classic LPs catalog must contain 10 curated classics");
+
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes("settings-sample-classics"), "Settings must render Sample Classic LPs section");
+  for (const id of classicIds) {
+    assert.ok(settingsHtml.includes(`data-sample-id="${id}"`), `Settings must list classic sample '${id}'`);
+  }
+
+  // User picks 3 classics from the 10-album list and adds them to My Crate
+  evalInApp(`
+    toggleSampleClassicDraft("ok-computer");
+    toggleSampleClassicDraft("a-love-supreme");
+    toggleSampleClassicDraft("remain-in-light");
+  `);
+  assert.deepEqual(
+    Array.from(evalInApp(`state.sampleClassicDraftIds`)),
+    ["ok-computer", "a-love-supreme", "remain-in-light"],
+    "Selected draft classics must track user choices"
+  );
+
+  const addedCount = evalInApp(`addSampleClassicsToCrate(state.sampleClassicDraftIds)`);
+  assert.equal(addedCount, 3, "Must add all 3 chosen classic LPs");
+  assert.deepEqual(
+    Array.from(evalInApp(`state.crateIds`)),
+    ["ok-computer", "a-love-supreme", "remain-in-light"],
+    "Chosen classic albums must appear in My Crate"
+  );
+
+  const crateHtml = evalInApp(`renderCrateView()`);
+  assert.ok(crateHtml.includes("OK Computer"), "My Crate must show OK Computer");
+  assert.ok(crateHtml.includes("A Love Supreme"), "My Crate must show A Love Supreme");
+  assert.ok(crateHtml.includes("Remain in Light"), "My Crate must show Remain in Light");
+
+  // Click one of the added classics in My Crate -> navigates to Story tab cleanly across all 4 sections
+  evalInApp(`openAlbumStory("a-love-supreme")`);
+  assert.equal(evalInApp(`state.activeTab`), "story");
+  assert.equal(evalInApp(`state.selectedAlbumId`), "a-love-supreme");
+  for (const sec of ["story", "personnel", "pressing", "discogs"]) {
+    const out = evalInApp(`state.storySection = "${sec}"; renderStoryView();`);
+    assert.ok(out.includes("A Love Supreme"), `Story section '${sec}' must render A Love Supreme`);
+    assert.ok(!out.includes(">undefined<"), `Story section '${sec}' must not leak undefined`);
+    assert.ok(!out.includes(">NaN<"), `Story section '${sec}' must not leak NaN`);
+  }
+
+  // Removing sample classics clears them cleanly
+  const removedCount = evalInApp(`removeSampleClassicsFromCrate()`);
+  assert.equal(removedCount, 3, "removeSampleClassicsFromCrate must remove all 3 sample classics");
+  assert.equal(evalInApp(`state.crateIds.length`), 0);
+});
+
+// ============================================================================
+// 2. First Page Commit SHA-1 Display & Build-Time Stamper Verification
+// ============================================================================
+test("First page displays build commit SHA-1 and stamp-build-sha.mjs stamps Netlify COMMIT_REF accurately", async () => {
+  const { evalInApp } = createClientHarness();
+  const initialSha = evalInApp(`BUILD_COMMIT_SHA`);
+  assert.match(initialSha, /^[0-9a-f]{40}$/, "BUILD_COMMIT_SHA must be a valid 40-character hex SHA-1");
+
+  const scanHtml = evalInApp(`renderScanView()`);
+  assert.ok(scanHtml.includes('id="build-commit-sha"'), "First page must contain #build-commit-sha element");
+  assert.ok(scanHtml.includes(initialSha), "First page must display the stamped commit SHA-1");
+
+  // Test stamp-build-sha.mjs against a temporary copy of index.html using a mocked COMMIT_REF
+  const { stampBuildSha } = await import(path.join(ROOT, "scripts/stamp-build-sha.mjs"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "endgroove-sha-"));
+  const tmpHtml = path.join(tmpDir, "index.html");
+  fs.copyFileSync(path.join(ROOT, "index.html"), tmpHtml);
+
+  const origCommitRef = process.env.COMMIT_REF;
+  const mockSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+  process.env.COMMIT_REF = mockSha;
+  try {
+    const res = stampBuildSha(tmpHtml);
+    assert.equal(res.sha, mockSha);
+    assert.equal(res.source, "netlify");
+
+    const stampedHtml = fs.readFileSync(tmpHtml, "utf8");
+    const { evalInApp: evalStamped } = createClientHarness({ htmlSource: stampedHtml });
+    assert.equal(evalStamped(`BUILD_COMMIT_SHA`), mockSha);
+    assert.ok(evalStamped(`renderScanView()`).includes(mockSha), "Stamped COMMIT_REF SHA-1 must appear on first page");
+  } finally {
+    if (origCommitRef === undefined) delete process.env.COMMIT_REF;
+    else process.env.COMMIT_REF = origCommitRef;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 3. Crate -> Click Imported Discogs Album -> Story Tab & Async Hydration
 // ============================================================================
 test("Crate click on Discogs-imported record opens Story tab cleanly across all 4 sections and loads full story", async () => {
   const { evalInApp, recordedRequests } = createClientHarness({
@@ -213,25 +332,20 @@ test("Crate click on Discogs-imported record opens Story tab cleanly across all 
     }
   });
 
-  // 1. Import collection from mocked Discogs (zero live calls)
   await evalInApp(`importDiscogsCollection("vinyl_collector")`);
   const crateIds = evalInApp(`state.crateIds`);
   assert.ok(crateIds.includes("discogs-1187429"), "Imported album must be added to My Crate");
 
-  // 2. Render My Crate and verify the clickable row exists
   const crateHtml = evalInApp(`renderCrateView()`);
   assert.ok(crateHtml.includes('data-open-crate-album="discogs-1187429"'), "Crate row must carry data-open-crate-album");
   assert.ok(crateHtml.includes("In Rainbows"), "Crate row must render album title");
 
-  // 3. Click the record (openAlbumStory) — immediately navigates to Story tab without crashing
   evalInApp(`openAlbumStory("discogs-1187429")`);
   assert.equal(evalInApp(`state.activeTab`), "story", "Clicking crate album must switch activeTab to 'story'");
   assert.equal(evalInApp(`state.selectedAlbumId`), "discogs-1187429", "Clicking crate album must select that album");
 
-  // Wait for async loadFullStoryForAlbum to finish
   await new Promise((r) => setTimeout(r, 25));
 
-  // 4. Verify ALL 4 Story subtabs render with hydrated Discogs + AI story data and zero 'undefined'/'NaN'
   for (const sec of ["story", "personnel", "pressing", "discogs"]) {
     const html = evalInApp(`state.storySection = "${sec}"; renderStoryView();`);
     assert.ok(html.includes("In Rainbows"), `Section '${sec}' must render album title`);
@@ -247,7 +361,6 @@ test("Crate click on Discogs-imported record opens Story tab cleanly across all 
   assert.ok(pressHtml.includes("9.6"), "Hydrated numeric rating score must render cleanly");
   assert.ok(pressHtml.includes("XLLP 324 A-1"), "Hydrated matrix/runout identifier must render cleanly");
 
-  // Confirm ZERO live Discogs writes were attempted
   const discogsWrites = recordedRequests.filter(
     (r) => r.url.includes("api.discogs.com") && r.method !== "GET"
   );
@@ -255,12 +368,13 @@ test("Crate click on Discogs-imported record opens Story tab cleanly across all 
 });
 
 // ============================================================================
-// 2. Multilingual Story & UI Translation Across All 8 Bundled Languages
+// 4. Multilingual Story & UI Translation Across All 10 Curated Classics & 8 Languages
 // ============================================================================
-test("All curated albums render across all 4 Story tabs and all 8 bundled languages without errors", () => {
+test("All 10 curated classic albums render across all 4 Story tabs and all 8 bundled languages without errors", () => {
   const { evalInApp } = createClientHarness();
   const langs = ["en", "ru", "es", "fr", "de", "it", "pt", "ja"];
   const albumIds = evalInApp(`ALBUM_ORDER`);
+  assert.equal(albumIds.length, 10, "ALBUM_ORDER must include all 10 curated classics");
 
   const enStory = evalInApp(`state.language = "en"; state.selectedAlbumId = "kind-of-blue"; state.storySection = "story"; renderStoryView();`);
   const ruStory = evalInApp(`state.language = "ru"; state.selectedAlbumId = "kind-of-blue"; state.storySection = "story"; renderStoryView();`);
@@ -284,9 +398,9 @@ test("All curated albums render across all 4 Story tabs and all 8 bundled langua
 });
 
 // ============================================================================
-// 3. Discogs Add / Remove / Bulk Add Contract (Mocked — Zero Live Writes)
+// 5. Discogs Add / Remove Contract (Mocked — Zero Live Writes)
 // ============================================================================
-test("Single & bulk Discogs Collection sync sends exact proxy payloads without touching live Discogs", async () => {
+test("Single Discogs Collection sync sends exact proxy payloads without touching live Discogs", async () => {
   const proxyCalls = [];
   const { evalInApp } = createClientHarness({
     fetchHandler: async (url, options) => {
@@ -304,14 +418,12 @@ test("Single & bulk Discogs Collection sync sends exact proxy payloads without t
     }
   });
 
-  // Simulate signed-in OAuth session
   evalInApp(`
     state.discogsOAuthToken = "mock-oauth-tok";
     state.discogsOAuthSecret = "mock-oauth-sec";
     state.discogsUsername = "test_spinner";
   `);
 
-  // Add Kind of Blue to Discogs
   await evalInApp(`toggleDiscogsCollection("kind-of-blue")`);
   assert.equal(proxyCalls.length, 1);
   assert.equal(proxyCalls[0].action, "add");
@@ -321,7 +433,6 @@ test("Single & bulk Discogs Collection sync sends exact proxy payloads without t
   assert.ok(evalInApp(`state.discogsCollectionIds.includes("kind-of-blue")`));
   assert.equal(evalInApp(`state.discogsInstanceMap["kind-of-blue"]`), "inst-777");
 
-  // Remove Kind of Blue using captured instanceId
   await evalInApp(`toggleDiscogsCollection("kind-of-blue")`);
   assert.equal(proxyCalls.length, 2);
   assert.equal(proxyCalls[1].action, "remove");
@@ -330,7 +441,7 @@ test("Single & bulk Discogs Collection sync sends exact proxy payloads without t
 });
 
 // ============================================================================
-// 4. Netlify Functions Integration Tests (Strict Outbound Fetch Firewall)
+// 6. Netlify Functions Integration Tests (Strict Outbound Fetch Firewall)
 // ============================================================================
 test("Netlify function discogs.mjs constructs exact read/write/release Discogs API calls (mocked fetch)", async () => {
   const { default: discogsHandler } = await import(path.join(ROOT, "netlify/functions/discogs.mjs"));
@@ -359,7 +470,6 @@ test("Netlify function discogs.mjs constructs exact read/write/release Discogs A
   };
 
   try {
-    // Test add endpoint formatting & User-Agent without hitting real Discogs
     const addReq = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -375,7 +485,6 @@ test("Netlify function discogs.mjs constructs exact read/write/release Discogs A
     assert.equal(intercepted[0].headers["Authorization"], "Discogs token=fake-pat");
     assert.ok(intercepted[0].headers["User-Agent"].startsWith("EndgrooveApp/"));
 
-    // Test release detail hydration endpoint
     const relReq = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -473,14 +582,13 @@ test("Netlify function identify.mjs story mode returns normalized schema safe fo
 });
 
 // ============================================================================
-// 5. Day Theme CSS Coverage, Apple Music Universal Links & Brand Hygiene
+// 7. Day Theme CSS Coverage, Apple Music Universal Links & Brand Hygiene
 // ============================================================================
 test("Day theme covers all translucent zinc backgrounds and language buttons with cool-neutral palette", () => {
   const styleMatch = INDEX_HTML.match(/<style>([\s\S]*?)<\/style>/);
   assert.ok(styleMatch, "index.html must contain <style> block");
   const css = styleMatch[1];
 
-  // Every bg-zinc-950/* and bg-zinc-900/* class used in HTML must have a body.theme-day override
   const bodyOnly = INDEX_HTML.slice(INDEX_HTML.indexOf("</style>"));
   const usedDarkBg = new Set(bodyOnly.match(/bg-zinc-(?:900|950)(?:\/\d+)?/g) || []);
   for (const cls of usedDarkBg) {
@@ -491,26 +599,32 @@ test("Day theme covers all translucent zinc backgrounds and language buttons wit
     );
   }
   assert.ok(css.includes("body.theme-day .lang-pick-btn"), "Language buttons must have explicit Day theme styling");
+  assert.ok(css.includes("body.theme-day .sample-classic-toggle-btn"), "Sample classic toggle rows must have Day theme styling");
   assert.ok(css.includes("#f4f6f9"), "Day theme must use crisp cool-neutral daylight background");
   assert.ok(!css.includes("#f7f5f0"), "Old warm-cream Day background must be removed");
 });
 
-test("Apple Music links avoid broken iOS /us/search fallback for curated albums", () => {
+test("Apple Music links avoid broken iOS /us/search fallback for all 10 curated classic albums", () => {
   const { evalInApp } = createClientHarness();
-  for (const id of evalInApp(`ALBUM_ORDER`)) {
+  const ids = evalInApp(`CLASSIC_ALBUM_IDS`);
+  assert.equal(ids.length, 10);
+  for (const id of ids) {
     const albUrl = evalInApp(`streamingAlbumUrl(ALBUMS["${id}"])`);
     const artUrl = evalInApp(`streamingArtistUrl(ALBUMS["${id}"])`);
     const trkUrl = evalInApp(`streamingTrackUrl(ALBUMS["${id}"], ALBUMS["${id}"].tracks[0].title)`);
+    const relId = evalInApp(`ALBUMS["${id}"].discogs.releaseId`);
     assert.ok(albUrl.includes("music.apple.com/us/album/"), `${id} album URL must be direct`);
     assert.ok(artUrl.includes("music.apple.com/us/artist/"), `${id} artist URL must be direct`);
     assert.ok(!trkUrl.includes("/us/search?term="), `${id} track fallback must not drop iOS users to Apple Music Home`);
+    assert.match(String(relId), /^\d+$/, `${id} must have a numeric Discogs releaseId`);
   }
 });
 
-test("Brand hygiene: Endgroove everywhere across HTML, manifest, package.json, and Netlify functions", () => {
+test("Brand hygiene: Endgroove everywhere across HTML, manifest, package.json, build scripts, and Netlify functions", () => {
   assert.equal(MANIFEST_JSON.name, "Endgroove");
   assert.equal(MANIFEST_JSON.short_name, "Endgroove");
   assert.equal(PACKAGE_JSON.name, "endgroove");
+  assert.ok(PACKAGE_JSON.scripts && PACKAGE_JSON.scripts.build, "package.json must define build script for commit SHA-1 stamping");
   assert.ok(INDEX_HTML.includes("<title>Endgroove"));
 
   const filesToCheck = [
@@ -518,6 +632,8 @@ test("Brand hygiene: Endgroove everywhere across HTML, manifest, package.json, a
     "manifest.json",
     "package.json",
     "README.md",
+    "netlify.toml",
+    "scripts/stamp-build-sha.mjs",
     "netlify/functions/shelf.mjs",
     "netlify/functions/discogs.mjs",
     "netlify/functions/discogs-oauth.mjs",
@@ -530,4 +646,1653 @@ test("Brand hygiene: Endgroove everywhere across HTML, manifest, package.json, a
       assert.ok(!content.includes(tok.toLowerCase()), `Stale brand token '${tok}' found in ${rel}`);
     }
   }
+});
+
+// ============================================================================
+// 8. Round Camera Shutter (No Yellow Photo Button) & Track Autoplay Deep Links
+// ============================================================================
+test("Scan tab removes yellow Photo button and wires round camera shutter directly to capture=environment input", () => {
+  const { evalInApp } = createClientHarness();
+  const scanHtml = evalInApp(`renderScanView()`);
+  assert.ok(!scanHtml.includes("Take LP Photo"), "Redundant yellow Take LP Photo button must be removed");
+  assert.ok(!scanHtml.includes('<span>Photo</span>'), "Yellow top-right Photo button must be removed");
+  assert.ok(
+    scanHtml.includes('<label id="shutter-btn" for="photo-upload-input"'),
+    'Round camera shutter must be a native <label for="photo-upload-input"> so iOS opens camera on first tap'
+  );
+  assert.ok(
+    scanHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'),
+    'Camera file input must use capture="environment"'
+  );
+});
+
+test("Track Play links include Apple Music autoplay=true and resolve Spotify direct ?go=1 autoplay via stream-resolve.mjs", async () => {
+  // 1. Verify Apple Music track hydration appends autoplay=true onto ?i=<songId>
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url, options) => {
+      if (url.startsWith("https://itunes.apple.com/lookup?id=268443092")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              { wrapperType: "collection", collectionId: 268443092 },
+              {
+                wrapperType: "track",
+                trackName: "So What",
+                trackViewUrl: "https://music.apple.com/us/album/so-what/268443092?i=268443097"
+              }
+            ]
+          })
+        };
+      }
+      if (url === "/.netlify/functions/stream-resolve") {
+        const body = JSON.parse(options.body);
+        if (body.service === "spotify") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              service: "spotify",
+              configured: true,
+              albumUrl: "https://open.spotify.com/album/1weenld61qoidwYuZ1GESA",
+              tracks: { "so what": "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq?go=1" }
+            })
+          };
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    }
+  });
+
+  await evalInApp(`hydrateAppleMusicLinks(ALBUMS["kind-of-blue"])`);
+  const appleTrackUrl = evalInApp(`state.streamingService = "apple"; streamingTrackUrl(ALBUMS["kind-of-blue"], "So What")`);
+  assert.equal(
+    appleTrackUrl,
+    "https://music.apple.com/us/album/so-what/268443092?i=268443097&autoplay=true",
+    "Apple Music track play URL must target exact ?i=<songId> with &autoplay=true"
+  );
+
+  // 2. Switch to Spotify and verify direct track autoplay URL (?go=1)
+  await evalInApp(`hydrateCrossPlatformTrackLinks(ALBUMS["kind-of-blue"], "spotify")`);
+  const spotifyTrackUrl = evalInApp(`state.streamingService = "spotify"; streamingTrackUrl(ALBUMS["kind-of-blue"], "So What")`);
+  assert.equal(
+    spotifyTrackUrl,
+    "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq?go=1",
+    "Spotify track play URL must use direct track link with ?go=1 for iOS autoplay"
+  );
+
+  // 3. Test Netlify function stream-resolve.mjs directly with mocked Spotify API
+  const { default: resolveHandler } = await import(path.join(ROOT, "netlify/functions/stream-resolve.mjs"));
+  const origFetch = globalThis.fetch;
+  const origId = process.env.SPOTIFY_CLIENT_ID;
+  const origSecret = process.env.SPOTIFY_CLIENT_SECRET;
+  process.env.SPOTIFY_CLIENT_ID = "mock-sp-id";
+  process.env.SPOTIFY_CLIENT_SECRET = "mock-sp-secret";
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("accounts.spotify.com/api/token")) {
+      return new Response(JSON.stringify({ access_token: "sp-tok", expires_in: 3600 }), { status: 200 });
+    }
+    if (u.includes("api.spotify.com/v1/search")) {
+      return new Response(JSON.stringify({
+        albums: { items: [{ id: "1weenld61qoidwYuZ1GESA", artists: [{ id: "0kbYTNQb4Pb1rPbbaF0pT4" }] }] }
+      }), { status: 200 });
+    }
+    if (u.includes("api.spotify.com/v1/albums/1weenld61qoidwYuZ1GESA/tracks")) {
+      return new Response(JSON.stringify({
+        items: [{ id: "4vLYewWIvqHfKtJDk8c8tq", name: "So What" }]
+      }), { status: 200 });
+    }
+    throw new Error(`Unexpected outbound URL: ${u}`);
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "spotify", artist: "Miles Davis", title: "Kind of Blue", tracks: ["So What"] })
+    });
+    const res = await resolveHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.tracks["so what"], "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq?go=1");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origId === undefined) delete process.env.SPOTIFY_CLIENT_ID;
+    else process.env.SPOTIFY_CLIENT_ID = origId;
+    if (origSecret === undefined) delete process.env.SPOTIFY_CLIENT_SECRET;
+    else process.env.SPOTIFY_CLIENT_SECRET = origSecret;
+  }
+});
+
+// ============================================================================
+// 9. My Shelf Rename & Genre Crates (Create, Move, Bulk Move, Filter, Delete)
+// ============================================================================
+test("Tab and views use My Shelf; users can create/delete crates and move albums between crates", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Verify renamed to My Shelf
+  assert.equal(evalInApp(`I18N.en.tabCrate`), "My Shelf");
+  assert.equal(evalInApp(`I18N.en.myCrate`), "My Shelf");
+  assert.ok(INDEX_HTML.includes('>My Shelf</span>'), "Bottom tab bar must display My Shelf");
+
+  // Starter genre crates exist (Bebop, Funk Jazz, Ska, etc.)
+  const starterNames = Array.from(evalInApp(`state.crates.map(c => c.name)`));
+  assert.ok(starterNames.includes("Bebop"), "Starter crates must include Bebop");
+  assert.ok(starterNames.includes("Funk Jazz"), "Starter crates must include Funk Jazz");
+  assert.ok(starterNames.includes("Ska"), "Starter crates must include Ska");
+
+  // Add 2 classic albums to My Shelf
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue", "a-love-supreme"])`);
+  assert.equal(evalInApp(`state.crateIds.length`), 2);
+
+  // Create a custom crate
+  const created = evalInApp(`createUserCrate("Dub Reggae")`);
+  assert.equal(created.name, "Dub Reggae");
+  assert.ok(Array.from(evalInApp(`state.crates.map(c => c.name)`)).includes("Dub Reggae"));
+
+  // Move Kind of Blue into Bebop, then move it to Funk Jazz
+  evalInApp(`moveAlbumToCrate("kind-of-blue", "bebop")`);
+  assert.equal(evalInApp(`getAlbumCrateId("kind-of-blue")`), "bebop");
+
+  evalInApp(`moveAlbumToCrate("kind-of-blue", "funkjazz")`);
+  assert.equal(evalInApp(`getAlbumCrateId("kind-of-blue")`), "funkjazz");
+
+  // Filter My Shelf by Funk Jazz -> shows only Kind of Blue
+  const funkHtml = evalInApp(`state.activeCrateFilter = "funkjazz"; renderCrateView();`);
+  assert.ok(funkHtml.includes("Kind of Blue"), "Funk Jazz crate filter must include Kind of Blue");
+  assert.ok(!funkHtml.includes("A Love Supreme"), "Funk Jazz crate filter must exclude uncrated A Love Supreme");
+
+  // Bulk move both albums into the newly created Dub Reggae crate
+  const movedCount = evalInApp(`bulkMoveAlbumsToCrate(["kind-of-blue", "a-love-supreme"], "${created.id}")`);
+  assert.equal(movedCount, 2);
+  assert.equal(evalInApp(`getAlbumCrateId("kind-of-blue")`), created.id);
+  assert.equal(evalInApp(`getAlbumCrateId("a-love-supreme")`), created.id);
+
+  // Select and delete the Dub Reggae crate -> albums stay safely on My Shelf as Uncrated
+  evalInApp(`state.activeCrateFilter = "${created.id}"`);
+  const deleted = evalInApp(`deleteUserCrate("${created.id}")`);
+  assert.equal(deleted, true);
+  assert.equal(evalInApp(`state.crateIds.length`), 2, "Deleting a crate must keep records on My Shelf");
+  assert.equal(evalInApp(`getAlbumCrateId("kind-of-blue")`), "", "Deleted crate records become uncrated");
+  assert.equal(evalInApp(`state.activeCrateFilter`), "all", "Deleting active crate resets filter to All");
+});
+
+// ============================================================================
+// 10. Internal 1–5 Black Vinyl Record Ratings (Local + User Persistence, Zero Discogs Writes)
+// ============================================================================
+test("Albums support private 1-5 black vinyl record ratings persisted per user without writing to Discogs", () => {
+  const { evalInApp, recordedRequests } = createClientHarness();
+
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue", "a-love-supreme"])`);
+  assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 0, "Unrated album starts at 0");
+
+  // Rate Kind of Blue 4/5 black vinyl points
+  const rated = evalInApp(`setAlbumRating("kind-of-blue", 4)`);
+  assert.equal(rated, 4);
+  assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 4);
+
+  // Story view renders 4 filled black vinyl SVGs and 1 unfilled vinyl SVG
+  const storyHtml = evalInApp(`state.selectedAlbumId = "kind-of-blue"; renderStoryView();`);
+  assert.ok(storyHtml.includes('id="story-user-rating"'), "Story view must render #story-user-rating block");
+  assert.ok(storyHtml.includes("4/5"), "Story view must display 4/5 rating");
+  assert.equal((storyHtml.match(/vinyl-point-filled/g) || []).length, 4, "Story view must render 4 filled black vinyl icons");
+  assert.equal((storyHtml.match(/vinyl-point-empty/g) || []).length, 1, "Story view must render 1 unfilled black vinyl icon");
+
+  // My Shelf renders interactive black vinyl points on album cards
+  const shelfHtml = evalInApp(`state.activeCrateFilter = "all"; renderCrateView();`);
+  assert.ok(shelfHtml.includes('data-rate-album="kind-of-blue"'), "My Shelf cards must include interactive vinyl rating buttons");
+  assert.ok(shelfHtml.includes('data-rate-value="5"'), "My Shelf cards must offer 1-5 vinyl points");
+  assert.ok(shelfHtml.includes("4/5"), "My Shelf card must display 4/5 score");
+
+  // Persists across local shelf save/reload for the current user
+  evalInApp(`saveLocalShelfFor("local"); state.albumRatings = {}; loadLocalShelfFor("local");`);
+  assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 4, "Rating must survive local shelf reload");
+
+  // Clicking the same rating again clears it to 0
+  const cleared = evalInApp(`setAlbumRating("kind-of-blue", 4)`);
+  assert.equal(cleared, 0);
+  assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 0);
+
+  // Zero Discogs API writes occurred
+  assert.equal(
+    recordedRequests.filter(r => String(r.url).includes("discogs")).length,
+    0,
+    "Personal vinyl ratings must stay internal and never write to Discogs"
+  );
+});
+
+// ============================================================================
+// 11. Clickable Commit SHA-1 Link & Clean Scan Header (No "Point at a Vinyl")
+// ============================================================================
+test("Scan header omits Point at a Vinyl caption and SHA-1 renders as a clickable GitHub commit link when repo URL is present", async () => {
+  const { evalInApp } = createClientHarness();
+  const initialScanHtml = evalInApp(`renderScanView()`);
+  assert.ok(!initialScanHtml.includes("Point at a Vinyl"), "Scan header must not render Point at a Vinyl caption");
+  assert.ok(initialScanHtml.includes(">Endgroove</h1>"), "Scan header must render clean Endgroove heading");
+  assert.ok(initialScanHtml.includes('id="copy-build-sha-btn"'), "Fallback SHA-1 pill must remain clickable to copy SHA-1");
+
+  const { stampBuildSha } = await import(path.join(ROOT, "scripts/stamp-build-sha.mjs"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "endgroove-sha-link-"));
+  const tmpHtml = path.join(tmpDir, "index.html");
+  fs.copyFileSync(path.join(ROOT, "index.html"), tmpHtml);
+
+  const origCommitRef = process.env.COMMIT_REF;
+  const origRepoUrl = process.env.REPOSITORY_URL;
+  const mockSha = "1234567890abcdef1234567890abcdef12345678";
+  process.env.COMMIT_REF = mockSha;
+  process.env.REPOSITORY_URL = "git@github.com:octocat/endgroove.git";
+  try {
+    const res = stampBuildSha(tmpHtml);
+    assert.equal(res.sha, mockSha);
+    assert.equal(res.commitUrl, `https://github.com/octocat/endgroove/commit/${mockSha}`);
+
+    const stampedHtml = fs.readFileSync(tmpHtml, "utf8");
+    const { evalInApp: evalStamped } = createClientHarness({ htmlSource: stampedHtml });
+    const linkedScanHtml = evalStamped(`renderScanView()`);
+    assert.ok(
+      linkedScanHtml.includes(`id="build-commit-link" href="https://github.com/octocat/endgroove/commit/${mockSha}"`),
+      "Stamped SHA-1 must render as a clickable anchor to the GitHub commit"
+    );
+    assert.ok(
+      linkedScanHtml.includes('target="_blank"'),
+      "Clickable SHA-1 commit link must open in a new tab"
+    );
+  } finally {
+    if (origCommitRef === undefined) delete process.env.COMMIT_REF;
+    else process.env.COMMIT_REF = origCommitRef;
+    if (origRepoUrl === undefined) delete process.env.REPOSITORY_URL;
+    else process.env.REPOSITORY_URL = origRepoUrl;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 12. 4-Option Scan Mode Bar (Cover Art | Label & Deadwax | Barcode | Search) & Barcode Lookup
+// ============================================================================
+test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with working Discogs barcode lookup", async () => {
+  const { evalInApp } = createClientHarness();
+  const coverHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
+
+  // Standalone top-right Search button removed
+  assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
+
+  // 4-option segmented bar in exact order: Cover Art, Label & Deadwax, Barcode, Search
+  const iCover = coverHtml.indexOf('data-scan-mode="cover"');
+  const iPressing = coverHtml.indexOf('data-scan-mode="pressing"');
+  const iBarcode = coverHtml.indexOf('data-scan-mode="barcode"');
+  const iSearch = coverHtml.indexOf('data-scan-mode="search"');
+  assert.ok(iCover > 0 && iPressing > iCover && iBarcode > iPressing && iSearch > iBarcode,
+    "Mode bar must render Cover Art, Label & Deadwax, Barcode, Search in exact order");
+
+  // Barcode mode renders barcode reticle, UPC/EAN input, and camera shutter
+  const barcodeHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
+  assert.ok(barcodeHtml.includes('id="barcode-reticle"'), "Barcode mode must render barcode reticle");
+  assert.ok(barcodeHtml.includes('id="barcode-lookup-form"'), "Barcode mode must include direct UPC/EAN lookup form");
+  assert.ok(barcodeHtml.includes('id="shutter-btn"'), "Barcode mode must keep round camera shutter");
+
+  // Search mode renders rich multi-field search dialog with ZERO camera controls
+  const searchHtml = evalInApp(`state.scanMode = "search"; renderScanView();`);
+  assert.ok(searchHtml.includes('id="scan-search-panel"'), "Search mode must render rich search dialog");
+  assert.ok(searchHtml.includes('id="manual-lookup-form"'), "Search mode must include search form");
+  assert.ok(searchHtml.includes('id="search-artist-input"'), "Search dialog must include Artist field");
+  assert.ok(searchHtml.includes('id="search-genre-input"'), "Search dialog must include Genre/Style field");
+  assert.ok(searchHtml.includes('id="search-year-input"'), "Search dialog must include Year field");
+  assert.ok(searchHtml.includes('id="search-label-input"'), "Search dialog must include Label field");
+  assert.ok(searchHtml.includes('id="search-country-input"'), "Search dialog must include Country field");
+  assert.ok(searchHtml.includes('data-quick-genre="Jazz"'), "Search dialog must include quick genre chips");
+  assert.ok(!searchHtml.includes('id="shutter-btn"'), "Search mode must hide camera shutter");
+  assert.ok(!searchHtml.includes('id="photo-upload-input"'), "Search mode must hide camera file input");
+  assert.ok(!searchHtml.includes('scan-empty-vf'), "Search mode must hide camera viewfinder");
+
+  // Verify Netlify discogs.mjs handles barcode search via ?barcode= parameter (mocked fetch, zero real calls)
+  const { default: discogsHandler } = await import(path.join(ROOT, "netlify/functions/discogs.mjs"));
+  const origFetch = globalThis.fetch;
+  const fetchedUrls = [];
+  globalThis.fetch = async (url) => {
+    fetchedUrls.push(String(url));
+    return new Response(JSON.stringify({
+      results: [{
+        id: 5551234,
+        master_id: 5460,
+        title: "Miles Davis - Kind Of Blue",
+        year: 2010,
+        label: ["Columbia"],
+        catno: "88697680571",
+        format: ["Vinyl", "LP", "Reissue"],
+        genre: ["Jazz"],
+        cover_image: "https://example.com/kob.jpg"
+      }]
+    }), { status: 200 });
+  };
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "search", query: "886976805715", barcode: "886976805715" })
+    });
+    const res = await discogsHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.results.length, 1);
+    assert.equal(data.results[0].releaseId, "5551234");
+    assert.ok(
+      fetchedUrls.some(u => u.includes("api.discogs.com/database/search") && u.includes("barcode=886976805715")),
+      "discogs.mjs must query Discogs database/search with barcode= parameter"
+    );
+
+    // Also verify structured rich search (artist + genre + year + label + country without main query)
+    const richReq = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "search", artist: "Miles Davis", genre: "Jazz", year: "1959", label: "Columbia", country: "US" })
+    });
+    const richRes = await discogsHandler(richReq);
+    assert.equal(richRes.status, 200);
+    const richUrl = fetchedUrls[fetchedUrls.length - 1];
+    assert.ok(richUrl.includes("artist=Miles+Davis") || richUrl.includes("artist=Miles%20Davis"), "Rich search must pass artist param");
+    assert.ok(richUrl.includes("genre=Jazz"), "Rich search must pass genre param");
+    assert.ok(richUrl.includes("year=1959"), "Rich search must pass year param");
+    assert.ok(richUrl.includes("label=Columbia"), "Rich search must pass label param");
+    assert.ok(richUrl.includes("country=US"), "Rich search must pass country param");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+// ============================================================================
+// 13. Identified Album Card at Bottom of First Screen (Name, ID, Cover Art -> Story Tab)
+// ============================================================================
+test("Identified album renders clickable cover art, name, and ID at bottom of Scan screen and opens Story tab", () => {
+  const { evalInApp } = createClientHarness();
+
+  const emptyScan = evalInApp(`renderScanView()`);
+  assert.ok(!emptyScan.includes('id="identified-album-card"'), "Identified card must stay hidden before an album is identified");
+
+  evalInApp(`
+    ALBUMS["discogs-998877"] = {
+      id: "discogs-998877",
+      discogsReleaseId: "998877",
+      title: "Moanin'",
+      artist: "Art Blakey & The Jazz Messengers",
+      year: "1958",
+      cover: "https://example.com/moanin.jpg",
+      label: "Blue Note",
+      catalogNo: "BLP 4003",
+      genre: "Hard Bop",
+      story: ["Recorded October 30, 1958 at Van Gelder Studio."],
+      tracks: [{ side: "A1", title: "Moanin'", length: "9:35" }],
+      personnel: [],
+      sessionFacts: [],
+      bestPressings: [],
+      similarAlbums: [],
+      ratings: { historic: { score: 9.7, note: "Landmark" }, audiophile: { score: 9.4, note: "RVG mono" } },
+      pressing: { editionName: "Original", runoutSample: "BN-LP-4003-A", hallmarks: ["Deep groove"] }
+    };
+    state.lastIdentifiedAlbumId = "discogs-998877";
+    state.selectedAlbumId = "discogs-998877";
+    state.activeTab = "scan";
+  `);
+
+  const scanHtml = evalInApp(`renderScanView()`);
+  assert.ok(scanHtml.includes('id="identified-album-card"'), "Bottom of first screen must render #identified-album-card");
+  assert.ok(scanHtml.includes('data-open-identified-story="discogs-998877"'), "Entire card must be clickable with album ID");
+  assert.ok(scanHtml.includes("Moanin'"), "Identified card must display album title");
+  assert.ok(scanHtml.includes("#998877 · discogs-998877"), "Identified card must display album ID");
+  assert.ok(scanHtml.includes("https://example.com/moanin.jpg"), "Identified card must display album cover art");
+
+  evalInApp(`openAlbumStory("discogs-998877")`);
+  assert.equal(evalInApp(`state.activeTab`), "story");
+  assert.equal(evalInApp(`state.selectedAlbumId`), "discogs-998877");
+});
+
+// ============================================================================
+// 14. Settings Public Profile Toggle, Shareable Link & Persistence
+// ============================================================================
+test("Settings allows users to toggle Public Profile on/off, persists state, and exposes shareable profile URL", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Default is private
+  assert.equal(evalInApp(`state.profilePublic`), false, "Profiles must default to private");
+  const privateSettings = evalInApp(`renderSettingsView()`);
+  assert.ok(privateSettings.includes('id="toggle-profile-public-btn"'), "Settings must render Public Profile switch");
+  assert.ok(privateSettings.includes('aria-checked="false"'), "Public Profile switch starts off");
+  assert.ok(!privateSettings.includes('id="copy-public-profile-btn"'), "Shareable URL stays hidden while private");
+
+  // Sign in with a username and make profile public
+  evalInApp(`state.username = "vinyl_fan"; setProfilePublic(true);`);
+  assert.equal(evalInApp(`state.profilePublic`), true);
+  const publicSettings = evalInApp(`renderSettingsView()`);
+  assert.ok(publicSettings.includes('aria-checked="true"'), "Public Profile switch reflects public state");
+  assert.ok(publicSettings.includes("?profile=vinyl_fan"), "Public settings must show shareable ?profile= URL");
+  assert.ok(publicSettings.includes('id="copy-public-profile-btn"'), "Public settings must include Copy button");
+
+  // Persists across local shelf save/reload
+  evalInApp(`saveLocalShelfFor("vinyl_fan"); state.profilePublic = false; loadLocalShelfFor("vinyl_fan");`);
+  assert.equal(evalInApp(`state.profilePublic`), true, "Public profile preference must persist across reloads");
+
+  // Can switch back to private cleanly
+  evalInApp(`setProfilePublic(false);`);
+  assert.equal(evalInApp(`state.profilePublic`), false);
+});
+
+// ============================================================================
+// 15. Social Network Tab: Find Collectors, Follow, View Public Shelves & Share Albums
+// ============================================================================
+test("Social tab lets users find collectors, follow/view public shelves, and share albums without writing to Discogs", async () => {
+  const { evalInApp, recordedRequests } = createClientHarness();
+
+  // Bottom navigation includes Social tab
+  assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
+  assert.equal(evalInApp(`I18N.en.tabSocial`), "Social");
+
+  // Add a classic album & rate it 5/5 so we can share it
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); setAlbumRating("kind-of-blue", 5); state.username = "jazz_fan";`);
+
+  // Share Kind of Blue to Social feed with a note
+  const post = await evalInApp(`shareAlbumToSocial("kind-of-blue", "Original mono pressing sounds incredible!")`);
+  assert.equal(post.title, "Kind of Blue");
+  assert.equal(post.rating, 5);
+  assert.equal(post.username, "jazz_fan");
+
+  const feedHtml = evalInApp(`state.activeTab = "social"; state.socialSection = "feed"; renderSocialView();`);
+  assert.ok(feedHtml.includes('id="social-share-form"'), "Social feed must render Share an Album form");
+  assert.ok(feedHtml.includes("Original mono pressing sounds incredible!"), "Shared album note must appear in Social feed");
+  assert.ok(feedHtml.includes("@jazz_fan"), "Shared post must show sharing user's handle");
+  assert.ok(feedHtml.includes("5/5"), "Shared post must display attached 1-5 black vinyl rating");
+
+  // Switch to Find Collectors, search by genre ("bebop") & follow @bluenote_maya
+  const peopleHtml = evalInApp(`state.socialSection = "people"; state.socialSearchQuery = "bebop"; renderSocialView();`);
+  assert.ok(peopleHtml.includes("@bluenote_maya"), "Collector search for bebop must match @bluenote_maya");
+  assert.ok(!peopleHtml.includes("@crate_digger_leo"), "Collector search for bebop must filter out non-matching collectors");
+
+  const followed = evalInApp(`toggleFollowUser("bluenote_maya")`);
+  assert.equal(followed, true);
+  assert.ok(Array.from(evalInApp(`state.following`)).includes("bluenote_maya"), "Follow state must be tracked");
+
+  // Open @bluenote_maya's public shelf and verify records appear
+  await evalInApp(`state.socialSearchQuery = ""; openPublicUserProfile("bluenote_maya")`);
+  const drawerHtml = evalInApp(`renderSocialView()`);
+  assert.ok(drawerHtml.includes('id="public-profile-drawer"'), "Viewing a public collector must open public shelf drawer");
+  assert.ok(drawerHtml.includes("A Love Supreme"), "Public collector shelf must list their albums");
+
+  // Zero Discogs writes occurred
+  assert.equal(
+    recordedRequests.filter(r => String(r.url).includes("discogs")).length,
+    0,
+    "Social features must never write to Discogs"
+  );
+});
+
+// ============================================================================
+// 16. Label & Deadwax Viewfinder Uses Circular Reticle (No Yellow Corner Marks)
+// ============================================================================
+test("Label & Deadwax viewfinder removes yellow corner brackets and displays circular reticle", () => {
+  const { evalInApp } = createClientHarness();
+
+  const coverHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
+  assert.ok(coverHtml.includes('id="vf-corner-brackets"'), "Cover Art mode keeps corner brackets");
+  assert.ok(!coverHtml.includes('id="pressing-circle-reticle"'), "Cover Art mode does not show circular pressing reticle");
+
+  assert.ok(coverHtml.includes('id="cover-vf-guide"'), "Cover Art viewfinder renders minimalist LP jacket guide");
+  assert.ok(!coverHtml.includes('alt="Endgroove scanner ready"'), "Viewfinder must not display the generic Endgroove app icon");
+
+  const pressingHtml = evalInApp(`state.scanMode = "pressing"; renderScanView();`);
+  assert.ok(!pressingHtml.includes('id="vf-corner-brackets"'), "Label & Deadwax mode must remove yellow corner brackets");
+  assert.ok(!pressingHtml.includes('alt="Endgroove scanner ready"'), "Pressing viewfinder must not show app icon");
+  assert.ok(pressingHtml.includes('id="pressing-circle-reticle"'), "Label & Deadwax mode must render circular reticle");
+  assert.ok(pressingHtml.includes('rounded-full border-2 border-amber-400'), "Pressing reticle must be circular");
+
+  const barcodeHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
+  assert.ok(!barcodeHtml.includes('id="vf-corner-brackets"'), "Barcode viewfinder uses clean horizontal barcode box without redundant corner brackets");
+  assert.ok(!barcodeHtml.includes('alt="Endgroove scanner ready"'), "Barcode viewfinder must not show app icon");
+  assert.ok(barcodeHtml.includes('id="barcode-reticle"'), "Barcode viewfinder renders UPC/EAN barcode target");
+});
+// ============================================================================
+// 17. Search Fields Autocomplete (Local + Shelf + Live Discogs Suggest Proxy)
+// ============================================================================
+test("Search fields support autocomplete across all 6 inputs and discogs.mjs suggest action", async () => {
+  const { evalInApp } = createClientHarness();
+
+  // Add a curated classic so shelf-first suggestions also appear
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue"])`);
+
+  const searchHtml = evalInApp(`state.scanMode = "search"; renderScanView();`);
+  for (const field of ["query", "artist", "year", "genre", "label", "country"]) {
+    assert.ok(
+      searchHtml.includes(`id="ac-dropdown-${field}"`),
+      `Search field '${field}' must have autocomplete dropdown wiring`
+    );
+  }
+
+  // Verify local autocomplete suggestions across all 6 fields
+  const qSug = evalInApp(`getLocalAutocompleteSuggestions("query", "Kind")`);
+  assert.ok(qSug.some(s => /Kind of Blue/i.test(s.value)), "Query autocomplete should suggest Kind of Blue");
+
+  const aSug = evalInApp(`getLocalAutocompleteSuggestions("artist", "Miles")`);
+  assert.ok(aSug.some(s => /Miles Davis/i.test(s.value)), "Artist autocomplete should suggest Miles Davis");
+
+  const ySug = evalInApp(`getLocalAutocompleteSuggestions("year", "195")`);
+  assert.ok(ySug.some(s => s.value === "1959"), "Year autocomplete should suggest 1959");
+
+  const gSug = evalInApp(`getLocalAutocompleteSuggestions("genre", "Jazz")`);
+  assert.ok(gSug.some(s => /Jazz/i.test(s.value)), "Genre autocomplete should suggest Jazz styles");
+
+  const lSug = evalInApp(`getLocalAutocompleteSuggestions("label", "Blue")`);
+  assert.ok(lSug.some(s => /Blue Note/i.test(s.value)), "Label autocomplete should suggest Blue Note");
+
+  const cSug = evalInApp(`getLocalAutocompleteSuggestions("country", "Jap")`);
+  assert.ok(cSug.some(s => /Japan/i.test(s.value)), "Country autocomplete should suggest Japan");
+
+  // Verify discogs.mjs action: "suggest" cleans numeric suffixes and deduplicates (mocked fetch)
+  const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("api.discogs.com/database/search"), "Suggest should query Discogs database search");
+      return new Response(JSON.stringify({
+        results: [
+          { title: "Miles Davis (2)", type: "artist" },
+          { title: "Miles Davis", type: "artist" },
+          { title: "Miles Davis Quintet", type: "artist" }
+        ]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "suggest", field: "artist", query: "Miles" })
+    });
+    const res = await discogsHandler(req);
+    const data = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.ok(data.suggestions.some(s => s.value === "Miles Davis"), "Should strip Discogs (2) suffix");
+    assert.equal(
+      data.suggestions.filter(s => s.value === "Miles Davis").length,
+      1,
+      "Should deduplicate cleaned artist names"
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+// ============================================================================
+// 18. SHA-1 Commit Link Sends User Back to GitHub Repo Commit
+// ============================================================================
+test("SHA-1 link resolves GitHub repo across CI/package.json/Settings and links directly to commit", async () => {
+  const { stampBuildSha, normalizeRepoUrl } = await import("../scripts/stamp-build-sha.mjs");
+
+  assert.equal(normalizeRepoUrl("acme/endgroove"), "https://github.com/acme/endgroove");
+  assert.equal(normalizeRepoUrl("git@github.com:acme/endgroove.git"), "https://github.com/acme/endgroove");
+  assert.equal(
+    normalizeRepoUrl("https://token:secret@github.com/acme/endgroove.git"),
+    "https://github.com/acme/endgroove",
+    "Must strip embedded credentials from repo URL"
+  );
+
+  // Test stamping via REPOSITORY_URL
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "endgroove-repo-sha-"));
+  try {
+    const tmpHtml = path.join(tmpDir, "index.html");
+    fs.copyFileSync(path.join(ROOT, "index.html"), tmpHtml);
+    const fakeSha = "1234567890abcdef1234567890abcdef12345678";
+    const prevRef = process.env.COMMIT_REF;
+    const prevRepo = process.env.REPOSITORY_URL;
+    let res;
+    try {
+      process.env.COMMIT_REF = fakeSha;
+      process.env.REPOSITORY_URL = "https://github.com/vinylclub/endgroove.git";
+      res = stampBuildSha(tmpHtml);
+    } finally {
+      if (prevRef === undefined) delete process.env.COMMIT_REF; else process.env.COMMIT_REF = prevRef;
+      if (prevRepo === undefined) delete process.env.REPOSITORY_URL; else process.env.REPOSITORY_URL = prevRepo;
+    }
+    assert.equal(res.sha, fakeSha);
+    assert.equal(res.commitUrl, `https://github.com/vinylclub/endgroove/commit/${fakeSha}`);
+    const stamped = fs.readFileSync(tmpHtml, "utf8");
+    assert.ok(stamped.includes(`const BUILD_REPO_URL = "https://github.com/vinylclub/endgroove";`));
+
+    // Also verify Settings client override setGithubRepoUrl("owner/repo") makes SHA-1 link open that exact commit
+    const { evalInApp } = createClientHarness({ htmlSource: stamped });
+    evalInApp(`setGithubRepoUrl("lena-vinyl/endgroove-app")`);
+    const scanHtml = evalInApp(`renderScanView()`);
+    assert.ok(
+      scanHtml.includes(`href="https://github.com/lena-vinyl/endgroove-app/commit/${fakeSha}"`),
+      "SHA-1 badge must link directly to the configured GitHub repository commit"
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 19. Real Auth (Apple, Google, Facebook, Email/Password) — No Arbitrary Username
+// ============================================================================
+test("Authentication supports Apple, Google, Facebook, and Email/Password and removes arbitrary username login", async () => {
+  // Verify arbitrary username login UI and function are completely removed
+  assert.ok(!INDEX_HTML.includes('id="username-form"'), "Arbitrary #username-form must be removed");
+  assert.ok(!INDEX_HTML.includes('id="username-input"'), "Arbitrary #username-input must be removed");
+  assert.ok(!INDEX_HTML.includes("function connectUsername("), "Arbitrary connectUsername() must be removed");
+
+  const { evalInApp } = createClientHarness();
+  const modalHtml = evalInApp(`state.showAuthModal = true; renderAuthModalHtml();`);
+  assert.ok(modalHtml.includes("Continue with Apple"), "Auth modal must offer Apple login");
+  assert.ok(modalHtml.includes("Continue with Google"), "Auth modal must offer Google login");
+  assert.ok(modalHtml.includes("Continue with Facebook"), "Auth modal must offer Facebook login");
+  assert.ok(modalHtml.includes('id="auth-email-input"'), "Auth modal must offer Email input");
+  assert.ok(modalHtml.includes('id="auth-password-input"'), "Auth modal must offer Password input");
+
+  // Exercise real auth.mjs backend with an in-memory Blobs store (zero network/external calls)
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mem = new Map();
+  const fakeStore = {
+    async get(key) { return mem.has(key) ? JSON.parse(JSON.stringify(mem.get(key))) : null; },
+    async setJSON(key, val) { mem.set(key, JSON.parse(JSON.stringify(val))); }
+  };
+
+  // 1. Signup with email + password + nickname
+  const signupRes = await handleAuthRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "signup", email: "lena@example.com", password: "vinyl-password-123", nickname: "SpinDoctor" })
+    }),
+    { store: fakeStore }
+  );
+  assert.equal(signupRes.status, 201);
+  const signupData = await signupRes.json();
+  assert.equal(signupData.ok, true);
+  assert.ok(signupData.token, "Signup must issue a signed session token");
+  assert.equal(signupData.user.nickname, "SpinDoctor");
+  assert.equal(signupData.user.provider, "email");
+
+  // 2. Duplicate email signup rejected
+  const dupRes = await handleAuthRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "signup", email: "lena@example.com", password: "another-password" })
+    }),
+    { store: fakeStore }
+  );
+  assert.equal(dupRes.status, 409, "Duplicate email signup must return 409");
+
+  // 3. Wrong password rejected
+  const badPwRes = await handleAuthRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "login", email: "lena@example.com", password: "wrong-password" })
+    }),
+    { store: fakeStore }
+  );
+  assert.equal(badPwRes.status, 401, "Wrong password must return 401");
+
+  // 4. Correct login succeeds
+  const loginRes = await handleAuthRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "login", email: "lena@example.com", password: "vinyl-password-123" })
+    }),
+    { store: fakeStore }
+  );
+  assert.equal(loginRes.status, 200);
+  const loginData = await loginRes.json();
+  assert.equal(loginData.ok, true);
+
+  // 5. Update nickname & avatar via updateProfile
+  const avatarData = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+  const updRes = await handleAuthRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginData.token}` },
+      body: JSON.stringify({ action: "updateProfile", nickname: "CrateQueen", avatarUrl: avatarData })
+    }),
+    { store: fakeStore }
+  );
+  assert.equal(updRes.status, 200);
+  const updData = await updRes.json();
+  assert.equal(updData.user.nickname, "CrateQueen");
+  assert.equal(updData.user.avatarUrl, avatarData);
+
+  // 6. Verify OAuth start generates proper authorize URLs when env vars are set
+  const prevGoogleId = process.env.GOOGLE_CLIENT_ID;
+  const prevGoogleSec = process.env.GOOGLE_CLIENT_SECRET;
+  try {
+    process.env.GOOGLE_CLIENT_ID = "test-google-client-id";
+    process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
+    const startRes = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=google"),
+      { store: fakeStore }
+    );
+    assert.equal(startRes.status, 302);
+    const loc = startRes.headers.get("Location") || "";
+    assert.ok(loc.startsWith("https://accounts.google.com/o/oauth2/v2/auth"), "Google OAuth start must redirect to Google");
+  } finally {
+    if (prevGoogleId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = prevGoogleId;
+    if (prevGoogleSec === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevGoogleSec;
+  }
+});
+
+// ============================================================================
+// 20. Nickname & Avatar Reflected Across Shelf, Settings, Public Profile & Social
+// ============================================================================
+test("Nickname and avatar persist across shelf.mjs, social.mjs, and client views", async () => {
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const shelfMem = new Map();
+  const feedMem = new Map();
+  const makeStore = (m) => ({
+    async get(k) { return m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null; },
+    async setJSON(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); }
+  });
+  const shelfStore = makeStore(shelfMem);
+  const feedStore = makeStore(feedMem);
+
+  const avatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'><circle r='10'/></svg>";
+
+  // Save public shelf with custom nickname & avatar
+  const postShelf = await handleShelfRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=wax_lover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname: "Groove Captain",
+        avatarUrl: avatar,
+        profilePublic: true,
+        crateIds: ["kind-of-blue"]
+      })
+    }),
+    { store: shelfStore }
+  );
+  assert.equal(postShelf.status, 200);
+
+  // Public directory returns nickname & avatarUrl
+  const dirRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=directory&q=captain"),
+    { shelfStore, feedStore }
+  );
+  const dirData = await dirRes.json();
+  assert.equal(dirData.users.length, 1);
+  assert.equal(dirData.users[0].nickname, "Groove Captain");
+  assert.equal(dirData.users[0].avatarUrl, avatar);
+
+  // Social share preserves nickname & avatarUrl
+  const shareRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "share",
+        username: "wax_lover",
+        nickname: "Groove Captain",
+        avatarUrl: avatar,
+        album: { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis" },
+        rating: 5,
+        note: "Mint 6-eye mono!"
+      })
+    }),
+    { shelfStore, feedStore }
+  );
+  const shareData = await shareRes.json();
+  assert.equal(shareData.post.nickname, "Groove Captain");
+  assert.equal(shareData.post.avatarUrl, avatar);
+
+  // Client renders nickname & avatar on Shelf and Settings
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.authUser = { id: "u1", username: "wax_lover", nickname: "Groove Captain", avatarUrl: ${JSON.stringify(avatar)}, provider: "email", email: "wax@example.com" };
+    state.username = "wax_lover";
+  `);
+  const shelfHtml = evalInApp(`renderCrateView()`);
+  assert.ok(shelfHtml.includes("Groove Captain"), "My Shelf should display user nickname");
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes("Groove Captain"), "Settings should display user nickname");
+  assert.ok(settingsHtml.includes('id="settings-edit-profile-btn"'), "Settings should allow editing nickname and avatar");
+});
+
+// ============================================================================
+// 21. Settings: Accounts Grouping, Discogs Key Guide, & Send Feedback Dialog
+// ============================================================================
+test("Settings groups user accounts, shows Discogs key guide, and opens Send Feedback dialog for bugs & suggestions", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`setGithubRepoUrl("lena-vinyl/endgroove")`);
+  evalInApp(`state.discogsToken = "SECRET_TOKEN_SHOULD_NEVER_LEAK"`);
+
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  // Accounts grouping
+  const acctStart = settingsHtml.indexOf('id="settings-accounts-section"');
+  const appStart = settingsHtml.indexOf('id="settings-app-section"');
+  assert.ok(acctStart !== -1 && appStart !== -1 && acctStart < appStart, "Accounts section must appear before App & Support section");
+
+  const accountsBlock = settingsHtml.slice(acctStart, appStart);
+  assert.ok(accountsBlock.includes('id="settings-profile-card"'), "Endgroove Account must be under Accounts");
+  assert.ok(accountsBlock.includes('id="settings-discogs-card"'), "Discogs Account must be under Accounts");
+  assert.ok(accountsBlock.includes('id="settings-streaming-card"'), "Default Streaming App must be under Accounts");
+
+  // Discogs Personal Access Token + how-to guide directly visible
+  assert.ok(accountsBlock.includes('id="settings-discogs-token-input"'), "Discogs key input must be visible in Settings");
+  assert.ok(accountsBlock.includes('id="discogs-key-guide"'), "Discogs key guide must explain how to obtain a token");
+  assert.ok(accountsBlock.includes("https://www.discogs.com/settings/developers"), "Guide must link to Discogs Developers settings");
+
+  // Send Feedback card in App & Support (replaces inline Report a Bug card)
+  const appBlock = settingsHtml.slice(appStart);
+  assert.ok(appBlock.includes('id="settings-send-feedback-card"'), "App & Support must show Send Feedback card");
+  assert.ok(appBlock.includes('id="open-feedback-dialog-btn"'), "Send Feedback card must expose dialog launcher button");
+  assert.ok(!appBlock.includes('id="settings-report-bug-card"'), "Inline Report a Bug card should be moved into Send Feedback dialog");
+
+  // Open Send Feedback dialog in Bug mode
+  const bugModalHtml = evalInApp(`state.showFeedbackModal = true; state.feedbackType = "bug"; state.feedbackIncludeDiagnostics = true; renderFeedbackModalHtml();`);
+  assert.ok(bugModalHtml.includes('id="feedback-modal"'), "Send Feedback dialog must render when opened");
+  assert.ok(bugModalHtml.includes('data-feedback-type="bug"'), "Dialog must include Report a Bug option");
+  assert.ok(bugModalHtml.includes('data-feedback-type="suggestion"'), "Dialog must include Suggestion option");
+  assert.ok(bugModalHtml.includes("labels=bug"), "Bug mode GitHub Issue URL must apply bug label");
+
+  const bugMd = evalInApp(`buildFeedbackMarkdown("bug", "Barcode scan freeze", "Frozen on iOS 18", true)`);
+  assert.ok(bugMd.includes("[Bug] Barcode scan freeze"));
+  assert.ok(bugMd.includes("Commit SHA-1:"), "Bug diagnostics must include Commit SHA-1");
+  assert.ok(!bugMd.includes("SECRET_TOKEN_SHOULD_NEVER_LEAK"), "Diagnostics must NEVER include user tokens");
+
+  // Switch Send Feedback dialog to Suggestion mode
+  const sugModalHtml = evalInApp(`state.feedbackType = "suggestion"; state.feedbackIncludeDiagnostics = false; renderFeedbackModalHtml();`);
+  assert.ok(sugModalHtml.includes("Suggestion Title"), "Suggestion mode should update summary label");
+  assert.ok(sugModalHtml.includes("Tell us your idea"), "Suggestion mode should update details prompt");
+  assert.ok(sugModalHtml.includes("labels=enhancement"), "Suggestion mode GitHub Issue URL must apply enhancement label");
+
+  const sugUrl = evalInApp(`buildFeedbackGithubUrl("suggestion", "Wantlist sync", "Sync Discogs wantlist too", false)`);
+  assert.ok(sugUrl.startsWith("https://github.com/lena-vinyl/endgroove/issues/new?"), "Suggestion GitHub URL must target repo issues");
+  assert.ok(sugUrl.includes("labels=enhancement"));
+});
+
+// ============================================================================
+// 22. Album Latest Vinyl Prices (Discogs, eBay, Amazon, Major Vinyl Retailers)
+// ============================================================================
+test("Album Story displays Latest Vinyl Prices card and prices.mjs fetches live Discogs/retailer data (mocked)", async () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story";`);
+
+  const storyHtml = evalInApp(`renderStoryView()`);
+  assert.ok(storyHtml.includes('id="album-latest-prices-card"'), "Album view must render Latest Vinyl Prices card");
+  assert.ok(storyHtml.includes("Discogs Offerings"), "Prices card must include Discogs Offerings");
+  assert.ok(storyHtml.includes("eBay Vinyl"), "Prices card must include eBay Vinyl");
+  assert.ok(storyHtml.includes("Amazon Vinyl"), "Prices card must include Amazon Vinyl");
+  assert.ok(storyHtml.includes("Turntable Lab"), "Prices card must include Turntable Lab");
+  assert.ok(storyHtml.includes("Rough Trade"), "Prices card must include Rough Trade");
+  assert.ok(storyHtml.includes("Acoustic Sounds"), "Prices card must include Acoustic Sounds");
+  assert.ok(storyHtml.includes("Amoeba Music"), "Prices card must include Amoeba Music");
+  assert.ok(storyHtml.includes("Bandcamp"), "Prices card must include Bandcamp");
+
+  // Verify prices.mjs returns live Discogs Marketplace stats + Turntable Lab JSON with mocked fetch
+  const { default: pricesHandler } = await import("../netlify/functions/prices.mjs");
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("api.discogs.com/marketplace/stats/249504")) {
+        assert.equal(opts.headers?.Authorization, "Discogs token=USER_DISCOGS_KEY", "Must pass user's own Discogs key");
+        return new Response(JSON.stringify({
+          lowest_price: { value: 29.99, currency: "USD" },
+          num_for_sale: 412,
+          blocked_from_sale: false
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.includes("turntablelab.com/search/suggest.json")) {
+        return new Response(JSON.stringify({
+          resources: {
+            results: {
+              products: [
+                {
+                  title: "Miles Davis: Kind Of Blue (180g) Vinyl LP",
+                  price: "32.95",
+                  available: true,
+                  url: "/products/miles-davis-kind-of-blue-lp"
+                }
+              ]
+            }
+          }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        artist: "Miles Davis",
+        title: "Kind of Blue",
+        releaseId: "249504",
+        token: "USER_DISCOGS_KEY"
+      })
+    });
+    const res = await pricesHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.discogs.lowestPrice, "$29.99");
+    assert.equal(data.discogs.numForSale, 412);
+    assert.ok(data.ebay.url.includes("ebay.com"));
+    assert.ok(data.ebay.soldUrl.includes("LH_Sold=1"));
+    assert.ok(data.amazon.url.includes("amazon.com"));
+    const ttl = data.retailers.find(r => r.id === "turntablelab");
+    assert.equal(ttl.price, "$32.95");
+    assert.equal(ttl.inStock, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+// ============================================================================
+// 23. All 4 Viewfinder Modes Render Mode-Specific Guides Without App Icon
+// ============================================================================
+test("All 4 scan modes render distinct mode-specific UI with zero generic app icon in viewfinder", () => {
+  const { evalInApp } = createClientHarness();
+
+  const coverHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
+  assert.ok(coverHtml.includes('id="cover-vf-guide"'));
+  assert.ok(coverHtml.includes("Frame the square album jacket"));
+  assert.ok(!coverHtml.includes('id="pressing-circle-reticle"'));
+  assert.ok(!coverHtml.includes('id="barcode-reticle"'));
+  assert.ok(!coverHtml.includes('alt="Endgroove scanner ready"'));
+
+  const pressingHtml = evalInApp(`state.scanMode = "pressing"; renderScanView();`);
+  assert.ok(pressingHtml.includes('id="pressing-circle-reticle"'));
+  assert.ok(!pressingHtml.includes('id="vf-corner-brackets"'));
+  assert.ok(!pressingHtml.includes('id="cover-vf-guide"'));
+  assert.ok(!pressingHtml.includes('alt="Endgroove scanner ready"'));
+
+  const barcodeHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
+  assert.ok(barcodeHtml.includes('id="barcode-reticle"'));
+  assert.ok(!barcodeHtml.includes('id="vf-corner-brackets"'));
+  assert.ok(!barcodeHtml.includes('id="cover-vf-guide"'));
+  assert.ok(!barcodeHtml.includes('alt="Endgroove scanner ready"'));
+
+  const searchHtml = evalInApp(`state.scanMode = "search"; renderScanView();`);
+  assert.ok(searchHtml.includes('id="manual-lookup-input"'), "Search mode must show Album/Keyword input");
+  assert.ok(searchHtml.includes('id="search-artist-input"'), "Search mode must show Artist input");
+  assert.ok(searchHtml.includes('id="search-year-input"'), "Search mode must show Year input");
+  assert.ok(searchHtml.includes('id="search-genre-input"'), "Search mode must show Genre input");
+  assert.ok(searchHtml.includes('id="search-label-input"'), "Search mode must show Label input");
+  assert.ok(searchHtml.includes('id="search-country-input"'), "Search mode must show Country input");
+  assert.ok(!searchHtml.includes('id="cover-vf-guide"'), "Search mode hides camera viewfinder guide");
+  assert.ok(!searchHtml.includes('id="shutter-btn"'), "Search mode hides camera shutter button");
+});
+
+// ============================================================================
+// 24. Search Autocomplete Selection, Merging, Deduplication & Discogs Edge Cases
+// ============================================================================
+test("Search autocomplete applies selections across all 6 fields, merges/dedupes cleanly, and handles Discogs suggest edge cases", async () => {
+  const { evalInApp } = createClientHarness();
+
+  // Applying autocomplete selections updates every corresponding state field
+  evalInApp(`
+    applyAutocompleteSelection("query", "A Love Supreme");
+    applyAutocompleteSelection("artist", "John Coltrane");
+    applyAutocompleteSelection("year", "1965");
+    applyAutocompleteSelection("genre", "Spiritual Jazz");
+    applyAutocompleteSelection("label", "Impulse!");
+    applyAutocompleteSelection("country", "US");
+  `);
+  assert.equal(evalInApp(`state.manualLookupQuery`), "A Love Supreme");
+  assert.equal(evalInApp(`state.searchArtist`), "John Coltrane");
+  assert.equal(evalInApp(`state.searchYear`), "1965");
+  assert.equal(evalInApp(`state.searchGenre`), "Spiritual Jazz");
+  assert.equal(evalInApp(`state.searchLabel`), "Impulse!");
+  assert.equal(evalInApp(`state.searchCountry`), "US");
+
+  // mergeAutocompleteLists preserves local priority, deduplicates case-insensitively, and caps at 6 items
+  const merged = evalInApp(`mergeAutocompleteLists(
+    [{ value: "Blue Note", source: "Shelf" }, { value: "Columbia", source: "Catalog" }],
+    [{ value: "blue note", source: "Discogs" }, { value: "Prestige", source: "Discogs" }, { value: "Verve", source: "Discogs" }, { value: "Impulse!", source: "Discogs" }, { value: "Riverside", source: "Discogs" }, { value: "Atlantic", source: "Discogs" }]
+  )`);
+  assert.equal(merged.length, 6, "Merged autocomplete list should cap at 6 options");
+  assert.equal(merged[0].value, "Blue Note");
+  assert.equal(merged[0].source, "Shelf", "Local/Shelf suggestion should take priority over duplicate remote item");
+  assert.equal(merged.filter(x => x.value.toLowerCase() === "blue note").length, 1);
+
+  // Verify discogs.mjs suggest for query (vinyl release), label, short query, and error fallback
+  const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Short query (<2 chars) skips upstream fetch and returns empty array
+    let fetchCalled = false;
+    globalThis.fetch = async () => { fetchCalled = true; return new Response("{}"); };
+    const shortRes = await discogsHandler(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "suggest", field: "query", query: "a" })
+    }));
+    const shortData = await shortRes.json();
+    assert.equal(fetchCalled, false, "Queries shorter than 2 chars must not call Discogs");
+    assert.deepEqual(shortData.suggestions, []);
+
+    // 2. Label suggest strips Discogs numeric disambiguation suffixes
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("type=label"));
+      return new Response(JSON.stringify({
+        results: [
+          { title: "Blue Note (3)", type: "label" },
+          { title: "Blue Note Records", type: "label" }
+        ]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const labelRes = await discogsHandler(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "suggest", field: "label", query: "Blue Note" })
+    }));
+    const labelData = await labelRes.json();
+    assert.ok(labelData.suggestions.some(s => s.value === "Blue Note"));
+
+    // 3. Query suggest requests vinyl releases and degrades gracefully on Discogs 429 rate-limit
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("format=vinyl"));
+      return new Response(JSON.stringify({ message: "Rate limit exceeded" }), { status: 429 });
+    };
+    const errRes = await discogsHandler(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "suggest", field: "query", query: "Rumours" })
+    }));
+    assert.equal(errRes.status, 200);
+    const errData = await errRes.json();
+    assert.equal(errData.ok, true);
+    assert.deepEqual(errData.suggestions, []);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+// ============================================================================
+// 25. GitHub Repo Resolution Edge Cases & URL Safety
+// ============================================================================
+test("GitHub commit URL resolver supports GitHub Actions, ENDGROOVE_GITHUB_REPO, package.json, and rejects unsafe URLs", async () => {
+  const { stampBuildSha, normalizeRepoUrl } = await import("../scripts/stamp-build-sha.mjs");
+  const { evalInApp } = createClientHarness();
+
+  // Client-side normalizeGithubRepoUrl accepts valid formats and rejects unsafe schemes
+  assert.equal(evalInApp(`normalizeGithubRepoUrl("github:octocat/endgroove.git")`), "https://github.com/octocat/endgroove");
+  assert.equal(evalInApp(`normalizeGithubRepoUrl("git@github.com:octocat/endgroove.git")`), "https://github.com/octocat/endgroove");
+  assert.equal(evalInApp(`normalizeGithubRepoUrl("octocat/endgroove")`), "https://github.com/octocat/endgroove");
+  assert.equal(evalInApp(`normalizeGithubRepoUrl("javascript:alert(1)")`), "", "Must reject javascript: URLs");
+  assert.equal(evalInApp(`normalizeGithubRepoUrl("ftp://github.com/octocat/endgroove")`), "", "Must reject non-HTTP(S) URLs");
+
+  // Server-side normalizeRepoUrl handles github: shorthand
+  assert.equal(normalizeRepoUrl("github:vinyl-team/endgroove"), "https://github.com/vinyl-team/endgroove");
+
+  // stampBuildSha resolves GITHUB_REPOSITORY when REPOSITORY_URL is absent
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "endgroove-gh-actions-"));
+  try {
+    const tmpHtml = path.join(tmpDir, "index.html");
+    fs.copyFileSync(path.join(ROOT, "index.html"), tmpHtml);
+    const fakeSha = "abcdef1234567890abcdef1234567890abcdef12";
+
+    const savedEnv = {
+      COMMIT_REF: process.env.COMMIT_REF,
+      GITHUB_SHA: process.env.GITHUB_SHA,
+      REPOSITORY_URL: process.env.REPOSITORY_URL,
+      GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+      ENDGROOVE_GITHUB_REPO: process.env.ENDGROOVE_GITHUB_REPO
+    };
+    try {
+      delete process.env.COMMIT_REF;
+      delete process.env.REPOSITORY_URL;
+      delete process.env.ENDGROOVE_GITHUB_REPO;
+      process.env.GITHUB_SHA = fakeSha;
+      process.env.GITHUB_REPOSITORY = "crate-collective/endgroove";
+
+      const out = stampBuildSha(tmpHtml);
+      assert.equal(out.sha, fakeSha);
+      assert.equal(out.commitUrl, `https://github.com/crate-collective/endgroove/commit/${fakeSha}`);
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 26. Auth Backend: Validation, Session Verification, Apple & Facebook OAuth, Providers
+// ============================================================================
+test("auth.mjs validates inputs, verifies Bearer tokens, exposes provider status, and builds Apple & Facebook OAuth flows", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mem = new Map();
+  const fakeStore = {
+    async get(k) { return mem.has(k) ? JSON.parse(JSON.stringify(mem.get(k))) : null; },
+    async setJSON(k, v) { mem.set(k, JSON.parse(JSON.stringify(v))); }
+  };
+
+  // 1. Invalid email & short password rejected with 400
+  const badEmailRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "not-an-email", password: "long-enough-password" })
+  }), { store: fakeStore });
+  assert.equal(badEmailRes.status, 400);
+
+  const shortPwRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "valid@example.com", password: "123" })
+  }), { store: fakeStore });
+  assert.equal(shortPwRes.status, 400);
+
+  // 2. action: "me" rejects missing or tampered Bearer token with 401
+  const noTokRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "me" })
+  }), { store: fakeStore });
+  assert.equal(noTokRes.status, 401);
+
+  const badTokRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer fake.tampered" },
+    body: JSON.stringify({ action: "me" })
+  }), { store: fakeStore });
+  assert.equal(badTokRes.status, 401);
+
+  // 3. Valid signup -> action: "me" succeeds
+  const up = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "dj@example.com", password: "secret-vinyl-password", nickname: "DJ Wax" })
+  }), { store: fakeStore });
+  const upData = await up.json();
+  const meRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${upData.token}` },
+    body: JSON.stringify({ action: "me" })
+  }), { store: fakeStore });
+  assert.equal(meRes.status, 200);
+  const meData = await meRes.json();
+  assert.equal(meData.user.email, "dj@example.com");
+  assert.equal(meData.user.nickname, "DJ Wax");
+
+  // 4. Unconfigured Apple OAuth returns structured 400/501 with requiredEnv guidance; configured Apple & Facebook return 302 authorize URLs
+  const envKeys = ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET"];
+  const saved = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
+  try {
+    for (const k of envKeys) delete process.env[k];
+
+    const provOff = await (await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=providers"),
+      { store: fakeStore }
+    )).json();
+    assert.equal(provOff.providers.email, true);
+    assert.equal(provOff.providers.apple, false);
+    assert.equal(provOff.providers.facebook, false);
+
+    const appleUnconf = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=apple"),
+      { store: fakeStore }
+    );
+    assert.ok(appleUnconf.status >= 400);
+    const appleUnconfBody = await appleUnconf.json();
+    assert.ok(Array.isArray(appleUnconfBody.requiredEnv) && appleUnconfBody.requiredEnv.includes("APPLE_CLIENT_ID"));
+
+    // Now configure Apple & Facebook env vars and test OAuth start redirects
+    process.env.APPLE_CLIENT_ID = "com.endgroove.web";
+    process.env.APPLE_TEAM_ID = "TEAM123456";
+    process.env.APPLE_KEY_ID = "KEY1234567";
+    process.env.APPLE_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----";
+    process.env.FACEBOOK_APP_ID = "fb-app-123";
+    process.env.FACEBOOK_APP_SECRET = "fb-secret-456";
+
+    const provOn = await (await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=providers"),
+      { store: fakeStore }
+    )).json();
+    assert.equal(provOn.providers.apple, true);
+    assert.equal(provOn.providers.facebook, true);
+
+    const appleStart = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=apple"),
+      { store: fakeStore }
+    );
+    assert.equal(appleStart.status, 302);
+    const appleLoc = appleStart.headers.get("Location") || "";
+    assert.ok(appleLoc.startsWith("https://appleid.apple.com/auth/authorize"));
+    assert.ok(appleLoc.includes("response_mode=form_post"));
+
+    const fbStart = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=facebook"),
+      { store: fakeStore }
+    );
+    assert.equal(fbStart.status, 302);
+    const fbLoc = fbStart.headers.get("Location") || "";
+    assert.ok(fbLoc.startsWith("https://www.facebook.com/"));
+    assert.ok(fbLoc.includes("client_id=fb-app-123"));
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
+// ============================================================================
+// 27. Client Auth Flows: Offline Email Signup/Login, OAuth Hash Callback & Sign-Out
+// ============================================================================
+test("Client supports offline preview email auth, OAuth #auth callback parsing, and clean sign-out", async () => {
+  // Use file: protocol so client exercises local preview auth fallback cleanly
+  const { evalInApp } = createClientHarness({ protocol: "file:", hostname: "" });
+
+  // 1. Short password rejected client-side
+  const shortRes = await evalInApp(`submitEmailAuth({ mode: "signup", email: "collector@example.com", password: "short", nickname: "Spinny" })`);
+  assert.equal(shortRes.ok, false);
+
+  // 2. Valid local email signup signs user in with custom nickname
+  const okRes = await evalInApp(`submitEmailAuth({ mode: "signup", email: "collector@example.com", password: "vinyl-pass-2026", nickname: "Spinny" })`);
+  assert.equal(okRes.ok, true);
+  assert.equal(evalInApp(`state.authUser.nickname`), "Spinny");
+  assert.equal(evalInApp(`state.authUser.email`), "collector@example.com");
+
+  // 3. Sign out clears session completely
+  evalInApp(`signOutUser()`);
+  assert.equal(evalInApp(`state.authUser`), null);
+  assert.equal(evalInApp(`state.username`), "");
+
+  // 4. Wrong password on sign-in is rejected; right password signs back in
+  const badLogin = await evalInApp(`submitEmailAuth({ mode: "login", email: "collector@example.com", password: "wrong-password" })`);
+  assert.equal(badLogin.ok, false);
+  const goodLogin = await evalInApp(`submitEmailAuth({ mode: "login", email: "collector@example.com", password: "vinyl-pass-2026" })`);
+  assert.equal(goodLogin.ok, true);
+  assert.equal(evalInApp(`state.authUser.nickname`), "Spinny");
+
+  // 5. OAuth #auth=<base64url> callback signs in Apple/Google/Facebook user cleanly
+  evalInApp(`signOutUser()`);
+  const oauthPayload = {
+    user: { id: "apple_123", provider: "apple", email: "applefan@icloud.com", nickname: "AppleDigger", avatarUrl: "" },
+    token: "signed.apple.token"
+  };
+  const b64url = Buffer.from(JSON.stringify(oauthPayload), "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  evalInApp(`window.location.hash = "#auth=${b64url}"; handleAuthOAuthHash();`);
+  assert.equal(evalInApp(`state.authUser.provider`), "apple");
+  assert.equal(evalInApp(`state.authUser.nickname`), "AppleDigger");
+  assert.equal(evalInApp(`state.authToken`), "signed.apple.token");
+});
+
+// ============================================================================
+// 28. Profile Editor: Nickname Sanitization, Preset Vinyl Avatars & Avatar URL Safety
+// ============================================================================
+test("Profile editor lets signed-in users update nickname & avatar and blocks unsafe avatar URLs", async () => {
+  const { evalInApp } = createClientHarness({ protocol: "file:", hostname: "" });
+  await evalInApp(`submitEmailAuth({ mode: "signup", email: "crate@example.com", password: "vinyl-pass-2026", nickname: "OldName" })`);
+
+  // Open profile editor in Settings and confirm preset avatars + nickname input render
+  const editorHtml = evalInApp(`state.editingProfile = true; renderSettingsView();`);
+  assert.ok(editorHtml.includes('id="profile-edit-form"'), "Profile editor form must render when editing");
+  assert.ok(editorHtml.includes('id="profile-nickname-input"'), "Nickname input must render");
+  assert.ok(editorHtml.includes("profile-preset-avatar-btn") || editorHtml.includes("data-preset-avatar"), "Preset vinyl avatar selector must render");
+
+  // Update nickname and avatar
+  const safeSvg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'><circle r='10'/></svg>";
+  const updated = await evalInApp(`updateUserProfile({ nickname: "  Wax Wizard  ", avatarUrl: ${JSON.stringify(safeSvg)} })`);
+  assert.equal(updated, true);
+  assert.equal(evalInApp(`state.authUser.nickname`), "Wax Wizard");
+  assert.equal(evalInApp(`state.authUser.avatarUrl`), safeSvg);
+
+  // Safe image renders <img>; unsafe javascript: avatar URL falls back to safe initial badge
+  const imgTag = evalInApp(`renderUserAvatarHtml(${JSON.stringify(safeSvg)}, "Wax Wizard")`);
+  assert.ok(imgTag.includes("<img "), "Safe data:image avatar must render an <img> tag");
+
+  const unsafeTag = evalInApp(`renderUserAvatarHtml("javascript:alert(1)", "Wax Wizard")`);
+  assert.ok(!unsafeTag.includes("javascript:"), "Unsafe avatar URL must be stripped");
+  assert.ok(!unsafeTag.includes("<img "), "Unsafe avatar URL must fall back to initial badge");
+  assert.ok(unsafeTag.includes(">W<"), "Fallback avatar badge should show first initial");
+});
+
+// ============================================================================
+// 29. Discogs User Personal Access Token Toggle, Payload Forwarding & Disconnect
+// ============================================================================
+test("Discogs Personal Access Token supports show/hide toggle, forwards user key to API calls, and clears on disconnect", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Default hidden password field
+  const hiddenHtml = evalInApp(`state.showDiscogsKeyValue = false; renderSettingsView();`);
+  assert.ok(hiddenHtml.includes('id="settings-discogs-token-input"'));
+  assert.ok(hiddenHtml.includes('type="password"'), "Discogs key input should mask token by default");
+
+  // Toggled visible text field
+  const shownHtml = evalInApp(`state.showDiscogsKeyValue = true; renderSettingsView();`);
+  assert.ok(shownHtml.includes('id="settings-discogs-token-input" type="text"') || shownHtml.includes('type="text"'), "Show toggle must reveal Discogs key");
+
+  // Saving user's own Discogs token puts it into getDiscogsAuthPayload()
+  evalInApp(`state.discogsToken = "MY_PERSONAL_DISCOGS_TOKEN_999"; state.discogsUsername = "my_discogs_acct";`);
+  const payload = evalInApp(`getDiscogsAuthPayload()`);
+  assert.equal(payload.token, "MY_PERSONAL_DISCOGS_TOKEN_999");
+
+  // 4-step guide clearly instructs how to obtain personal token
+  assert.ok(hiddenHtml.includes("https://www.discogs.com/settings/developers"));
+  assert.ok(hiddenHtml.includes("Generate new token"));
+
+  // Disconnecting clears user token & username
+  evalInApp(`disconnectDiscogs()`);
+  assert.equal(evalInApp(`state.discogsToken`), "");
+  assert.equal(evalInApp(`state.discogsUsername`), "");
+});
+
+// ============================================================================
+// 30. Send Feedback Dialog Edge Cases (No Secret Leaks, No Double Prefix, Optional Diagnostics)
+// ============================================================================
+test("Send Feedback dialog omits diagnostics when unchecked, prevents double prefixes, handles missing repo, and never leaks secrets", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.discogsToken = "SECRET_DISCOGS_PAT_XYZ";
+    state.discogsOAuthSecret = "SECRET_OAUTH_XYZ";
+    state.authToken = "SECRET_SESSION_TOKEN_XYZ";
+  `);
+
+  // Diagnostics unchecked -> no Diagnostics section in markdown
+  const noDiagMd = evalInApp(`buildFeedbackMarkdown("suggestion", "Add cassette mode", "Would love tape support", false)`);
+  assert.ok(noDiagMd.includes("### [Suggestion] Add cassette mode"));
+  assert.ok(!noDiagMd.includes("Diagnostics"), "Diagnostics section must be omitted when unchecked");
+
+  // Diagnostics checked -> includes SHA-1, never leaks any secret token
+  const withDiagMd = evalInApp(`buildFeedbackMarkdown("bug", "Crash on rotate", "Steps here", true)`);
+  assert.ok(withDiagMd.includes("Commit SHA-1:"));
+  assert.ok(!withDiagMd.includes("SECRET_DISCOGS_PAT_XYZ"), "Must never leak Discogs token");
+  assert.ok(!withDiagMd.includes("SECRET_OAUTH_XYZ"), "Must never leak Discogs OAuth secret");
+  assert.ok(!withDiagMd.includes("SECRET_SESSION_TOKEN_XYZ"), "Must never leak auth session token");
+
+  // Prevent doubled [Bug] or [Suggestion] prefixes in GitHub issue URL
+  evalInApp(`setGithubRepoUrl("lena/endgroove")`);
+  const dedupBugUrl = evalInApp(`buildFeedbackGithubUrl("bug", "[Bug] Already prefixed", "Details", true)`);
+  assert.ok(!dedupBugUrl.includes("%5BBug%5D+%5BBug%5D"), "Must not double [Bug] prefix");
+  const dedupSugUrl = evalInApp(`buildFeedbackGithubUrl("suggestion", "[Suggestion] Already prefixed", "Details", false)`);
+  assert.ok(!dedupSugUrl.includes("%5BSuggestion%5D+%5BSuggestion%5D"), "Must not double [Suggestion] prefix");
+
+  // Accessible modal attributes + both quick-launch buttons in Settings
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes('id="open-feedback-bug-btn"'));
+  assert.ok(settingsHtml.includes('id="open-feedback-suggestion-btn"'));
+
+  const modalHtml = evalInApp(`state.showFeedbackModal = true; renderFeedbackModalHtml();`);
+  assert.ok(modalHtml.includes('role="dialog"'));
+  assert.ok(modalHtml.includes('aria-modal="true"'));
+  assert.ok(modalHtml.includes('id="close-feedback-modal-btn"'));
+  assert.ok(modalHtml.includes('id="feedback-include-diag-toggle"'));
+});
+
+// ============================================================================
+// 31. Album Latest Prices: Live eBay API, Discogs Search Fallback, Resilience & Client Cache
+// ============================================================================
+test("prices.mjs supports live eBay Browse API, Discogs search fallback, graceful error resilience, and client live rendering", async () => {
+  const { default: pricesHandler } = await import("../netlify/functions/prices.mjs");
+  const origFetch = globalThis.fetch;
+  const prevEbayId = process.env.EBAY_CLIENT_ID;
+  const prevEbaySec = process.env.EBAY_CLIENT_SECRET;
+
+  try {
+    // 1. Live eBay Browse API + Discogs fallback search (when releaseId is omitted)
+    process.env.EBAY_CLIENT_ID = "ebay-test-id";
+    process.env.EBAY_CLIENT_SECRET = "ebay-test-secret";
+
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("api.discogs.com/database/search")) {
+        return new Response(JSON.stringify({
+          results: [{ id: 888777, title: "Fleetwood Mac - Rumours" }]
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.includes("api.discogs.com/marketplace/stats/888777")) {
+        return new Response(JSON.stringify({
+          lowest_price: { value: 24.5, currency: "USD" },
+          num_for_sale: 95
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.includes("api.ebay.com/identity/v1/oauth2/token")) {
+        return new Response(JSON.stringify({ access_token: "ebay-live-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (u.includes("api.ebay.com/buy/browse/v1/item_summary/search")) {
+        assert.equal(opts.headers?.Authorization, "Bearer ebay-live-token");
+        return new Response(JSON.stringify({
+          total: 42,
+          itemSummaries: [
+            { price: { value: "27.99", currency: "USD" }, itemWebUrl: "https://www.ebay.com/itm/123456789" }
+          ]
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.includes("turntablelab.com/search/suggest.json")) {
+        return new Response(JSON.stringify({ resources: { results: { products: [] } } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const res1 = await pricesHandler(new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Fleetwood Mac", title: "Rumours" })
+    }));
+    assert.equal(res1.status, 200);
+    const data1 = await res1.json();
+    assert.equal(data1.discogs.lowestPrice, "$24.50", "Discogs search fallback should resolve release and lowest price");
+    assert.equal(data1.discogs.numForSale, 95);
+    assert.equal(data1.ebay.live, true);
+    assert.equal(data1.ebay.lowestPrice, "$27.99");
+    assert.equal(data1.ebay.listingCount, 42);
+    assert.equal(data1.ebay.url, "https://www.ebay.com/itm/123456789");
+
+    // 2. Upstream outage resilience: returns 200 with clean search links and never fabricates numeric prices
+    delete process.env.EBAY_CLIENT_ID;
+    delete process.env.EBAY_CLIENT_SECRET;
+    globalThis.fetch = async () => new Response("Service Unavailable", { status: 503 });
+
+    const res2 = await pricesHandler(new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Pink Floyd", title: "The Dark Side of the Moon", releaseId: "12345" })
+    }));
+    assert.equal(res2.status, 200);
+    const data2 = await res2.json();
+    assert.equal(data2.ok, true);
+    assert.equal(data2.discogs.lowestPrice, "", "Must not fabricate Discogs price when upstream fails");
+    assert.equal(data2.ebay.lowestPrice, "", "Must not fabricate eBay price when unconfigured");
+    assert.equal(data2.retailers.length, 5, "Must always include all 5 major vinyl retailers");
+    for (const r of data2.retailers) {
+      assert.ok(r.url && r.url.startsWith("https://"), `Retailer ${r.name} must have a valid HTTPS URL`);
+    }
+
+    // 3. Client loadAlbumPrices() fetches live payload, caches it, and renders live prices on Album Story view
+    let priceCalls = 0;
+    const { evalInApp } = createClientHarness({
+      fetchHandler: async (url) => {
+        if (String(url).includes("/.netlify/functions/prices")) {
+          priceCalls++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              checkedAt: Date.now(),
+              discogs: { name: "Discogs Marketplace", live: true, lowestPrice: "$31.00", numForSale: 210, statusText: "210 copies for sale", url: "https://www.discogs.com/sell/release/249504" },
+              ebay: { name: "eBay Vinyl", live: true, lowestPrice: "$28.50", listingCount: 19, url: "https://www.ebay.com/itm/999", soldUrl: "https://www.ebay.com/sch/176985/i.html?LH_Sold=1" },
+              amazon: { name: "Amazon Vinyl", live: false, lowestPrice: "", url: "https://www.amazon.com/s?k=Miles+Davis+Kind+of+Blue+vinyl" },
+              retailers: [
+                { id: "turntablelab", name: "Turntable Lab", live: true, price: "$33.95", inStock: true, statusText: "$33.95 · In stock", url: "https://www.turntablelab.com/products/kob" },
+                { id: "roughtrade", name: "Rough Trade", live: false, price: "", url: "https://www.roughtrade.com/en-us/search?q=Kind+of+Blue" }
+              ]
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+    });
+
+    evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story";`);
+    await evalInApp(`loadAlbumPrices("kind-of-blue")`);
+    assert.equal(priceCalls, 1, "First loadAlbumPrices should fetch from prices function");
+
+    // Second call without force uses 5-minute cache
+    await evalInApp(`loadAlbumPrices("kind-of-blue")`);
+    assert.equal(priceCalls, 1, "Cached loadAlbumPrices must not re-fetch within TTL");
+
+    // Force refresh re-fetches
+    await evalInApp(`loadAlbumPrices("kind-of-blue", { force: true })`);
+    assert.equal(priceCalls, 2, "Force refresh must re-fetch live prices");
+
+    const storyHtml = evalInApp(`renderStoryView()`);
+    assert.ok(storyHtml.includes("$31.00"), "Album prices card must render live Discogs lowest price");
+    assert.ok(storyHtml.includes("210"), "Album prices card must render Discogs copies for sale count");
+    assert.ok(storyHtml.includes("$28.50"), "Album prices card must render live eBay price");
+    assert.ok(storyHtml.includes("$33.95"), "Album prices card must render live Turntable Lab price");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevEbayId === undefined) delete process.env.EBAY_CLIENT_ID; else process.env.EBAY_CLIENT_ID = prevEbayId;
+    if (prevEbaySec === undefined) delete process.env.EBAY_CLIENT_SECRET; else process.env.EBAY_CLIENT_SECRET = prevEbaySec;
+  }
+});
+// ============================================================================
+// 32. Non-Prod Branch Deploys & Deploy Previews Isolate Netlify Blobs from Prod
+// ============================================================================
+test("resolveBlobStoreName preserves production store names and isolates branch deploys and deploy previews", async () => {
+  const { resolveBlobStoreName } = await import("../netlify/functions/lib/blob-store.mjs");
+
+  // Production URLs (default Netlify site & custom domain) keep exact original store names
+  assert.equal(
+    resolveBlobStoreName("endgroove-users", { reqUrl: "https://endgroove.netlify.app/.netlify/functions/auth", env: {} }),
+    "endgroove-users"
+  );
+  assert.equal(
+    resolveBlobStoreName("endgroove-shelves", { reqUrl: "https://endgroove.app/.netlify/functions/shelf", env: { CONTEXT: "production", BRANCH: "main" } }),
+    "endgroove-shelves"
+  );
+
+  // Branch deploy detected from live Netlify subdomain (works even if CONTEXT/BRANCH env vars are absent at runtime)
+  assert.equal(
+    resolveBlobStoreName("endgroove-users", { reqUrl: "https://dev--endgroove.netlify.app/.netlify/functions/auth", env: {} }),
+    "endgroove-users--branch-dev"
+  );
+  assert.equal(
+    resolveBlobStoreName("endgroove-shelves", { reqUrl: "https://staging-v2--endgroove.netlify.app/.netlify/functions/shelf", env: {} }),
+    "endgroove-shelves--branch-staging-v2"
+  );
+
+  // PR Deploy Preview detected from live Netlify subdomain
+  assert.equal(
+    resolveBlobStoreName("endgroove-social-feed", { reqUrl: "https://deploy-preview-42--endgroove.netlify.app/.netlify/functions/social", env: {} }),
+    "endgroove-social-feed--pr-42"
+  );
+
+  // Fallback to Netlify CONTEXT / BRANCH / REVIEW_ID env vars when custom branch domain is used
+  assert.equal(
+    resolveBlobStoreName("endgroove-users", { reqUrl: "https://staging.endgroove.app/.netlify/functions/auth", env: { CONTEXT: "branch-deploy", BRANCH: "feature/vinyl-prices" } }),
+    "endgroove-users--branch-feature-vinyl-prices"
+  );
+  assert.equal(
+    resolveBlobStoreName("endgroove-users", { reqUrl: "https://preview.endgroove.app/.netlify/functions/auth", env: { CONTEXT: "deploy-preview", REVIEW_ID: "19" } }),
+    "endgroove-users--pr-19"
+  );
+
+  // Optional explicit override via ENDGROOVE_BLOB_NAMESPACE
+  assert.equal(
+    resolveBlobStoreName("endgroove-shelves", { reqUrl: "https://endgroove.netlify.app/.netlify/functions/shelf", env: { ENDGROOVE_BLOB_NAMESPACE: "qa-sandbox" } }),
+    "endgroove-shelves--qa-sandbox"
+  );
+});
+
+test("Branch deploy writes across auth.mjs, shelf.mjs, and social.mjs never touch production Blob stores", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const storesByName = new Map();
+  const storeFactory = (name) => {
+    if (!storesByName.has(name)) {
+      const m = new Map();
+      storesByName.set(name, {
+        _map: m,
+        async get(k) { return m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null; },
+        async setJSON(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); }
+      });
+    }
+    return storesByName.get(name);
+  };
+
+  // Seed production user + shelf + social post
+  await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "prod@example.com", password: "prod-password-123", nickname: "ProdUser" })
+  }), { storeFactory });
+
+  await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=lena", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Prod Lena", profilePublic: true, crateIds: ["kind-of-blue"] })
+  }), { storeFactory });
+
+  await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "share", username: "lena", nickname: "Prod Lena", album: { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis" }, note: "Prod note" })
+  }), { storeFactory });
+
+  // Now perform destructive/conflicting writes from a non-prod branch deploy (dev--endgroove.netlify.app)
+  await handleAuthRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "prod@example.com", password: "dev-password-999", nickname: "DevUser" })
+  }), { storeFactory });
+
+  await handleShelfRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/shelf?user=lena", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Dev Lena", profilePublic: true, crateIds: [] })
+  }), { storeFactory });
+
+  await handleSocialRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "share", username: "lena", nickname: "Dev Lena", album: { id: "rumours", title: "Rumours", artist: "Fleetwood Mac" }, note: "Dev test post" })
+  }), { storeFactory });
+
+  // Verify separate branch-scoped stores were created
+  assert.ok(storesByName.has("endgroove-users"), "Prod users store should exist");
+  assert.ok(storesByName.has("endgroove-users--branch-dev"), "Dev branch users store should be isolated");
+  assert.ok(storesByName.has("endgroove-shelves--branch-dev"), "Dev branch shelves store should be isolated");
+  assert.ok(storesByName.has("endgroove-social-feed--branch-dev"), "Dev branch social feed store should be isolated");
+
+  // Verify production shelf and feed are completely untouched!
+  const prodShelfRes = await handleShelfRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=lena"),
+    { storeFactory }
+  );
+  const prodShelf = await prodShelfRes.json();
+  assert.equal(prodShelf.nickname, "Prod Lena");
+  assert.deepEqual(prodShelf.crateIds, ["kind-of-blue"], "Dev branch empty shelf must NOT overwrite prod shelf");
+
+  const prodFeedRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=feed"),
+    { storeFactory }
+  );
+  const prodFeed = await prodFeedRes.json();
+  assert.equal(prodFeed.posts.length, 1);
+  assert.equal(prodFeed.posts[0].note, "Prod note", "Dev social post must NOT leak into prod feed");
+
+  // Verify dev branch reads its own isolated shelf and feed
+  const devFeedRes = await handleSocialRequest(
+    new Request("https://dev--endgroove.netlify.app/.netlify/functions/social?action=feed"),
+    { storeFactory }
+  );
+  const devFeed = await devFeedRes.json();
+  assert.equal(devFeed.posts.length, 1);
+  assert.equal(devFeed.posts[0].note, "Dev test post");
 });

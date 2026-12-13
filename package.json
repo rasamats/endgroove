@@ -6,6 +6,7 @@
     "@netlify/blobs": "^8.0.0"
   },
   "scripts": {
-    "test": "node --test tests/integration.test.mjs"
+    "test": "node --test tests/integration.test.mjs",
+    "build": "node scripts/stamp-build-sha.mjs"
   }
 }

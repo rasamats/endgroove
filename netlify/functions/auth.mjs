@@ -1,0 +1,525 @@
+import crypto from "node:crypto";
+import { openScopedBlobStore } from "./lib/blob-store.mjs";
+
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const STATE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+
+function getSecret() {
+  return (
+    process.env.AUTH_SESSION_SECRET ||
+    process.env.NETLIFY_SITE_ID ||
+    process.env.DISCOGS_CONSUMER_SECRET ||
+    "endgroove-dev-session-secret-change-in-prod"
+  );
+}
+
+function base64UrlEncode(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), "utf8");
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(str) {
+  const norm = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = norm.length % 4 ? "=".repeat(4 - (norm.length % 4)) : "";
+  return Buffer.from(norm + pad, "base64").toString("utf8");
+}
+
+export function signToken(payload, ttlMs = SESSION_TTL_MS) {
+  const body = base64UrlEncode(JSON.stringify({ ...payload, exp: Date.now() + ttlMs }));
+  const sig = base64UrlEncode(
+    crypto.createHmac("sha256", getSecret()).update(body).digest()
+  );
+  return `${body}.${sig}`;
+}
+
+export function verifyToken(token) {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    const expected = base64UrlEncode(
+      crypto.createHmac("sha256", getSecret()).update(body).digest()
+    );
+    const a = Buffer.from(sig, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(base64UrlDecode(body));
+    if (!parsed || (parsed.exp && Date.now() > parsed.exp)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function hashPassword(password, saltHex = crypto.randomBytes(16).toString("hex")) {
+  const derived = crypto.scryptSync(String(password), saltHex, 64).toString("hex");
+  return `${saltHex}:${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  try {
+    const [saltHex, expectedHex] = String(storedHash || "").split(":");
+    if (!saltHex || !expectedHex) return false;
+    const actualHex = crypto.scryptSync(String(password), saltHex, 64).toString("hex");
+    const a = Buffer.from(actualHex, "hex");
+    const b = Buffer.from(expectedHex, "hex");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeHandle(raw) {
+  const clean = String(raw || "")
+    .toLowerCase()
+    .replace(/@.*$/, "")
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, 24);
+  return clean || `collector_${crypto.randomBytes(3).toString("hex")}`;
+}
+
+export function sanitizeNickname(raw) {
+  return String(raw || "").trim().replace(/\s+/g, " ").slice(0, 40);
+}
+
+export function sanitizeAvatarUrl(raw) {
+  const val = String(raw || "").trim();
+  if (!val) return "";
+  if (val.length > 260000) return "";
+  if (/^https?:\/\//i.test(val) || /^data:image\/(png|jpeg|jpg|webp|svg\+xml);/i.test(val)) {
+    return val;
+  }
+  return "";
+}
+
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim());
+}
+
+function getProviderConfig(provider, origin) {
+  const callbackBase = `${origin}/.netlify/functions/auth`;
+  if (provider === "google") {
+    const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+    const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
+    return {
+      configured: Boolean(clientId && clientSecret),
+      clientId,
+      clientSecret,
+      redirectUri: `${callbackBase}?provider=google&action=callback`,
+      requiredEnv: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
+    };
+  }
+  if (provider === "facebook") {
+    const clientId = (process.env.FACEBOOK_APP_ID || "").trim();
+    const clientSecret = (process.env.FACEBOOK_APP_SECRET || "").trim();
+    return {
+      configured: Boolean(clientId && clientSecret),
+      clientId,
+      clientSecret,
+      redirectUri: `${callbackBase}?provider=facebook&action=callback`,
+      requiredEnv: ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET"]
+    };
+  }
+  if (provider === "apple") {
+    const clientId = (process.env.APPLE_CLIENT_ID || "").trim();
+    const teamId = (process.env.APPLE_TEAM_ID || "").trim();
+    const keyId = (process.env.APPLE_KEY_ID || "").trim();
+    const privateKey = (process.env.APPLE_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
+    return {
+      configured: Boolean(clientId && teamId && keyId && privateKey),
+      clientId,
+      teamId,
+      keyId,
+      privateKey,
+      redirectUri: `${callbackBase}?provider=apple&action=callback`,
+      requiredEnv: ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"]
+    };
+  }
+  return { configured: false, requiredEnv: [] };
+}
+
+export function buildOAuthAuthorizeUrl(provider, origin, stateToken) {
+  const cfg = getProviderConfig(provider, origin);
+  if (!cfg.configured) return { ok: false, requiredEnv: cfg.requiredEnv };
+
+  if (provider === "google") {
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: cfg.redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      state: stateToken,
+      prompt: "select_account"
+    });
+    return { ok: true, url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` };
+  }
+
+  if (provider === "facebook") {
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: cfg.redirectUri,
+      response_type: "code",
+      scope: "email,public_profile",
+      state: stateToken
+    });
+    return { ok: true, url: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}` };
+  }
+
+  if (provider === "apple") {
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: cfg.redirectUri,
+      response_type: "code",
+      response_mode: "form_post",
+      scope: "name email",
+      state: stateToken
+    });
+    return { ok: true, url: `https://appleid.apple.com/auth/authorize?${params.toString()}` };
+  }
+
+  return { ok: false, requiredEnv: [] };
+}
+
+function buildAppleClientSecret(cfg) {
+  const header = base64UrlEncode(JSON.stringify({ alg: "ES256", kid: cfg.keyId }));
+  const now = Math.floor(Date.now() / 1000);
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      iss: cfg.teamId,
+      iat: now,
+      exp: now + 60 * 10,
+      aud: "https://appleid.apple.com",
+      sub: cfg.clientId
+    })
+  );
+  const signingInput = `${header}.${payload}`;
+  const sig = crypto.sign("sha256", Buffer.from(signingInput, "utf8"), {
+    key: cfg.privateKey,
+    dsaEncoding: "ieee-p1363"
+  });
+  return `${signingInput}.${base64UrlEncode(sig)}`;
+}
+
+function publicUser(u) {
+  const displayNickname = u.nickname || u.name || u.handle;
+  return {
+    id: u.id,
+    email: u.email || "",
+    name: u.name || displayNickname,
+    nickname: displayNickname,
+    handle: u.handle,
+    provider: u.provider,
+    avatarUrl: u.avatarUrl || ""
+  };
+}
+
+function redirectToApp(origin, payload) {
+  const encoded = base64UrlEncode(JSON.stringify(payload));
+  return new Response(null, {
+    status: 302,
+    headers: { Location: `${origin}/#auth=${encoded}` }
+  });
+}
+
+async function getUserStore(injectedStore, reqUrl = "", storeFactory = null) {
+  return openScopedBlobStore("endgroove-users", { reqUrl, injectedStore, storeFactory });
+}
+
+export async function handleAuthRequest(req, { store: injectedStore, storeFactory = null } = {}) {
+  const url = new URL(req.url);
+  const origin = `${url.protocol}//${url.host}`;
+  const providerParam = String(url.searchParams.get("provider") || "").toLowerCase();
+  const queryAction = String(url.searchParams.get("action") || "").toLowerCase();
+
+  // Provider configuration status endpoint
+  if (req.method === "GET" && queryAction === "providers") {
+    return Response.json({
+      ok: true,
+      providers: {
+        apple: getProviderConfig("apple", origin).configured,
+        google: getProviderConfig("google", origin).configured,
+        facebook: getProviderConfig("facebook", origin).configured,
+        email: true
+      }
+    });
+  }
+
+  // OAuth Start (Apple / Google / Facebook)
+  if (req.method === "GET" && queryAction === "start" && ["apple", "google", "facebook"].includes(providerParam)) {
+    const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam }, STATE_TTL_MS);
+    const built = buildOAuthAuthorizeUrl(providerParam, origin, stateToken);
+    if (!built.ok) {
+      return Response.json(
+        {
+          ok: false,
+          configured: false,
+          provider: providerParam,
+          error: `${providerParam} OAuth is not configured yet on this Netlify site.`,
+          requiredEnv: built.requiredEnv
+        },
+        { status: 501 }
+      );
+    }
+    return new Response(null, { status: 302, headers: { Location: built.url } });
+  }
+
+  // OAuth Callback (Google & Facebook use GET; Apple uses POST form_post)
+  if (queryAction === "callback" && ["apple", "google", "facebook"].includes(providerParam)) {
+    let code = url.searchParams.get("code") || "";
+    let stateToken = url.searchParams.get("state") || "";
+    let appleUserRaw = "";
+    let oauthErr = url.searchParams.get("error") || "";
+
+    if (req.method === "POST") {
+      const form = await req.formData().catch(() => null);
+      if (form) {
+        code = String(form.get("code") || code);
+        stateToken = String(form.get("state") || stateToken);
+        appleUserRaw = String(form.get("user") || "");
+        oauthErr = String(form.get("error") || oauthErr);
+      }
+    }
+
+    if (oauthErr) {
+      return redirectToApp(origin, { error: `${providerParam} sign-in cancelled (${oauthErr})` });
+    }
+    const verifiedState = verifyToken(stateToken);
+    if (!verifiedState || verifiedState.provider !== providerParam || !code) {
+      return redirectToApp(origin, { error: "Invalid or expired sign-in session. Please try again." });
+    }
+
+    const cfg = getProviderConfig(providerParam, origin);
+    if (!cfg.configured) {
+      return redirectToApp(origin, { error: `${providerParam} OAuth is not configured.` });
+    }
+
+    try {
+      let profile = null;
+      if (providerParam === "google") {
+        const tokRes = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: cfg.clientId,
+            client_secret: cfg.clientSecret,
+            redirect_uri: cfg.redirectUri,
+            grant_type: "authorization_code"
+          })
+        });
+        const tokData = await tokRes.json().catch(() => ({}));
+        if (!tokRes.ok || !tokData.access_token) throw new Error("Google token exchange failed");
+        const uRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${tokData.access_token}` }
+        });
+        const uData = await uRes.json().catch(() => ({}));
+        profile = {
+          providerId: `google:${uData.sub}`,
+          email: String(uData.email || "").toLowerCase(),
+          name: uData.name || uData.given_name || "Collector",
+          avatarUrl: uData.picture || "",
+          provider: "google"
+        };
+      } else if (providerParam === "facebook") {
+        const tokParams = new URLSearchParams({
+          client_id: cfg.clientId,
+          client_secret: cfg.clientSecret,
+          redirect_uri: cfg.redirectUri,
+          code
+        });
+        const tokRes = await fetch(`https://graph.facebook.com/v19.0/oauth/access_token?${tokParams.toString()}`);
+        const tokData = await tokRes.json().catch(() => ({}));
+        if (!tokRes.ok || !tokData.access_token) throw new Error("Facebook token exchange failed");
+        const uRes = await fetch(
+          `https://graph.facebook.com/v19.0/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokData.access_token)}`
+        );
+        const uData = await uRes.json().catch(() => ({}));
+        profile = {
+          providerId: `facebook:${uData.id}`,
+          email: String(uData.email || "").toLowerCase(),
+          name: uData.name || "Collector",
+          avatarUrl: uData.picture && uData.picture.data ? uData.picture.data.url : "",
+          provider: "facebook"
+        };
+      } else if (providerParam === "apple") {
+        const clientSecret = buildAppleClientSecret(cfg);
+        const tokRes = await fetch("https://appleid.apple.com/auth/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: cfg.clientId,
+            client_secret: clientSecret,
+            code,
+            grant_type: "authorization_code",
+            redirect_uri: cfg.redirectUri
+          })
+        });
+        const tokData = await tokRes.json().catch(() => ({}));
+        if (!tokRes.ok || !tokData.id_token) throw new Error("Apple token exchange failed");
+        const idPayload = JSON.parse(base64UrlDecode(String(tokData.id_token).split(".")[1] || ""));
+        let appleName = "";
+        if (appleUserRaw) {
+          try {
+            const parsedUser = JSON.parse(appleUserRaw);
+            appleName = [parsedUser?.name?.firstName, parsedUser?.name?.lastName].filter(Boolean).join(" ").trim();
+          } catch {}
+        }
+        profile = {
+          providerId: `apple:${idPayload.sub}`,
+          email: String(idPayload.email || "").toLowerCase(),
+          name: appleName || (idPayload.email ? String(idPayload.email).split("@")[0] : "Apple Collector"),
+          avatarUrl: "",
+          provider: "apple"
+        };
+      }
+
+      const store = await getUserStore(injectedStore, req.url, storeFactory);
+      const userKey = `oauth_${crypto.createHash("sha256").update(profile.providerId).digest("hex").slice(0, 24)}`;
+      const existing = (await store.get(userKey, { type: "json" })) || null;
+      const user = existing
+        ? {
+            ...existing,
+            email: profile.email || existing.email,
+            name: profile.name || existing.name,
+            nickname: existing.nickname || profile.name || existing.name,
+            avatarUrl: existing.avatarUrl || profile.avatarUrl || "",
+            updatedAt: Date.now()
+          }
+        : {
+            id: userKey,
+            providerId: profile.providerId,
+            provider: profile.provider,
+            email: profile.email,
+            name: profile.name,
+            nickname: sanitizeNickname(profile.name) || "Collector",
+            handle: sanitizeHandle(profile.name || profile.email),
+            avatarUrl: sanitizeAvatarUrl(profile.avatarUrl),
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          };
+      await store.setJSON(userKey, user);
+
+      const sessionToken = signToken({ sub: user.id, handle: user.handle, provider: user.provider });
+      return redirectToApp(origin, { ok: true, user: publicUser(user), token: sessionToken });
+    } catch (err) {
+      return redirectToApp(origin, { error: err.message || `${providerParam} sign-in failed` });
+    }
+  }
+
+  // JSON API actions: signup, login, me, updateProfile, logout
+  if (req.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405 });
+  }
+
+  let body;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const action = String(body.action || "").toLowerCase();
+
+  if (action === "signup") {
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const nickname = sanitizeNickname(body.nickname || body.name || "");
+    const avatarUrl = sanitizeAvatarUrl(body.avatarUrl || "");
+
+    if (!isValidEmail(email)) {
+      return Response.json({ error: "Please enter a valid email address." }, { status: 400 });
+    }
+    if (password.length < 8) {
+      return Response.json({ error: "Password must be at least 8 characters." }, { status: 400 });
+    }
+
+    const store = await getUserStore(injectedStore, req.url, storeFactory);
+    const emailKey = `email_${crypto.createHash("sha256").update(email).digest("hex").slice(0, 28)}`;
+    const existing = await store.get(emailKey, { type: "json" });
+    if (existing) {
+      return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
+    }
+
+    const displayNick = nickname || email.split("@")[0];
+    const handle = sanitizeHandle(displayNick || email.split("@")[0]);
+    const user = {
+      id: emailKey,
+      provider: "email",
+      email,
+      name: displayNick,
+      nickname: displayNick,
+      handle,
+      avatarUrl,
+      passwordHash: hashPassword(password),
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    await store.setJSON(emailKey, user);
+    const token = signToken({ sub: user.id, handle: user.handle, provider: "email" });
+    return Response.json({ ok: true, user: publicUser(user), token }, { status: 201 });
+  }
+
+  if (action === "login") {
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    if (!isValidEmail(email) || !password) {
+      return Response.json({ error: "Enter both email and password." }, { status: 400 });
+    }
+
+    const store = await getUserStore(injectedStore, req.url, storeFactory);
+    const emailKey = `email_${crypto.createHash("sha256").update(email).digest("hex").slice(0, 28)}`;
+    const existing = await store.get(emailKey, { type: "json" });
+    if (!existing || !existing.passwordHash || !verifyPassword(password, existing.passwordHash)) {
+      return Response.json({ error: "Incorrect email or password." }, { status: 401 });
+    }
+
+    const token = signToken({ sub: existing.id, handle: existing.handle, provider: "email" });
+    return Response.json({ ok: true, user: publicUser(existing), token });
+  }
+
+  if (action === "me") {
+    const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const verified = verifyToken(token);
+    if (!verified || !verified.sub) {
+      return Response.json({ error: "Session expired or invalid." }, { status: 401 });
+    }
+    const store = await getUserStore(injectedStore, req.url, storeFactory);
+    const user = await store.get(verified.sub, { type: "json" });
+    if (!user) {
+      return Response.json({ error: "Account not found." }, { status: 404 });
+    }
+    return Response.json({ ok: true, user: publicUser(user) });
+  }
+
+  if (action === "updateprofile") {
+    const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const verified = verifyToken(token);
+    if (!verified || !verified.sub) {
+      return Response.json({ error: "Sign in to update your profile." }, { status: 401 });
+    }
+    const store = await getUserStore(injectedStore, req.url, storeFactory);
+    const existing = await store.get(verified.sub, { type: "json" });
+    if (!existing) {
+      return Response.json({ error: "Account not found." }, { status: 404 });
+    }
+
+    const nextNick = body.nickname !== undefined ? sanitizeNickname(body.nickname) : existing.nickname;
+    const nextAvatar = body.avatarUrl !== undefined ? sanitizeAvatarUrl(body.avatarUrl) : existing.avatarUrl;
+    const updated = {
+      ...existing,
+      nickname: nextNick || existing.name || existing.handle,
+      avatarUrl: nextAvatar,
+      updatedAt: Date.now()
+    };
+    await store.setJSON(verified.sub, updated);
+    return Response.json({ ok: true, user: publicUser(updated) });
+  }
+
+  if (action === "logout") {
+    return Response.json({ ok: true });
+  }
+
+  return Response.json({ error: "Unknown auth action" }, { status: 400 });
+}
+
+export default async (req) => handleAuthRequest(req);

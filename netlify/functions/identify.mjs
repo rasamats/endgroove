@@ -115,7 +115,7 @@ Write all descriptive prose fields in the user's language: "${language}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`
     : `You are Endgroove, an expert vinyl record archivist and discographer.
-Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : "album sleeve or cover art"}).
+Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
 Identify the exact album and pressing details if visible.
 Write all descriptive prose fields in the user's language: "${language}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.

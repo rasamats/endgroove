@@ -1,4 +1,4 @@
-import { getStore } from "@netlify/blobs";
+import { openScopedBlobStore } from "./lib/blob-store.mjs";
 import crypto from "node:crypto";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
@@ -38,7 +38,7 @@ export default async (req) => {
     );
   }
 
-  const store = getStore("endgroove-discogs-oauth");
+  const store = await openScopedBlobStore("endgroove-discogs-oauth", { reqUrl: req.url });
 
   if (action === "start") {
     const returnTo = url.searchParams.get("returnTo") || `${url.origin}/`;
