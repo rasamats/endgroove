@@ -2296,3 +2296,923 @@ test("Branch deploy writes across auth.mjs, shelf.mjs, and social.mjs never touc
   assert.equal(devFeed.posts.length, 1);
   assert.equal(devFeed.posts[0].note, "Dev test post");
 });
+// ============================================================================
+// 33. Netlify Identity: Auto-Detection, Native Google OAuth, Signup & Invite-Only
+// ============================================================================
+test("auth.mjs integrates with Netlify Identity for provider discovery, native Google OAuth, and email signup flows", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { clearIdentitySettingsCache } = await import("../netlify/functions/lib/netlify-identity.mjs");
+  clearIdentitySettingsCache();
+
+  const origin = "https://endgroove-id.netlify.app";
+  const prevGid = process.env.GOOGLE_CLIENT_ID;
+  const prevGsec = process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+
+  try {
+    let mockSettings = { autoconfirm: false, disable_signup: false, external: { email: true, google: true } };
+    const mockFetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u === `${origin}/.netlify/identity/settings`) {
+        return new Response(JSON.stringify(mockSettings), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u === `${origin}/.netlify/identity/signup`) {
+        const body = JSON.parse(opts.body);
+        assert.equal(body.data.nickname, "VinylKate");
+        assert.equal(body.data.full_name, "VinylKate");
+        return new Response(JSON.stringify({
+          id: "nid-user-1",
+          email: body.email,
+          confirmed_at: mockSettings.autoconfirm ? new Date().toISOString() : null,
+          app_metadata: { provider: "email", roles: ["collector"] },
+          user_metadata: body.data
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u === `${origin}/.netlify/identity/token`) {
+        return new Response(JSON.stringify({
+          access_token: "nid-jwt-abc",
+          refresh_token: "nid-ref-xyz",
+          expires_in: 3600
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u === `${origin}/.netlify/identity/user`) {
+        return new Response(JSON.stringify({
+          id: "nid-user-1",
+          email: "kate@example.com",
+          confirmed_at: new Date().toISOString(),
+          app_metadata: { provider: "email", roles: ["collector"] },
+          user_metadata: { full_name: "VinylKate", nickname: "VinylKate", handle: "vinylkate", avatar_url: "" }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    // 1. GET ?action=providers detects Netlify Identity + native Google external provider
+    const provRes = await handleAuthRequest(
+      new Request(`${origin}/.netlify/functions/auth?action=providers`),
+      { fetchImpl: mockFetch }
+    );
+    const provData = await provRes.json();
+    assert.equal(provData.identity.enabled, true);
+    assert.equal(provData.identity.google, true);
+    assert.equal(provData.providers.google, true);
+
+    // 2. Google OAuth start redirects to Netlify Identity's native Google authorize endpoint
+    const gStart = await handleAuthRequest(
+      new Request(`${origin}/.netlify/functions/auth?action=start&provider=google`),
+      { fetchImpl: mockFetch }
+    );
+    assert.equal(gStart.status, 302);
+    assert.equal(gStart.headers.get("Location"), `${origin}/.netlify/identity/authorize?provider=google`);
+
+    // 3. Signup with confirmation required returns confirmationRequired: true
+    const confirmSignup = await handleAuthRequest(
+      new Request(`${origin}/.netlify/functions/auth`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "signup", email: "kate@example.com", password: "vinyl-password-123", nickname: "VinylKate" })
+      }),
+      { fetchImpl: mockFetch }
+    );
+    assert.equal(confirmSignup.status, 201);
+    const csData = await confirmSignup.json();
+    assert.equal(csData.confirmationRequired, true);
+    assert.equal(csData.managedBy, "netlify-identity");
+
+    // 4. Signup with autoconfirm immediately logs in via /token and returns JWT + roles
+    clearIdentitySettingsCache();
+    mockSettings = { autoconfirm: true, disable_signup: false, external: { email: true, google: true } };
+    const autoSignup = await handleAuthRequest(
+      new Request(`${origin}/.netlify/functions/auth`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "signup", email: "kate@example.com", password: "vinyl-password-123", nickname: "VinylKate" })
+      }),
+      { fetchImpl: mockFetch }
+    );
+    assert.equal(autoSignup.status, 201);
+    const asData = await autoSignup.json();
+    assert.equal(asData.token, "nid-jwt-abc");
+    assert.equal(asData.refreshToken, "nid-ref-xyz");
+    assert.equal(asData.user.managedBy, "netlify-identity");
+    assert.deepEqual(asData.user.roles, ["collector"]);
+
+    // 5. Invite-only mode (disable_signup: true) rejects open signup with 403
+    clearIdentitySettingsCache();
+    mockSettings = { autoconfirm: false, disable_signup: true, external: { email: true } };
+    const inviteOnlyRes = await handleAuthRequest(
+      new Request(`${origin}/.netlify/functions/auth`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "signup", email: "stranger@example.com", password: "vinyl-password-123" })
+      }),
+      { fetchImpl: mockFetch }
+    );
+    assert.equal(inviteOnlyRes.status, 403);
+  } finally {
+    clearIdentitySettingsCache();
+    if (prevGid !== undefined) process.env.GOOGLE_CLIENT_ID = prevGid;
+    if (prevGsec !== undefined) process.env.GOOGLE_CLIENT_SECRET = prevGsec;
+  }
+});
+
+// ============================================================================
+// 34. Netlify Identity: JWT Refresh, Metadata Profile Sync, Recovery & Verify
+// ============================================================================
+test("auth.mjs supports Netlify Identity JWT verification/refresh, user_metadata updates, password recovery, and token verify", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const origin = "https://endgroove-id2.netlify.app";
+  const identitySettings = { enabled: true, autoconfirm: true, disableSignup: false, external: { email: true, google: true } };
+
+  let storedMeta = { full_name: "Old Nick", nickname: "Old Nick", handle: "oldnick", avatar_url: "" };
+  let logoutCalled = false;
+  let recoverEmail = "";
+
+  const mockFetch = async (url, opts = {}) => {
+    const u = String(url);
+    const authHdr = (opts.headers && (opts.headers.Authorization || opts.headers.authorization)) || "";
+
+    if (u === `${origin}/.netlify/identity/user` && (!opts.method || opts.method === "GET")) {
+      if (authHdr === "Bearer expired-jwt") {
+        return new Response(JSON.stringify({ msg: "Token expired" }), { status: 401 });
+      }
+      if (authHdr === "Bearer fresh-jwt" || authHdr === "Bearer verified-jwt") {
+        return new Response(JSON.stringify({
+          id: "nid-42",
+          email: "lena@example.com",
+          confirmed_at: "2026-12-01T00:00:00Z",
+          app_metadata: { provider: "email", roles: ["admin"] },
+          user_metadata: storedMeta
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("{}", { status: 401 });
+    }
+
+    if (u === `${origin}/.netlify/identity/user` && opts.method === "PUT") {
+      assert.equal(authHdr, "Bearer fresh-jwt");
+      const body = JSON.parse(opts.body);
+      if (body.data) storedMeta = { ...storedMeta, ...body.data };
+      return new Response(JSON.stringify({
+        id: "nid-42",
+        email: "lena@example.com",
+        confirmed_at: "2026-12-01T00:00:00Z",
+        app_metadata: { provider: "email", roles: ["admin"] },
+        user_metadata: storedMeta
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    if (u === `${origin}/.netlify/identity/token`) {
+      assert.ok(String(opts.body).includes("grant_type=refresh_token"));
+      return new Response(JSON.stringify({
+        access_token: "fresh-jwt",
+        refresh_token: "fresh-refresh"
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    if (u === `${origin}/.netlify/identity/recover`) {
+      recoverEmail = JSON.parse(opts.body).email;
+      return new Response("{}", { status: 200 });
+    }
+
+    if (u === `${origin}/.netlify/identity/verify`) {
+      const body = JSON.parse(opts.body);
+      assert.equal(body.token, "tok-invite-777");
+      return new Response(JSON.stringify({
+        access_token: "fresh-jwt",
+        refresh_token: "fresh-refresh"
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    if (u === `${origin}/.netlify/identity/logout`) {
+      logoutCalled = true;
+      return new Response("", { status: 204 });
+    }
+
+    return new Response("{}", { status: 404 });
+  };
+
+  // 1. Expired JWT auto-refreshes via refreshToken on action: "me"
+  const meRes = await handleAuthRequest(
+    new Request(`${origin}/.netlify/functions/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer expired-jwt" },
+      body: JSON.stringify({ action: "me", refreshToken: "old-refresh" })
+    }),
+    { fetchImpl: mockFetch, identitySettings }
+  );
+  assert.equal(meRes.status, 200);
+  const meData = await meRes.json();
+  assert.equal(meData.token, "fresh-jwt");
+  assert.equal(meData.user.managedBy, "netlify-identity");
+  assert.deepEqual(meData.user.roles, ["admin"]);
+
+  // 2. updateProfile writes nickname & avatar_url into Netlify Identity user_metadata
+  const updRes = await handleAuthRequest(
+    new Request(`${origin}/.netlify/functions/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer fresh-jwt" },
+      body: JSON.stringify({ action: "updateProfile", nickname: "Spin Master", avatarUrl: "https://example.com/avatar.png" })
+    }),
+    { fetchImpl: mockFetch, identitySettings }
+  );
+  assert.equal(updRes.status, 200);
+  const updData = await updRes.json();
+  assert.equal(updData.user.nickname, "Spin Master");
+  assert.equal(updData.user.avatarUrl, "https://example.com/avatar.png");
+  assert.equal(storedMeta.full_name, "Spin Master");
+
+  // 3. Password recovery triggers Netlify Identity /recover
+  const recRes = await handleAuthRequest(
+    new Request(`${origin}/.netlify/functions/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "recover", email: "lena@example.com" })
+    }),
+    { fetchImpl: mockFetch, identitySettings }
+  );
+  assert.equal(recRes.status, 200);
+  assert.equal(recoverEmail, "lena@example.com");
+
+  // 4. Invite / recovery verify sets new password & nickname and signs user in
+  const verRes = await handleAuthRequest(
+    new Request(`${origin}/.netlify/functions/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "verify", type: "invite", token: "tok-invite-777", password: "new-password-123", nickname: "Invited Collector" })
+    }),
+    { fetchImpl: mockFetch, identitySettings }
+  );
+  assert.equal(verRes.status, 200);
+  const verData = await verRes.json();
+  assert.equal(verData.user.nickname, "Invited Collector");
+  assert.equal(verData.token, "fresh-jwt");
+
+  // 5. Logout revokes Netlify Identity JWT
+  const outRes = await handleAuthRequest(
+    new Request(`${origin}/.netlify/functions/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer fresh-jwt" },
+      body: JSON.stringify({ action: "logout" })
+    }),
+    { fetchImpl: mockFetch, identitySettings }
+  );
+  assert.equal(outRes.status, 200);
+  assert.equal(logoutCalled, true);
+});
+
+// ============================================================================
+// 35. Apple & Facebook OAuth Mirroring into Netlify Identity Admin Users
+// ============================================================================
+test("syncOAuthUserToNetlifyIdentity mirrors Apple & Facebook OAuth users into Netlify Identity dashboard", async () => {
+  const { syncOAuthUserToNetlifyIdentity } = await import("../netlify/functions/lib/netlify-identity.mjs");
+
+  const identityUsers = [];
+  const fakeAdmin = {
+    async listUsers() { return identityUsers; },
+    async createUser({ email, password, data }) {
+      assert.ok(password && password.length >= 16, "Generated internal password must be high-entropy");
+      const created = {
+        id: `nid_${identityUsers.length + 1}`,
+        email,
+        user_metadata: data.user_metadata,
+        app_metadata: data.app_metadata
+      };
+      identityUsers.push(created);
+      return created;
+    },
+    async updateUser(id, updates) {
+      const target = identityUsers.find(u => u.id === id);
+      Object.assign(target, {
+        user_metadata: updates.user_metadata || target.user_metadata,
+        app_metadata: updates.app_metadata || target.app_metadata
+      });
+      return target;
+    }
+  };
+
+  // First sign-in with Apple creates user in Netlify Identity
+  const first = await syncOAuthUserToNetlifyIdentity(
+    { email: "applefan@icloud.com", nickname: "AppleDigger", handle: "appledigger", provider: "apple", avatarUrl: "" },
+    { adminClient: fakeAdmin }
+  );
+  assert.equal(first.synced, true);
+  assert.equal(first.action, "created");
+  assert.equal(identityUsers.length, 1);
+  assert.equal(identityUsers[0].user_metadata.nickname, "AppleDigger");
+  assert.deepEqual(identityUsers[0].app_metadata.external_providers, ["apple"]);
+
+  // Subsequent sign-in or profile edit updates existing Netlify Identity user without duplicating
+  const second = await syncOAuthUserToNetlifyIdentity(
+    { email: "applefan@icloud.com", nickname: "VinylBoss", handle: "appledigger", provider: "facebook", avatarUrl: "https://example.com/pic.jpg" },
+    { adminClient: fakeAdmin }
+  );
+  assert.equal(second.synced, true);
+  assert.equal(second.action, "updated");
+  assert.equal(identityUsers.length, 1, "Must update existing Netlify Identity user by email");
+  assert.equal(identityUsers[0].user_metadata.nickname, "VinylBoss");
+  assert.equal(identityUsers[0].user_metadata.avatar_url, "https://example.com/pic.jpg");
+  assert.deepEqual(identityUsers[0].app_metadata.external_providers, ["apple", "facebook"]);
+});
+
+// ============================================================================
+// 36. Client Netlify Identity Callbacks, Forgot Password, Invite & Settings Badges
+// ============================================================================
+test("Client handles Netlify Identity #recovery_token, #invite_token, #access_token, Forgot Password, and Settings Identity badges", async () => {
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url, opts = {}) => {
+      const body = opts.body ? JSON.parse(opts.body) : {};
+      if (String(url).includes("/.netlify/functions/auth")) {
+        if (body.action === "recover") {
+          return { ok: true, status: 200, json: async () => ({ ok: true, message: "Reset link sent!" }) };
+        }
+        if (body.action === "me") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              token: body.token,
+              refreshToken: body.refreshToken,
+              user: {
+                id: "nid-99",
+                email: "google@example.com",
+                nickname: "Google Digger",
+                handle: "googledigger",
+                provider: "google",
+                roles: ["admin"],
+                managedBy: "netlify-identity"
+              }
+            })
+          };
+        }
+        if (body.action === "verify") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              token: "verified-jwt",
+              refreshToken: "verified-ref",
+              user: {
+                id: "nid-100",
+                email: "invited@example.com",
+                nickname: body.nickname || "New Member",
+                handle: "newmember",
+                provider: "email",
+                roles: ["collector"],
+                managedBy: "netlify-identity"
+              }
+            })
+          };
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  // 1. Forgot Password mode renders reset email form and calls action: "recover"
+  const signinHtml = evalInApp(`state.showAuthModal = true; state.authPanelMode = "signin"; renderAuthModalHtml();`);
+  assert.ok(signinHtml.includes('id="auth-forgot-password-btn"'), "Sign-in form must include Forgot password? button");
+
+  const recHtml = evalInApp(`state.authPanelMode = "recover"; renderAuthModalHtml();`);
+  assert.ok(recHtml.includes("Send Password Reset Email"), "Recover mode must render reset email CTA");
+
+  const recRes = await evalInApp(`requestPasswordRecovery("lena@example.com")`);
+  assert.equal(recRes.ok, true);
+  assert.equal(evalInApp(`state.authInfoNotice`), "Reset link sent!");
+
+  // 2. #invite_token hash opens Accept Invite modal with nickname & password inputs
+  evalInApp(`window.location.hash = "#invite_token=inv-abc-123"; handleAuthOAuthHash();`);
+  assert.equal(evalInApp(`state.authActionType`), "invite");
+  assert.equal(evalInApp(`state.authActionToken`), "inv-abc-123");
+  const inviteHtml = evalInApp(`renderAuthModalHtml()`);
+  assert.ok(inviteHtml.includes('id="identity-token-form"'));
+  assert.ok(inviteHtml.includes("Accept Invite & Sign In"));
+
+  const compRes = await evalInApp(`completeIdentityTokenAuth({ type: "invite", token: "inv-abc-123", password: "secure-password-1", nickname: "Crate Pal" })`);
+  assert.equal(compRes.ok, true);
+  assert.equal(evalInApp(`state.authUser.nickname`), "Crate Pal");
+  assert.equal(evalInApp(`state.authUser.managedBy`), "netlify-identity");
+
+  // 3. Settings -> Accounts displays Netlify Identity badge + user role pill
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes('id="settings-identity-badges"'), "Settings must display Netlify Identity management badge");
+  assert.ok(settingsHtml.includes("Netlify Identity"));
+  assert.ok(settingsHtml.includes("collector"), "Settings must display assigned Netlify Identity role badge");
+
+  // 4. #recovery_token hash opens Set New Password modal
+  evalInApp(`signOutUser(); window.location.hash = "#recovery_token=rec-xyz-999"; handleAuthOAuthHash();`);
+  assert.equal(evalInApp(`state.authActionType`), "recovery");
+  const recoveryHtml = evalInApp(`renderAuthModalHtml()`);
+  assert.ok(recoveryHtml.includes("Save New Password"));
+});
+// ============================================================================
+// 19. Load Full Story Resilience (Active Gemini Models, Thought Filtering, Wikipedia Fallback & Visible Notices)
+// ============================================================================
+test("Load Full Story: identify.mjs uses active Gemini 3.5 Flash-Lite, skips thought parts, and falls back on 404", async () => {
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+
+  const calledModels = [];
+  globalThis.fetch = async (url) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      const m = urlStr.match(/\/models\/([^:]+):generateContent/);
+      if (m) calledModels.push(m[1]);
+      // Simulate first model returning 404 (deprecated/unavailable) -> must auto-fallback to next model
+      if (m && m[1] === "gemini-3.5-flash-lite") {
+        return new Response(JSON.stringify({ error: { message: "Model temporarily unavailable" } }), { status: 404 });
+      }
+      // Return a thought:true part BEFORE the actual JSON text part (common on Gemini thinking models)
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [
+              { thought: true, text: "Let me plan the JSON fields carefully..." },
+              {
+                text: "```json\n" + JSON.stringify({
+                  artist: "Talk Talk",
+                  title: "Spirit of Eden",
+                  year: "1988",
+                  label: "Parlophone",
+                  catalogNo: "PCSD 105",
+                  genre: "Post-Rock",
+                  tagline: "Recorded in near-total darkness at Wessex Sound Studios.",
+                  story: ["Mark Hollis and Tim Friese-Greene improvised for months in a darkened London studio."],
+                  sessionFacts: [{ label: "Studio", value: "Wessex Sound Studios, London" }],
+                  historicalImportance: "Widely cited as a foundational milestone of post-rock.",
+                  titleOrigin: "Evokes spiritual stillness and organic improvisation.",
+                  genreInfluence: "Inspired Radiohead, Bark Psychosis, and Sigur Ros.",
+                  recordingNotes: "Engineered by Phill Brown with vintage tube microphones.",
+                  personnel: [{ name: "Mark Hollis", role: "Vocals", note: "Composer & lyricist" }],
+                  tracks: [{ side: "A1", title: "The Rainbow", length: "9:05" }],
+                  bestPressings: [{ name: "1988 UK Parlophone PCSD 105", note: "Original UK analog lacquer." }],
+                  ratings: { historic: { score: 9.8, note: "Landmark album." }, audiophile: { score: 9.6, note: "Extraordinary dynamic range." } },
+                  pressing: { editionName: "1988 UK Original LP", runoutSample: "PCSD 105 A-1", plants: "EMI Hayes", country: "UK", hallmarks: ["Textured sleeve"], marketRange: "$55-$140", versionsCount: "60+ versions" },
+                  similarAlbums: [{ artist: "Talk Talk", title: "Laughing Stock", year: "1991", reason: "Direct sonic successor." }]
+                }) + "\n```"
+              }
+            ]
+          }
+        }]
+      }), { status: 200 });
+    }
+    if (urlStr.includes("itunes.apple.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${urlStr}`);
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "story", artist: "Talk Talk", title: "Spirit of Eden", year: "1988", releaseId: "554433", language: "en" })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.deepEqual(calledModels, ["gemini-3.5-flash-lite", "gemini-3.8-flash"], "Must try gemini-3.5-flash-lite first and auto-fallback to gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.8-flash");
+    assert.ok(!calledModels.includes("gemini-2.5-flash"), "Must not call deprecated gemini-2.5-flash");
+    assert.ok(data.album.story[0].includes("Mark Hollis"), "Must skip thought:true part and parse fenced JSON cleanly");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});
+
+test("Load Full Story: identify.mjs story mode falls back cleanly to Wikipedia + Discogs when GEMINI_API_KEY is unset", async () => {
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  globalThis.fetch = async (url) => {
+    const urlStr = String(url);
+    if (urlStr.includes("wikipedia.org/w/api.php") && urlStr.includes("list=search")) {
+      return new Response(JSON.stringify({
+        query: { search: [{ title: "Loveless (album)", snippet: "Loveless is the second studio album by My Bloody Valentine." }] }
+      }), { status: 200 });
+    }
+    if (urlStr.includes("wikipedia.org/w/api.php") && urlStr.includes("prop=extracts")) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            "12345": {
+              title: "Loveless (album)",
+              fullurl: "https://en.wikipedia.org/wiki/Loveless_(album)",
+              extract: "Loveless is the second studio album by the Irish-English rock band My Bloody Valentine, released on 4 November 1991 by Creation Records.\n\nThe album was recorded between February 1989 and September 1991 across nineteen studios with frontman Kevin Shields leading exhaustive analog guitar experiments."
+            }
+          }
+        }
+      }), { status: 200 });
+    }
+    if (urlStr.includes("api.discogs.com/releases/778899")) {
+      return new Response(JSON.stringify({
+        year: 1991,
+        country: "UK",
+        labels: [{ name: "Creation Records", catno: "CRELP 060" }],
+        genres: ["Rock"],
+        styles: ["Shoegaze"],
+        notes: "Cut at The Townhouse by Kevin Metcalfe.",
+        tracklist: [{ position: "A1", title: "Only Shallow", duration: "4:17" }],
+        extraartists: [{ name: "Kevin Shields", role: "Producer" }],
+        identifiers: [{ type: "Matrix / Runout", value: "CRELP 060 A1 MPO" }],
+        lowest_price: 95.0,
+        num_for_sale: 18,
+        community: { rating: { average: 4.78 } }
+      }), { status: 200 });
+    }
+    if (urlStr.includes("itunes.apple.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${urlStr}`);
+  };
+
+  try {
+    // 1. Story mode succeeds via Wikipedia + Discogs fallback without GEMINI_API_KEY
+    const storyReq = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "story", artist: "My Bloody Valentine", title: "Loveless", year: "1991", releaseId: "778899", language: "en" })
+    });
+    const storyRes = await identifyHandler(storyReq);
+    assert.equal(storyRes.status, 200);
+    const storyData = await storyRes.json();
+    assert.equal(storyData.ok, true);
+    assert.equal(storyData.storySource, "wikipedia+discogs");
+    assert.ok(storyData.notice.includes("Wikipedia & Discogs"), "Must return a clear fallback notice");
+    assert.ok(storyData.album.story[0].includes("Creation Records"), "Story must include Wikipedia album history");
+    assert.equal(storyData.album.tracks[0].title, "Only Shallow");
+
+    // 2. Photo identify mode still requires GEMINI_API_KEY (501)
+    const scanReq = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "identify", imageBase64: "AAAA" })
+    });
+    const scanRes = await identifyHandler(scanReq);
+    assert.equal(scanRes.status, 501);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});
+
+test("Load Full Story: client handles cloud errors gracefully with browser Wikipedia fallback and visible status notice", async () => {
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url) => {
+      const urlStr = String(url);
+      if (urlStr === "/.netlify/functions/discogs") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            release: {
+              tracks: [{ side: "A1", title: "Teardrop", length: "5:29" }],
+              personnel: [{ name: "Elizabeth Fraser", role: "Vocals", note: "Lead vocal on Teardrop" }],
+              country: "UK",
+              released: "1998",
+              notes: "Recorded at Massive Attack & Christchurch Studios, Bristol.",
+              identifiers: ["Matrix / Runout: WBR LP 4 A-1"],
+              lowestPrice: "$34.00",
+              numForSale: 27,
+              communityRating: 4.65
+            }
+          })
+        };
+      }
+      if (urlStr === "/.netlify/functions/identify") {
+        return {
+          ok: false,
+          status: 502,
+          json: async () => ({ ok: false, error: "Gemini quota exceeded" })
+        };
+      }
+      if (urlStr.includes("wikipedia.org/w/api.php") && urlStr.includes("list=search")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            query: { search: [{ title: "Mezzanine (album)", snippet: "Mezzanine is the third studio album by Massive Attack." }] }
+          })
+        };
+      }
+      if (urlStr.includes("wikipedia.org/w/api.php") && urlStr.includes("prop=extracts")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            query: {
+              pages: {
+                "99": {
+                  title: "Mezzanine (album)",
+                  extract: "Mezzanine is the third studio album by English electronic music group Massive Attack, released on 20 April 1998 by Circa and Virgin Records."
+                }
+              }
+            }
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  // Seed an imported album
+  evalInApp(`
+    ALBUMS["discogs-5050"] = normalizeAlbum({
+      id: "discogs-5050",
+      title: "Mezzanine",
+      artist: "Massive Attack",
+      year: "1998",
+      label: "Virgin",
+      catalogNo: "WBR LP 4",
+      discogs: { releaseId: "5050" },
+      isDiscogsImport: true,
+      storyLoaded: false
+    });
+    state.selectedAlbumId = "discogs-5050";
+    state.activeTab = "story";
+    state.storySection = "story";
+  `);
+
+  await evalInApp(`loadFullStoryForAlbum("discogs-5050", true)`);
+
+  const alb = evalInApp(`ALBUMS["discogs-5050"]`);
+  assert.equal(alb.storyLoaded, true, "Album must be marked storyLoaded=true after Wikipedia+Discogs fallback");
+  assert.ok(alb.story[0].includes("Massive Attack"), "Wikipedia extract must populate story text");
+  assert.equal(alb.tracks[0].title, "Teardrop", "Discogs release tracklist must still merge cleanly");
+
+  const storyHtml = evalInApp(`renderStoryView()`);
+  assert.ok(storyHtml.includes("Refresh Story"), "Button should transition from Load Full Story to Refresh Story");
+  assert.ok(storyHtml.includes('id="story-status-notice"'), "Visible status notice must explain the fallback");
+  assert.ok(storyHtml.includes("Gemini quota exceeded"), "Notice must surface the underlying cloud error rather than failing silently");
+});
+// ============================================================================
+// 20. Live Camera-in-Viewfinder (getUserMedia, Mode Guides & Hints, Cleanup & Fallback)
+// ============================================================================
+test("Live Camera Viewfinder: streams rear camera video into viewfinder with mode-specific guides, live hints, and torch/flip controls", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  let requestedConstraints = null;
+  let trackStopped = false;
+  let torchApplied = null;
+  const mockTrack = {
+    stop() { trackStopped = true; },
+    getCapabilities() { return { torch: true }; },
+    async applyConstraints(c) { torchApplied = c; }
+  };
+  const mockStream = {
+    getTracks() { return [mockTrack]; },
+    getVideoTracks() { return [mockTrack]; }
+  };
+
+  ctx.navigator.mediaDevices = {
+    async getUserMedia(constraints) {
+      requestedConstraints = constraints;
+      return mockStream;
+    }
+  };
+
+  // Start live camera
+  const started = await evalInApp(`startLiveCamera()`);
+  assert.equal(started, true, "startLiveCamera() must succeed when getUserMedia resolves");
+  assert.equal(requestedConstraints.video.facingMode.ideal, "environment", "Must default to rear iPhone camera (environment)");
+  assert.equal(requestedConstraints.audio, false, "Must not request microphone audio");
+  assert.equal(evalInApp(`state.cameraLive`), true);
+  assert.equal(evalInApp(`state.cameraTorchSupported`), true);
+
+  // Cover mode live viewfinder HTML
+  const coverLiveHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
+  assert.ok(coverLiveHtml.includes('<video id="live-camera-video" autoplay playsinline muted'), "Live video element must include autoplay playsinline muted for iOS Safari");
+  assert.ok(coverLiveHtml.includes('id="vf-corner-brackets"'), "Cover Art mode must keep corner brackets over live video");
+  assert.ok(coverLiveHtml.includes('id="live-camera-hint-pill"'), "Live camera view must render framing hint pill");
+  assert.ok(coverLiveHtml.includes("Fill the frame with the square album cover"), "Cover Art live hint must appear over live video");
+  assert.ok(coverLiveHtml.includes('id="camera-torch-btn"'), "Torch button must render when supported");
+  assert.ok(coverLiveHtml.includes('id="camera-flip-btn"'), "Camera flip button must render");
+  assert.ok(coverLiveHtml.includes('id="stop-live-camera-btn"'), "Stop live camera button must render");
+
+  // Switching to Label & Deadwax keeps live camera running, swaps reticle (no yellow corners!) and hint
+  const pressingLiveHtml = evalInApp(`state.scanMode = "pressing"; renderScanView();`);
+  assert.equal(evalInApp(`state.cameraLive`), true, "Switching to Label & Deadwax must keep live stream active");
+  assert.ok(pressingLiveHtml.includes('<video id="live-camera-video"'), "Live video must remain in Label & Deadwax mode");
+  assert.ok(pressingLiveHtml.includes('id="pressing-circle-reticle"'), "Circular label reticle must float over live video");
+  assert.ok(!pressingLiveHtml.includes('id="vf-corner-brackets"'), "Label & Deadwax live view must NOT show yellow corner brackets");
+  assert.ok(pressingLiveHtml.includes("Center the round record label in the ring"), "Label & Deadwax live hint must appear");
+
+  // Switching to Barcode keeps live camera running and displays barcode reticle & hint
+  const barcodeLiveHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
+  assert.ok(barcodeLiveHtml.includes('id="barcode-reticle"'), "Barcode laser target must float over live video");
+  assert.ok(barcodeLiveHtml.includes("Hold UPC / EAN barcode flat"), "Barcode live hint must appear");
+
+  // Torch toggle works cleanly
+  await evalInApp(`toggleCameraTorch()`);
+  assert.equal(evalInApp(`state.cameraTorchOn`), true);
+  assert.equal(torchApplied.advanced[0].torch, true);
+
+  // Stop live camera releases tracks cleanly
+  evalInApp(`stopLiveCamera()`);
+  assert.equal(trackStopped, true, "stopLiveCamera() must stop active MediaStream tracks");
+  assert.equal(evalInApp(`state.cameraLive`), false);
+});
+
+test("Live Camera Viewfinder: shutter frame capture extracts JPEG, stops tracks, and triggers scan", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  let trackStopped = false;
+  let drawImageCalled = false;
+  const mockTrack = { stop() { trackStopped = true; }, getCapabilities() { return {}; } };
+  const mockStream = { getTracks() { return [mockTrack]; }, getVideoTracks() { return [mockTrack]; } };
+  ctx.navigator.mediaDevices = { async getUserMedia() { return mockStream; } };
+
+  // Mock live video element + offscreen canvas for frame capture
+  const origGetEl = ctx.document.getElementById;
+  ctx.document.getElementById = (id) => {
+    if (id === "live-camera-video") {
+      return { videoWidth: 1600, videoHeight: 1200, srcObject: mockStream, play() { return Promise.resolve(); } };
+    }
+    return origGetEl(id);
+  };
+  const origCreateEl = ctx.document.createElement;
+  ctx.document.createElement = (tag) => {
+    if (tag === "canvas") {
+      return {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            drawImage() { drawImageCalled = true; }
+          };
+        },
+        toDataURL() { return "data:image/jpeg;base64,MOCKCAPTUREDLPFRAME=="; }
+      };
+    }
+    return origCreateEl(tag);
+  };
+
+  await evalInApp(`startLiveCamera()`);
+  const captured = await evalInApp(`captureLiveCameraFrame()`);
+  assert.equal(captured, true, "captureLiveCameraFrame() must return true on valid video frame");
+  assert.equal(drawImageCalled, true, "Frame capture must draw <video> onto offscreen canvas");
+  assert.equal(trackStopped, true, "Capturing a frame must stop the live camera tracks");
+  assert.equal(evalInApp(`state.cameraLive`), false);
+  assert.equal(evalInApp(`state.customPhotoBase64`), "MOCKCAPTUREDLPFRAME==");
+  assert.ok(evalInApp(`state.customPhotoUrl`).startsWith("data:image/jpeg;base64,"));
+});
+
+test("Live Camera Viewfinder: handles denied camera permission gracefully and stops camera when switching to Search or other tabs", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+
+  // 1. Permission denied sets visible cameraError banner while keeping native capture="environment" fallback
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      const err = new Error("Permission denied");
+      err.name = "NotAllowedError";
+      throw err;
+    }
+  };
+  const okDenied = await evalInApp(`startLiveCamera()`);
+  assert.equal(okDenied, false);
+  assert.equal(evalInApp(`state.cameraLive`), false);
+  const deniedHtml = evalInApp(`renderScanView()`);
+  assert.ok(deniedHtml.includes('id="camera-error-banner"'), "Denied camera access must display helpful banner");
+  assert.ok(deniedHtml.includes("Camera access denied"), "Banner must explain permission issue");
+  assert.ok(deniedHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'), "Native camera input fallback must remain intact");
+  assert.ok(deniedHtml.includes('id="photo-library-input"'), "Photo library picker must remain available");
+
+  // 2. Switching to Search mode or another tab stops active live stream automatically
+  let stoppedCount = 0;
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      const tr = { stop() { stoppedCount++; }, getCapabilities() { return {}; } };
+      return { getTracks() { return [tr]; }, getVideoTracks() { return [tr]; } };
+    }
+  };
+  await evalInApp(`startLiveCamera()`);
+  assert.equal(evalInApp(`state.cameraLive`), true);
+  evalInApp(`state.scanMode = "search"; render();`);
+  assert.equal(evalInApp(`state.cameraLive`), false, "Switching to Search mode must turn off live camera");
+  assert.ok(stoppedCount >= 1, "Tracks must be stopped when entering Search mode");
+});
+// ============================================================================
+// 21. Scan Failure Handling (Never Fall Back to Demo Albums; Clear Album Not Found + Retry)
+// ============================================================================
+test("Scan Failure: identify.mjs rejects unrecognized photos with HTTP 422 notFound instead of guessing a classic album", async () => {
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+
+  let sentPrompt = "";
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      const body = JSON.parse(opts.body);
+      sentPrompt = body.contents?.[0]?.parts?.[0]?.text || "";
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({ notFound: true, reason: "Image is too blurry to identify the vinyl cover." })
+            }]
+          }
+        }]
+      }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${urlStr}`);
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "identify", imageBase64: "BLURRYDATA==", scanMode: "cover", language: "en" })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 422, "Unrecognized vinyl photo must return HTTP 422");
+    const data = await res.json();
+    assert.equal(data.ok, false);
+    assert.equal(data.notFound, true);
+    assert.ok(data.error.includes("too blurry"), "Must surface the clear recognition failure reason");
+    assert.ok(sentPrompt.includes("DO NOT substitute a famous classic album"), "Vision prompt must explicitly forbid guessing classic demo albums");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});
+
+test("Scan Failure: client never falls back to demo albums, shows Album Not Found card, and supports Retry Scan", async () => {
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: async (url) => {
+      if (String(url) === "/.netlify/functions/identify") {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({
+            ok: false,
+            notFound: true,
+            error: "Album not found — could not recognize a vinyl record in this photo."
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  // 1. Even if a curated demo album was previously selected, failed photo scan MUST NOT open or show it
+  evalInApp(`
+    state.selectedAlbumId = "kind-of-blue";
+    state.lastIdentifiedAlbumId = "kind-of-blue";
+    state.customPhotoUrl = "data:image/jpeg;base64,FAKEPHOTO==";
+    state.customPhotoBase64 = "FAKEPHOTO==";
+  `);
+
+  await evalInApp(`triggerScan("cover")`);
+
+  assert.equal(evalInApp(`state.activeTab`), "scan", "Failed scan must stay on Scan tab (never jump to demo Story)");
+  assert.equal(evalInApp(`state.isScanning`), false);
+  const scanErr = evalInApp(`state.scanError`);
+  assert.ok(scanErr && scanErr.title === "Album Not Found", "state.scanError must record Album Not Found");
+
+  const failedHtml = evalInApp(`renderScanView()`);
+  assert.ok(failedHtml.includes('id="scan-failed-card"'), "Must render visible #scan-failed-card alert");
+  assert.ok(failedHtml.includes("Album Not Found"), "Must clearly tell the user the album was not found");
+  assert.ok(failedHtml.includes('id="retry-scan-btn"'), "Must provide Retry Scan button");
+  assert.ok(failedHtml.includes('id="retry-same-photo-btn"'), "Must provide Try Photo Again button when photo is loaded");
+  assert.ok(failedHtml.includes('id="scan-failed-search-btn"'), "Must provide Search Manually button");
+  assert.ok(!failedHtml.includes('id="identified-album-card"'), "Must hide stale/demo identified album card while scan error is active");
+
+  // 2. Calling triggerScan() with no photo MUST NOT run a fake demo scan either
+  evalInApp(`
+    state.scanError = null;
+    state.customPhotoUrl = null;
+    state.customPhotoBase64 = null;
+    state.selectedAlbumId = "rumours";
+  `);
+  await evalInApp(`triggerScan("cover")`);
+  assert.equal(evalInApp(`state.activeTab`), "scan", "triggerScan with no photo must NOT fall back to demo album Story");
+  assert.equal(evalInApp(`state.scanError.title`), "Album Not Found");
+
+  // 3. Retry Scan clears error & failed photo and restarts live camera cleanly
+  let cameraStarted = false;
+  ctx.navigator.mediaDevices = {
+    async getUserMedia() {
+      cameraStarted = true;
+      const tr = { stop() {}, getCapabilities() { return {}; } };
+      return { getTracks() { return [tr]; }, getVideoTracks() { return [tr]; } };
+    }
+  };
+  await evalInApp(`retryScanCapture()`);
+  assert.equal(evalInApp(`state.scanError`), null, "Retry Scan must clear scanError");
+  assert.equal(evalInApp(`state.customPhotoBase64`), null, "Retry Scan must clear failed photo");
+  assert.equal(cameraStarted, true, "Retry Scan must relaunch live viewfinder when available");
+});

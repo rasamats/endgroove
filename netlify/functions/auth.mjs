@@ -1,5 +1,17 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import {
+  fetchIdentitySettings,
+  identitySignup,
+  identityLogin,
+  identityRefresh,
+  identityGetUser,
+  identityUpdateUser,
+  identityRecover,
+  identityVerify,
+  identityLogout,
+  syncOAuthUserToNetlifyIdentity
+} from "./lib/netlify-identity.mjs";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const STATE_TTL_MS = 1000 * 60 * 15; // 15 minutes
@@ -201,15 +213,18 @@ function buildAppleClientSecret(cfg) {
 }
 
 function publicUser(u) {
-  const displayNickname = u.nickname || u.name || u.handle;
+  if (!u) return null;
   return {
     id: u.id,
-    email: u.email || "",
-    name: u.name || displayNickname,
-    nickname: displayNickname,
-    handle: u.handle,
+    identityId: u.identityId || "",
     provider: u.provider,
-    avatarUrl: u.avatarUrl || ""
+    email: u.email || "",
+    name: u.name || u.nickname || "",
+    nickname: u.nickname || u.name || u.handle || "Collector",
+    handle: u.handle || "collector",
+    avatarUrl: u.avatarUrl || "",
+    roles: Array.isArray(u.roles) ? u.roles : [],
+    managedBy: u.managedBy || "endgroove-blobs"
   };
 }
 
@@ -225,19 +240,41 @@ async function getUserStore(injectedStore, reqUrl = "", storeFactory = null) {
   return openScopedBlobStore("endgroove-users", { reqUrl, injectedStore, storeFactory });
 }
 
-export async function handleAuthRequest(req, { store: injectedStore, storeFactory = null } = {}) {
+export async function handleAuthRequest(
+  req,
+  { store: injectedStore = null, storeFactory = null, fetchImpl = null, identitySettings = null, identityAdmin = null } = {}
+) {
   const url = new URL(req.url);
   const origin = `${url.protocol}//${url.host}`;
   const providerParam = String(url.searchParams.get("provider") || "").toLowerCase();
   const queryAction = String(url.searchParams.get("action") || "").toLowerCase();
+  const activeFetch = fetchImpl || fetch;
+
+  async function resolveIdentity() {
+    if (identitySettings) return identitySettings;
+    // When running offline unit tests with injected store and no explicit fetchImpl/identitySettings, skip live probe
+    if ((injectedStore || storeFactory) && !fetchImpl) {
+      return { enabled: false, autoconfirm: false, disableSignup: false, external: {} };
+    }
+    return fetchIdentitySettings(origin, { fetchImpl: activeFetch });
+  }
 
   // Provider configuration status endpoint
   if (req.method === "GET" && queryAction === "providers") {
+    const idCfg = await resolveIdentity();
+    const customGoogle = getProviderConfig("google", origin).configured;
+    const identityGoogle = Boolean(idCfg.enabled && idCfg.external && idCfg.external.google);
     return Response.json({
       ok: true,
+      identity: {
+        enabled: Boolean(idCfg.enabled),
+        autoconfirm: Boolean(idCfg.autoconfirm),
+        disableSignup: Boolean(idCfg.disableSignup),
+        google: identityGoogle
+      },
       providers: {
         apple: getProviderConfig("apple", origin).configured,
-        google: getProviderConfig("google", origin).configured,
+        google: customGoogle || identityGoogle,
         facebook: getProviderConfig("facebook", origin).configured,
         email: true
       }
@@ -246,15 +283,30 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
 
   // OAuth Start (Apple / Google / Facebook)
   if (req.method === "GET" && queryAction === "start" && ["apple", "google", "facebook"].includes(providerParam)) {
+    // Prefer Netlify Identity's native Google provider when enabled (unless custom GOOGLE_CLIENT_ID is set)
+    if (providerParam === "google") {
+      const idCfg = await resolveIdentity();
+      const customGoogle = getProviderConfig("google", origin).configured;
+      if (idCfg.enabled && idCfg.external && idCfg.external.google && !customGoogle) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: `${origin}/.netlify/identity/authorize?provider=google` }
+        });
+      }
+    }
+
     const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam }, STATE_TTL_MS);
     const built = buildOAuthAuthorizeUrl(providerParam, origin, stateToken);
     if (!built.ok) {
+      const hint = providerParam === "google"
+        ? "Enable Google under Netlify Dashboard -> Identity -> External providers, or set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET."
+        : `${providerParam} OAuth is not configured yet on this Netlify site.`;
       return Response.json(
         {
           ok: false,
           configured: false,
           provider: providerParam,
-          error: `${providerParam} OAuth is not configured yet on this Netlify site.`,
+          error: hint,
           requiredEnv: built.requiredEnv
         },
         { status: 501 }
@@ -296,7 +348,7 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
     try {
       let profile = null;
       if (providerParam === "google") {
-        const tokRes = await fetch("https://oauth2.googleapis.com/token", {
+        const tokRes = await activeFetch("https://oauth2.googleapis.com/token", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
@@ -309,7 +361,7 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
         });
         const tokData = await tokRes.json().catch(() => ({}));
         if (!tokRes.ok || !tokData.access_token) throw new Error("Google token exchange failed");
-        const uRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        const uRes = await activeFetch("https://www.googleapis.com/oauth2/v3/userinfo", {
           headers: { Authorization: `Bearer ${tokData.access_token}` }
         });
         const uData = await uRes.json().catch(() => ({}));
@@ -327,10 +379,10 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
           redirect_uri: cfg.redirectUri,
           code
         });
-        const tokRes = await fetch(`https://graph.facebook.com/v19.0/oauth/access_token?${tokParams.toString()}`);
+        const tokRes = await activeFetch(`https://graph.facebook.com/v19.0/oauth/access_token?${tokParams.toString()}`);
         const tokData = await tokRes.json().catch(() => ({}));
         if (!tokRes.ok || !tokData.access_token) throw new Error("Facebook token exchange failed");
-        const uRes = await fetch(
+        const uRes = await activeFetch(
           `https://graph.facebook.com/v19.0/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokData.access_token)}`
         );
         const uData = await uRes.json().catch(() => ({}));
@@ -343,7 +395,7 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
         };
       } else if (providerParam === "apple") {
         const clientSecret = buildAppleClientSecret(cfg);
-        const tokRes = await fetch("https://appleid.apple.com/auth/token", {
+        const tokRes = await activeFetch("https://appleid.apple.com/auth/token", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
@@ -397,6 +449,15 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
             createdAt: Date.now(),
             updatedAt: Date.now()
           };
+
+      // Mirror Apple/Facebook/custom Google users into Netlify Identity dashboard when enabled
+      const synced = await syncOAuthUserToNetlifyIdentity(user, { adminClient: identityAdmin });
+      if (synced && synced.synced) {
+        user.identityId = synced.identityId || user.identityId || "";
+        user.roles = Array.isArray(synced.roles) ? synced.roles : (user.roles || []);
+        user.managedBy = "netlify-identity";
+      }
+
       await store.setJSON(userKey, user);
 
       const sessionToken = signToken({ sub: user.id, handle: user.handle, provider: user.provider });
@@ -406,7 +467,7 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
     }
   }
 
-  // JSON API actions: signup, login, me, updateProfile, logout
+  // JSON API actions: signup, login, me, updateProfile, recover, verify, logout
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -433,6 +494,53 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
       return Response.json({ error: "Password must be at least 8 characters." }, { status: 400 });
     }
 
+    const displayNick = nickname || email.split("@")[0];
+    const handle = sanitizeHandle(displayNick || email.split("@")[0]);
+
+    // Primary path: Netlify Identity user management
+    const idCfg = await resolveIdentity();
+    if (idCfg.enabled) {
+      if (idCfg.disableSignup) {
+        return Response.json({ error: "Sign-ups are invite-only on this site. Ask the admin for an invite link." }, { status: 403 });
+      }
+      const signupRes = await identitySignup(
+        origin,
+        { email, password, nickname: displayNick, avatarUrl, handle },
+        { fetchImpl: activeFetch }
+      );
+      if (!signupRes.ok) {
+        return Response.json({ error: signupRes.error }, { status: signupRes.status || 400 });
+      }
+      // If autoconfirm is enabled or user is already confirmed, sign in right away
+      if (signupRes.confirmed || idCfg.autoconfirm) {
+        const loginRes = await identityLogin(origin, { email, password }, { fetchImpl: activeFetch });
+        if (loginRes.ok) {
+          return Response.json(
+            {
+              ok: true,
+              user: loginRes.user,
+              token: loginRes.token,
+              refreshToken: loginRes.refreshToken,
+              managedBy: "netlify-identity"
+            },
+            { status: 201 }
+          );
+        }
+      }
+      return Response.json(
+        {
+          ok: true,
+          confirmationRequired: true,
+          email,
+          user: signupRes.user,
+          managedBy: "netlify-identity",
+          message: "Check your email inbox for a confirmation link to activate your account."
+        },
+        { status: 201 }
+      );
+    }
+
+    // Fallback path when Netlify Identity is not enabled yet: branch-scoped Netlify Blobs
     const store = await getUserStore(injectedStore, req.url, storeFactory);
     const emailKey = `email_${crypto.createHash("sha256").update(email).digest("hex").slice(0, 28)}`;
     const existing = await store.get(emailKey, { type: "json" });
@@ -440,8 +548,6 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
       return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
     }
 
-    const displayNick = nickname || email.split("@")[0];
-    const handle = sanitizeHandle(displayNick || email.split("@")[0]);
     const user = {
       id: emailKey,
       provider: "email",
@@ -466,6 +572,21 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
       return Response.json({ error: "Enter both email and password." }, { status: 400 });
     }
 
+    const idCfg = await resolveIdentity();
+    if (idCfg.enabled) {
+      const loginRes = await identityLogin(origin, { email, password }, { fetchImpl: activeFetch });
+      if (!loginRes.ok) {
+        return Response.json({ error: loginRes.error }, { status: loginRes.status || 401 });
+      }
+      return Response.json({
+        ok: true,
+        user: loginRes.user,
+        token: loginRes.token,
+        refreshToken: loginRes.refreshToken,
+        managedBy: "netlify-identity"
+      });
+    }
+
     const store = await getUserStore(injectedStore, req.url, storeFactory);
     const emailKey = `email_${crypto.createHash("sha256").update(email).digest("hex").slice(0, 28)}`;
     const existing = await store.get(emailKey, { type: "json" });
@@ -479,43 +600,154 @@ export async function handleAuthRequest(req, { store: injectedStore, storeFactor
 
   if (action === "me") {
     const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const refreshToken = String(body.refreshToken || "").trim();
+
+    // 1. Check Endgroove signed session token (Apple/Facebook OAuth or Blobs email fallback)
     const verified = verifyToken(token);
-    if (!verified || !verified.sub) {
-      return Response.json({ error: "Session expired or invalid." }, { status: 401 });
+    if (verified && verified.sub) {
+      const store = await getUserStore(injectedStore, req.url, storeFactory);
+      const user = await store.get(verified.sub, { type: "json" });
+      if (!user) {
+        return Response.json({ error: "Account not found." }, { status: 404 });
+      }
+      return Response.json({ ok: true, user: publicUser(user) });
     }
-    const store = await getUserStore(injectedStore, req.url, storeFactory);
-    const user = await store.get(verified.sub, { type: "json" });
-    if (!user) {
-      return Response.json({ error: "Account not found." }, { status: 404 });
+
+    // 2. Otherwise verify as a Netlify Identity JWT (with automatic refresh fallback)
+    const idCfg = await resolveIdentity();
+    if (idCfg.enabled && (token || refreshToken)) {
+      if (token) {
+        const idUserRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
+        if (idUserRes.ok) {
+          return Response.json({ ok: true, user: idUserRes.user, token, refreshToken, managedBy: "netlify-identity" });
+        }
+      }
+      if (refreshToken) {
+        const refRes = await identityRefresh(origin, refreshToken, { fetchImpl: activeFetch });
+        if (refRes.ok) {
+          return Response.json({
+            ok: true,
+            user: refRes.user,
+            token: refRes.token,
+            refreshToken: refRes.refreshToken,
+            managedBy: "netlify-identity"
+          });
+        }
+      }
     }
-    return Response.json({ ok: true, user: publicUser(user) });
+
+    return Response.json({ error: "Session expired or invalid." }, { status: 401 });
   }
 
   if (action === "updateprofile") {
     const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     const verified = verifyToken(token);
-    if (!verified || !verified.sub) {
-      return Response.json({ error: "Sign in to update your profile." }, { status: 401 });
-    }
-    const store = await getUserStore(injectedStore, req.url, storeFactory);
-    const existing = await store.get(verified.sub, { type: "json" });
-    if (!existing) {
-      return Response.json({ error: "Account not found." }, { status: 404 });
+
+    if (verified && verified.sub) {
+      const store = await getUserStore(injectedStore, req.url, storeFactory);
+      const existing = await store.get(verified.sub, { type: "json" });
+      if (!existing) {
+        return Response.json({ error: "Account not found." }, { status: 404 });
+      }
+      const nextNick = body.nickname !== undefined ? sanitizeNickname(body.nickname) : existing.nickname;
+      const nextAvatar = body.avatarUrl !== undefined ? sanitizeAvatarUrl(body.avatarUrl) : existing.avatarUrl;
+      const updated = {
+        ...existing,
+        nickname: nextNick || existing.name || existing.handle,
+        avatarUrl: nextAvatar,
+        updatedAt: Date.now()
+      };
+      // Keep mirrored Netlify Identity user_metadata in sync too
+      if (updated.email) {
+        await syncOAuthUserToNetlifyIdentity(updated, { adminClient: identityAdmin });
+      }
+      await store.setJSON(verified.sub, updated);
+      return Response.json({ ok: true, user: publicUser(updated) });
     }
 
-    const nextNick = body.nickname !== undefined ? sanitizeNickname(body.nickname) : existing.nickname;
-    const nextAvatar = body.avatarUrl !== undefined ? sanitizeAvatarUrl(body.avatarUrl) : existing.avatarUrl;
-    const updated = {
-      ...existing,
-      nickname: nextNick || existing.name || existing.handle,
-      avatarUrl: nextAvatar,
-      updatedAt: Date.now()
-    };
-    await store.setJSON(verified.sub, updated);
-    return Response.json({ ok: true, user: publicUser(updated) });
+    // Netlify Identity JWT profile update (persists nickname & avatar_url directly into Identity user_metadata)
+    const idCfg = await resolveIdentity();
+    if (idCfg.enabled && token) {
+      const updRes = await identityUpdateUser(
+        origin,
+        token,
+        { nickname: body.nickname, avatarUrl: body.avatarUrl, handle: body.handle },
+        { fetchImpl: activeFetch }
+      );
+      if (!updRes.ok) {
+        return Response.json({ error: updRes.error }, { status: updRes.status || 401 });
+      }
+      return Response.json({ ok: true, user: updRes.user, managedBy: "netlify-identity" });
+    }
+
+    return Response.json({ error: "Sign in to update your profile." }, { status: 401 });
+  }
+
+  if (action === "recover") {
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      return Response.json({ error: "Enter a valid email address." }, { status: 400 });
+    }
+    const idCfg = await resolveIdentity();
+    if (!idCfg.enabled) {
+      return Response.json(
+        { error: "Enable Netlify Identity in your Netlify dashboard to send password recovery emails." },
+        { status: 501 }
+      );
+    }
+    const recRes = await identityRecover(origin, email, { fetchImpl: activeFetch });
+    if (!recRes.ok) {
+      return Response.json({ error: recRes.error }, { status: recRes.status || 400 });
+    }
+    return Response.json({
+      ok: true,
+      managedBy: "netlify-identity",
+      message: "If an account exists for that email, a password reset link has been sent."
+    });
+  }
+
+  if (action === "verify") {
+    const type = String(body.type || "signup").toLowerCase();
+    const verifyTokenVal = String(body.token || "").trim();
+    const password = body.password !== undefined ? String(body.password) : "";
+    const nickname = body.nickname !== undefined ? sanitizeNickname(body.nickname) : "";
+
+    if (!verifyTokenVal) {
+      return Response.json({ error: "Missing verification token." }, { status: 400 });
+    }
+    if ((type === "recovery" || type === "invite") && password && password.length < 8) {
+      return Response.json({ error: "New password must be at least 8 characters." }, { status: 400 });
+    }
+
+    const idCfg = await resolveIdentity();
+    if (!idCfg.enabled) {
+      return Response.json({ error: "Netlify Identity is not enabled on this site." }, { status: 501 });
+    }
+    const verRes = await identityVerify(
+      origin,
+      { type, token: verifyTokenVal, password: password || undefined, nickname: nickname || undefined },
+      { fetchImpl: activeFetch }
+    );
+    if (!verRes.ok) {
+      return Response.json({ error: verRes.error }, { status: verRes.status || 400 });
+    }
+    return Response.json({
+      ok: true,
+      user: verRes.user,
+      token: verRes.token,
+      refreshToken: verRes.refreshToken,
+      managedBy: "netlify-identity"
+    });
   }
 
   if (action === "logout") {
+    const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (token && !verifyToken(token)) {
+      const idCfg = await resolveIdentity();
+      if (idCfg.enabled) {
+        await identityLogout(origin, token, { fetchImpl: activeFetch });
+      }
+    }
     return Response.json({ ok: true });
   }
 
