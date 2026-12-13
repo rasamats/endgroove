@@ -360,6 +360,9 @@
       </div>
     </div>
 
+    <!-- Hidden CSV Import File Input -->
+    <input type="file" id="shelf-csv-file-input" accept=".csv,text/csv,application/vnd.ms-excel" class="hidden" />
+
     <!-- Toast Notification -->
     <div id="toast" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 border border-zinc-700 text-xs font-medium text-zinc-100 shadow-xl whitespace-nowrap flex items-center gap-2">
       <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-amber-400"></i>
@@ -395,7 +398,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "3e5ff22827819818857464795ef03590f818e506";
+    const BUILD_COMMIT_SHA = "889b17f5dc931b51d9d27af4093a4db0c8ac823e";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2153,50 +2156,74 @@
             { label: "Genre", value: raw.genre || "Vinyl" }
           ];
       const discogs = raw.discogs || {};
+      const relId = String(discogs.releaseId || (raw.isDiscogsImport && String(raw.id || "").startsWith("discogs-") ? String(raw.id).slice(8) : "") || "");
+      const masterId = String(discogs.masterId || "");
+      const normTitle = raw.title || "Untitled";
+      const normArtist = raw.artist || "Unknown Artist";
+      const normYear = raw.year ? String(raw.year) : "Unknown";
+      const normLabel = raw.label || "Vinyl LP";
+      const normCatno = raw.catalogNo || (relId ? `r${relId}` : "LP");
+      const normFormats = raw.formats || (Array.isArray(rawPress.hallmarks) ? rawPress.hallmarks[0] : rawPress.hallmarks) || "Vinyl, LP";
+      const storyArr = toArr(raw.story);
+      const hydratedStory = storyArr.length
+        ? storyArr
+        : (raw.isDiscogsImport && relId
+            ? [`Imported from your Discogs collection (${normLabel}, catalog ${normCatno}, ${normYear}). Pressing format: ${normFormats}. Open the Discogs release page below to view full track credits, matrix/runout notes, and current marketplace sales.`]
+            : []);
+      const hydratedBestPressings = Array.isArray(raw.bestPressings) && raw.bestPressings.length
+        ? raw.bestPressings
+        : (raw.isDiscogsImport && relId
+            ? [{
+                name: `${normYear !== "Unknown" ? normYear + " " : ""}${normLabel} (${normCatno})`,
+                note: `Your matched Discogs pressing (${normFormats}).`,
+                discogsUrl: `https://www.discogs.com/release/${relId}`
+              }]
+            : []);
       return {
         ...raw,
-        title: raw.title || "Untitled",
-        artist: raw.artist || "Unknown Artist",
-        year: raw.year ? String(raw.year) : "Unknown",
-        label: raw.label || "Vinyl LP",
-        catalogNo: raw.catalogNo || "LP",
+        title: normTitle,
+        artist: normArtist,
+        year: normYear,
+        label: normLabel,
+        catalogNo: normCatno,
         genre: raw.genre || "Vinyl",
         runtime: raw.runtime || (tracks.length ? `${tracks.length} tracks` : "LP"),
         cover: raw.cover || VINYL_FALLBACK_SVG,
-        tagline: raw.tagline || `${raw.artist || ""} (${raw.year || ""})`,
-        story: toArr(raw.story),
+        tagline: raw.tagline || (raw.isDiscogsImport ? `${normFormats} · ${normLabel} (${normCatno})` : `${normArtist} (${normYear})`),
+        story: hydratedStory,
         sessionFacts,
-        historicalImportance: raw.historicalImportance || "",
-        titleOrigin: raw.titleOrigin || "",
-        genreInfluence: raw.genreInfluence || "",
-        recordingNotes: raw.recordingNotes || "",
+        historicalImportance: raw.historicalImportance || (raw.isDiscogsImport && relId ? `Cataloged in Discogs under release #${relId}${masterId ? ` (Master #${masterId})` : ""}.` : ""),
+        titleOrigin: raw.titleOrigin || (raw.isDiscogsImport ? `Released by ${normArtist} on ${normLabel}${normYear !== "Unknown" ? ` in ${normYear}` : ""}.` : ""),
+        genreInfluence: raw.genreInfluence || (raw.isDiscogsImport ? `Filed under ${raw.genre || "Vinyl"} on Discogs.` : ""),
+        recordingNotes: raw.recordingNotes || (raw.isDiscogsImport ? `Format details from Discogs: ${normFormats}.` : ""),
         personnel: Array.isArray(raw.personnel) && raw.personnel.length
           ? raw.personnel
-          : [{ name: raw.artist || "Primary Artist", role: "Artist", note: "Primary credit" }],
+          : [{ name: normArtist, role: raw.isDiscogsImport ? "Primary Artist" : "Artist", note: raw.isDiscogsImport ? "Listed on Discogs release" : "Primary credit" }],
         tracks,
-        bestPressings: Array.isArray(raw.bestPressings) ? raw.bestPressings : [],
+        bestPressings: hydratedBestPressings,
         similarAlbums: Array.isArray(raw.similarAlbums) ? raw.similarAlbums : [],
         ratings: {
-          historic: { score: parseScore(histObj.score), note: histObj.note || "" },
-          audiophile: { score: parseScore(audObj.score), note: audObj.note || "" }
+          historic: { score: parseScore(histObj.score), note: histObj.note || (raw.isDiscogsImport ? "Imported from your Discogs collection; scan or open Discogs for community rating." : "") },
+          audiophile: { score: parseScore(audObj.score), note: audObj.note || (raw.isDiscogsImport ? `Pressing format: ${normFormats}.` : "") }
         },
         pressing: {
           ...rawPress,
-          editionName: rawPress.editionName || `${raw.year || ""} ${raw.label || "Vinyl LP"}`.trim(),
-          runoutSample: rawPress.runoutSample || rawPress.runoutMatrix || raw.catalogNo || "—",
-          catalog: rawPress.catalog || raw.catalogNo || "—",
+          editionName: rawPress.editionName || `${normYear !== "Unknown" ? normYear + " " : ""}${normLabel}${raw.isDiscogsImport ? ` (${normFormats})` : ""}`.trim(),
+          runoutSample: rawPress.runoutSample || rawPress.runoutMatrix || normCatno || "—",
+          catalog: rawPress.catalog || normCatno || "—",
           country: rawPress.country || "—",
-          plants: rawPress.plants || raw.label || "—",
-          hallmarks: hallmarks.length ? hallmarks : ["Check center label & deadwax etchings to verify exact pressing."],
+          plants: rawPress.plants || normLabel || "—",
+          hallmarks: hallmarks.length ? hallmarks : (raw.isDiscogsImport ? [String(normFormats)] : ["Check center label & deadwax etchings to verify exact pressing."]),
           marketRange: rawPress.marketRange || "Tap Marketplace on Discogs below for live pricing",
-          versionsCount: rawPress.versionsCount || "Vinyl LP"
+          versionsCount: rawPress.versionsCount || (raw.isDiscogsImport && relId ? (masterId ? `Master #${masterId} on Discogs` : `Release #${relId} on Discogs`) : "Vinyl LP")
         },
         discogs: {
-          masterUrl: discogs.masterUrl || discogsSearchUrl(`${raw.artist || ""} ${raw.title || ""}`),
-          releaseUrl: discogs.releaseUrl || discogsSearchUrl(`${raw.artist || ""} ${raw.title || ""}`),
-          marketplaceUrl: discogs.marketplaceUrl || `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${raw.artist || ""} ${raw.title || ""}`)}&format=Vinyl`,
-          releaseId: discogs.releaseId || "",
-          releaseLabel: discogs.releaseLabel || `${raw.label || ""} ${raw.catalogNo || ""}`.trim()
+          masterUrl: discogs.masterUrl || (masterId ? `https://www.discogs.com/master/${masterId}` : (relId ? `https://www.discogs.com/release/${relId}` : discogsSearchUrl(`${normArtist} ${normTitle}`))),
+          releaseUrl: discogs.releaseUrl || (relId ? `https://www.discogs.com/release/${relId}` : discogsSearchUrl(`${normArtist} ${normTitle}`)),
+          marketplaceUrl: discogs.marketplaceUrl || (relId ? `https://www.discogs.com/sell/release/${relId}?ev=rb` : `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${normArtist} ${normTitle}`)}&format=Vinyl`),
+          releaseId: relId,
+          masterId,
+          releaseLabel: discogs.releaseLabel || (relId ? `${normLabel} ${normCatno} [r${relId}]` : `${normLabel} ${normCatno}`.trim())
         },
         appleMusic: raw.appleMusic || { albumId: null, artistId: null, albumUrl: null, artistUrl: null }
       };
@@ -2541,6 +2568,50 @@
       }
     }
 
+    function compactImportedAlbumForStorage(album) {
+      if (!album || typeof album !== "object") return album;
+      const isDefaultDiscogs = Boolean(
+        album.isDiscogsImport &&
+        !album.storyLoaded &&
+        (!Array.isArray(album.tracks) || album.tracks.length === 0) &&
+        (!Array.isArray(album.personnel) || album.personnel.length <= 1)
+      );
+      const compactCover = album.cover && album.cover !== VINYL_FALLBACK_SVG ? album.cover : "";
+      if (isDefaultDiscogs) {
+        const d = album.discogs || {};
+        const fmt = album.formats || (album.pressing && Array.isArray(album.pressing.hallmarks) ? album.pressing.hallmarks[0] : (album.pressing && album.pressing.hallmarks)) || "Vinyl, LP";
+        return {
+          id: album.id,
+          title: album.title,
+          artist: album.artist,
+          year: album.year,
+          label: album.label,
+          catalogNo: album.catalogNo,
+          genre: album.genre,
+          cover: compactCover,
+          formats: String(fmt || "Vinyl, LP"),
+          discogs: {
+            releaseId: String(d.releaseId || ""),
+            masterId: String(d.masterId || ((String(d.masterUrl || "").match(/\/master\/(\d+)/) || [])[1] || ""))
+          },
+          isDiscogsImport: true,
+          _compact: true
+        };
+      }
+      return compactCover === album.cover ? album : { ...album, cover: compactCover };
+    }
+
+    function compactImportedAlbumsMap(mapObj) {
+      const out = {};
+      if (!mapObj || typeof mapObj !== "object") return out;
+      Object.keys(mapObj).forEach(id => {
+        if (mapObj[id] && mapObj[id].id) {
+          out[id] = compactImportedAlbumForStorage(mapObj[id]);
+        }
+      });
+      return out;
+    }
+
     function saveDiscogsAuthLocal() {
       try {
         if (state.discogsToken) localStorage.setItem("endgroove_discogs_token_v1", state.discogsToken);
@@ -2552,7 +2623,8 @@
         if (state.discogsUsername) localStorage.setItem("endgroove_discogs_user_v1", state.discogsUsername);
         else localStorage.removeItem("endgroove_discogs_user_v1");
         localStorage.setItem("endgroove_discogs_instances_v1", JSON.stringify(state.discogsInstanceMap || {}));
-        localStorage.setItem("endgroove_imported_albums_v1", JSON.stringify(state.importedAlbums || {}));
+        // Avoid duplicating the full importedAlbums map under a second localStorage key (which doubled storage usage and hit 5MB Safari quota on large collections)
+        localStorage.removeItem("endgroove_imported_albums_v1");
       } catch (e) {
         // Ignore storage errors
       }
@@ -2562,28 +2634,38 @@
       try {
         const hash = window.location.hash || "";
         if (hash.startsWith("#discogs_oauth=")) {
-          const b64 = hash.slice("#discogs_oauth=".length).replace(/-/g, "+").replace(/_/g, "/");
-          const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
-          const decoded = JSON.parse(atob(b64 + pad));
+          const decoded = decodeBase64UrlJson(hash.slice("#discogs_oauth=".length));
           if (decoded && decoded.accessToken && decoded.accessSecret && decoded.username) {
-            state.discogsOAuthToken = decoded.accessToken;
-            state.discogsOAuthSecret = decoded.accessSecret;
-            state.discogsUsername = decoded.username;
+            state.discogsOAuthToken = String(decoded.accessToken).trim();
+            state.discogsOAuthSecret = String(decoded.accessSecret).trim();
+            state.discogsUsername = String(decoded.username).trim();
             state.discogsToken = "";
             state.showDiscogsConnect = false;
             saveDiscogsAuthLocal();
             state.activeTab = "crate";
-            setTimeout(() => showToast(`Signed in to Discogs as @${decoded.username}`), 250);
+            setTimeout(() => showToast(`Signed in to Discogs as @${state.discogsUsername}`), 250);
           }
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          try {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          } catch (e) {}
+          return true;
         } else if (hash.startsWith("#discogs_oauth_error=")) {
-          const msg = decodeURIComponent(hash.slice("#discogs_oauth_error=".length));
+          let msg = "";
+          try {
+            msg = decodeURIComponent(hash.slice("#discogs_oauth_error=".length));
+          } catch (e) {
+            msg = hash.slice("#discogs_oauth_error=".length);
+          }
           setTimeout(() => showToast(msg || "Discogs sign-in was cancelled"), 250);
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          try {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          } catch (e) {}
+          return true;
         }
       } catch (e) {
         // Ignore malformed hash
       }
+      return false;
     }
 
     function loadLocalShelfFor(user) {
@@ -2626,29 +2708,58 @@
     }
 
     function saveLocalShelfFor(user) {
+      const compactMap = compactImportedAlbumsMap(state.importedAlbums);
+      const basePayload = {
+        crateIds: state.crateIds,
+        discogsCollectionIds: state.discogsCollectionIds,
+        crates: state.crates,
+        albumCrateMap: state.albumCrateMap,
+        albumRatings: state.albumRatings,
+        profilePublic: Boolean(state.profilePublic),
+        following: state.following,
+        sharedFeed: state.sharedFeed.slice(0, 50),
+        streamingService: state.streamingService,
+        importedAlbums: compactMap,
+        updatedAt: Date.now()
+      };
       try {
-        localStorage.setItem(shelfStorageKey(user), JSON.stringify({
-          crateIds: state.crateIds,
-          discogsCollectionIds: state.discogsCollectionIds,
-          crates: state.crates,
-          albumCrateMap: state.albumCrateMap,
-          albumRatings: state.albumRatings,
-          profilePublic: Boolean(state.profilePublic),
-          following: state.following,
-          sharedFeed: state.sharedFeed.slice(0, 50),
-          streamingService: state.streamingService,
-          importedAlbums: state.importedAlbums,
-          updatedAt: Date.now()
-        }));
+        localStorage.removeItem("endgroove_imported_albums_v1");
+        localStorage.setItem(shelfStorageKey(user), JSON.stringify(basePayload));
+      } catch (e) {
+        // Quota fallback for very large collections: trim feed & strip optional fields
+        try {
+          const ultraCompact = {};
+          Object.keys(compactMap).forEach(id => {
+            const a = compactMap[id];
+            ultraCompact[id] = {
+              id: a.id,
+              title: a.title,
+              artist: a.artist,
+              year: a.year,
+              label: a.label,
+              catalogNo: a.catalogNo,
+              genre: a.genre,
+              cover: a.cover && a.cover.length < 300 ? a.cover : "",
+              discogs: { releaseId: (a.discogs && a.discogs.releaseId) || "", masterId: (a.discogs && a.discogs.masterId) || "" },
+              isDiscogsImport: Boolean(a.isDiscogsImport),
+              _compact: true
+            };
+          });
+          localStorage.setItem(shelfStorageKey(user), JSON.stringify({
+            ...basePayload,
+            sharedFeed: [],
+            importedAlbums: ultraCompact
+          }));
+        } catch (e2) {}
+      }
+      try {
         saveDiscogsAuthLocal();
         if (user) {
           localStorage.setItem("endgroove_active_user_v1", user);
         } else {
           localStorage.removeItem("endgroove_active_user_v1");
         }
-      } catch (e) {
-        // Ignore storage errors
-      }
+      } catch (e) {}
     }
 
     function canCallCloudApi() {
@@ -3293,6 +3404,173 @@
       } catch (e) {}
     }
 
+    async function probeDirectIdentitySettings() {
+      try {
+        const res = await fetch("/.netlify/identity/settings", {
+          method: "GET",
+          headers: { Accept: "application/json" }
+        });
+        if (!res.ok) return { enabled: false, external: {} };
+        const data = await res.json().catch(() => ({}));
+        if (!data || typeof data !== "object") return { enabled: false, external: {} };
+        return {
+          enabled: true,
+          disableSignup: Boolean(data.disable_signup),
+          autoconfirm: Boolean(data.autoconfirm),
+          external: (data.external && typeof data.external === "object") ? data.external : {}
+        };
+      } catch (e) {
+        return { enabled: false, external: {} };
+      }
+    }
+
+    async function directIdentityEmailAuth({ mode, email, password, nickname }) {
+      const displayNick = nickname || email.split("@")[0];
+      const handle = sanitizeUsername(displayNick || email.split("@")[0]) || `collector_${Date.now().toString(36).slice(-4)}`;
+
+      if (mode === "signup") {
+        const res = await fetch("/.netlify/identity/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            email,
+            password,
+            data: { nickname: displayNick, full_name: displayNick, handle, avatar_url: "" }
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: res.status,
+            error: data.msg || data.error_description || data.error || "Could not create account."
+          };
+        }
+        if (data.access_token) {
+          const user = normalizeClientIdentityUser(data.user || data) || decodeIdentityJwtFallback(data.access_token);
+          if (user) {
+            return { ok: true, user, token: data.access_token, refreshToken: data.refresh_token || "", source: "identity-direct" };
+          }
+        }
+        // Try immediate password token exchange (succeeds when autoconfirm is enabled)
+        const tokRes = await fetch("/.netlify/identity/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: new URLSearchParams({ grant_type: "password", username: email, password }).toString()
+        }).catch(() => null);
+        if (tokRes && tokRes.ok) {
+          const tokData = await tokRes.json().catch(() => ({}));
+          if (tokData.access_token) {
+            const u = normalizeClientIdentityUser(data) || decodeIdentityJwtFallback(tokData.access_token);
+            if (u) {
+              return { ok: true, user: u, token: tokData.access_token, refreshToken: tokData.refresh_token || "", source: "identity-direct" };
+            }
+          }
+        }
+        return {
+          ok: true,
+          confirmationRequired: true,
+          message: "Check your email inbox to confirm your account, then sign in.",
+          source: "identity-direct"
+        };
+      }
+
+      const tokRes = await fetch("/.netlify/identity/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({ grant_type: "password", username: email, password }).toString()
+      });
+      const tokData = await tokRes.json().catch(() => ({}));
+      if (!tokRes.ok || !tokData.access_token) {
+        return {
+          ok: false,
+          status: tokRes.status,
+          error: tokData.error_description || tokData.msg || tokData.error || "Incorrect email or password."
+        };
+      }
+      let user = null;
+      try {
+        const uRes = await fetch("/.netlify/identity/user", {
+          method: "GET",
+          headers: { Accept: "application/json", Authorization: `Bearer ${tokData.access_token}` }
+        });
+        if (uRes.ok) {
+          const rawUser = await uRes.json().catch(() => null);
+          user = normalizeClientIdentityUser(rawUser);
+        }
+      } catch (e) {}
+      if (!user) user = decodeIdentityJwtFallback(tokData.access_token);
+      if (!user) return { ok: false, status: 500, error: "Could not load your Netlify Identity profile." };
+      return { ok: true, user, token: tokData.access_token, refreshToken: tokData.refresh_token || "", source: "identity-direct" };
+    }
+
+    async function directIdentityRecover(email) {
+      const res = await fetch("/.netlify/identity/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ email })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, status: res.status, error: data.msg || data.error_description || data.error || "Could not send password reset email." };
+      }
+      return { ok: true, message: "If an account exists for that email, a password reset link has been sent.", source: "identity-direct" };
+    }
+
+    async function directIdentityVerify({ type, token, password, nickname }) {
+      const payload = { type, token };
+      if (password) payload.password = password;
+      const res = await fetch("/.netlify/identity/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.access_token) {
+        return { ok: false, status: res.status, error: data.msg || data.error_description || data.error || "Verification link is invalid or expired." };
+      }
+      const accessTok = data.access_token;
+      const refreshTok = data.refresh_token || "";
+      if (password || nickname) {
+        const updateBody = {};
+        if (password) updateBody.password = password;
+        if (nickname) updateBody.data = { nickname, full_name: nickname };
+        try {
+          await fetch("/.netlify/identity/user", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${accessTok}` },
+            body: JSON.stringify(updateBody)
+          });
+        } catch (e) {}
+      }
+      let user = null;
+      try {
+        const uRes = await fetch("/.netlify/identity/user", {
+          method: "GET",
+          headers: { Accept: "application/json", Authorization: `Bearer ${accessTok}` }
+        });
+        if (uRes.ok) user = normalizeClientIdentityUser(await uRes.json().catch(() => null));
+      } catch (e) {}
+      if (!user) user = decodeIdentityJwtFallback(accessTok);
+      if (!user) return { ok: false, status: 500, error: "Verification succeeded, but profile could not be loaded." };
+      return { ok: true, user, token: accessTok, refreshToken: refreshTok, source: "identity-direct" };
+    }
+
+    async function directIdentityUpdateProfile({ token, nickname, avatarUrl }) {
+      const parts = String(token || "").split(".");
+      if (parts.length !== 3) return { ok: false };
+      try {
+        const res = await fetch("/.netlify/identity/user", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ data: { nickname, full_name: nickname, avatar_url: avatarUrl, avatarUrl } })
+        });
+        return { ok: res.ok, status: res.status };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+
     async function submitEmailAuth({ mode = state.authPanelMode, email, password, nickname } = {}) {
       const cleanEmail = String(email !== undefined ? email : state.authEmailDraft || "").trim().toLowerCase();
       const rawPassword = String(password !== undefined ? password : state.authPasswordDraft || "");
@@ -3319,6 +3597,10 @@
       render();
 
       if (canCallCloudApi()) {
+        let shouldTryDirectIdentity = false;
+        let authFuncHardFailure = false;
+        let authFuncError = "";
+
         try {
           const res = await fetch("/.netlify/functions/auth", {
             method: "POST",
@@ -3345,14 +3627,67 @@
             applySignedInUser(data.user, data.token, { refreshToken: data.refreshToken || "" });
             return { ok: true, user: state.authUser };
           }
-          if (res.status !== 404 && res.status !== 502) {
+          if (res.status === 500 || res.status === 501 || res.status === 502 || res.status === 503) {
+            shouldTryDirectIdentity = true;
+            authFuncHardFailure = true;
+            authFuncError = data.error || "Sign-in service temporarily unavailable. Please try again.";
+          } else if (res.status === 404) {
+            shouldTryDirectIdentity = true;
+          } else if (mode !== "signup" && res.status === 401) {
+            // If serverless auth couldn't reach Identity settings and fell back to Blobs, check direct Netlify Identity
+            shouldTryDirectIdentity = true;
+            authFuncError = data.error || "Incorrect email or password.";
+          } else {
             state.authBusy = false;
             state.authError = data.error || "Sign-in failed. Please try again.";
             render();
             return { ok: false, error: state.authError };
           }
         } catch (e) {
-          // Fall back to local account store in offline/preview environments
+          shouldTryDirectIdentity = true;
+          authFuncHardFailure = true;
+          authFuncError = "Network error while signing in. Please check your connection and try again.";
+        }
+
+        if (shouldTryDirectIdentity) {
+          const idSettings = await probeDirectIdentitySettings();
+          if (idSettings.enabled) {
+            try {
+              const direct = await directIdentityEmailAuth({
+                mode: mode === "signup" ? "signup" : "signin",
+                email: cleanEmail,
+                password: rawPassword,
+                nickname: cleanNick
+              });
+              state.authBusy = false;
+              if (direct.ok && direct.confirmationRequired) {
+                state.authError = "";
+                state.authInfoNotice = direct.message;
+                state.authPanelMode = "signin";
+                state.authPasswordDraft = "";
+                render();
+                return { ok: true, confirmationRequired: true, message: state.authInfoNotice, source: "identity-direct" };
+              }
+              if (direct.ok && direct.user && direct.token) {
+                applySignedInUser(direct.user, direct.token, { refreshToken: direct.refreshToken || "" });
+                return { ok: true, user: state.authUser, source: "identity-direct" };
+              }
+              state.authError = direct.error || authFuncError || "Sign-in failed. Please try again.";
+              render();
+              return { ok: false, error: state.authError };
+            } catch (e) {
+              state.authBusy = false;
+              state.authError = authFuncError || "Could not reach Netlify Identity. Please try again.";
+              render();
+              return { ok: false, error: state.authError };
+            }
+          }
+          if (authFuncError && (authFuncHardFailure || mode !== "signup")) {
+            state.authBusy = false;
+            state.authError = authFuncError;
+            render();
+            return { ok: false, error: state.authError };
+          }
         }
       }
 
@@ -3397,6 +3732,137 @@
       }
     }
 
+    function decodeBase64UrlJson(b64url) {
+      const norm = String(b64url || "").replace(/-/g, "+").replace(/_/g, "/");
+      const pad = norm.length % 4 ? "=".repeat(4 - (norm.length % 4)) : "";
+      const bin = atob(norm + pad);
+      try {
+        if (typeof TextDecoder !== "undefined") {
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return JSON.parse(new TextDecoder("utf-8").decode(bytes));
+        }
+      } catch (e) {}
+      try {
+        return JSON.parse(decodeURIComponent(escape(bin)));
+      } catch (e) {
+        return JSON.parse(bin);
+      }
+    }
+
+    function normalizeClientIdentityUser(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const umeta = (raw.user_metadata && typeof raw.user_metadata === "object") ? raw.user_metadata : {};
+      const ameta = (raw.app_metadata && typeof raw.app_metadata === "object") ? raw.app_metadata : {};
+      const email = String(raw.email || "").trim().toLowerCase();
+      const baseName = umeta.nickname || umeta.full_name || umeta.name || (email ? email.split("@")[0] : "Collector");
+      const nickname = sanitizeNickname(baseName) || "Collector";
+      const handle = sanitizeUsername(umeta.handle || nickname || (email ? email.split("@")[0] : "collector")) || "collector";
+      const ametaProviders = Array.isArray(ameta.providers) ? ameta.providers.map(p => String(p || "").toLowerCase()) : [];
+      const provCandidate = String(
+        umeta.oauth_provider ||
+        ameta.provider ||
+        ametaProviders.find(p => ["google", "apple", "facebook"].includes(p)) ||
+        "email"
+      ).toLowerCase();
+      const provider = ["apple", "google", "facebook", "email"].includes(provCandidate) ? provCandidate : "email";
+      const roles = Array.isArray(ameta.roles) ? ameta.roles.map(r => String(r || "").trim()).filter(Boolean) : [];
+      return {
+        id: String(raw.id || raw.sub || `nid_${handle}`),
+        identityId: String(raw.id || raw.sub || ""),
+        provider,
+        email,
+        name: sanitizeNickname(umeta.full_name || umeta.name || nickname) || nickname,
+        nickname,
+        handle,
+        avatarUrl: String(umeta.avatar_url || umeta.avatarUrl || umeta.picture || "").trim(),
+        roles,
+        managedBy: "netlify-identity"
+      };
+    }
+
+    function decodeIdentityJwtFallback(accessTok) {
+      try {
+        const parts = String(accessTok || "").split(".");
+        if (parts.length !== 3) return null;
+        const payload = decodeBase64UrlJson(parts[1]);
+        if (!payload || typeof payload !== "object") return null;
+        if (payload.exp && Date.now() / 1000 > Number(payload.exp) + 60) return null;
+        if (!payload.sub && !payload.email) return null;
+        return normalizeClientIdentityUser({
+          id: payload.sub || "",
+          email: payload.email || "",
+          user_metadata: payload.user_metadata || {},
+          app_metadata: payload.app_metadata || {}
+        });
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function completeNetlifyIdentityAccessToken(accessTok, refreshTok = "") {
+      state.authBusy = true;
+      state.authError = "";
+      state.authInfoNotice = "Completing sign-in…";
+      render();
+
+      // 1. Primary path: talk directly to Netlify Identity GoTrue on the same origin
+      // (avoids serverless cold starts, reverse-proxy origin mismatches, or settings self-fetch failures)
+      try {
+        const directRes = await fetch("/.netlify/identity/user", {
+          method: "GET",
+          headers: { Accept: "application/json", Authorization: `Bearer ${accessTok}` }
+        });
+        if (directRes.ok) {
+          const rawUser = await directRes.json().catch(() => null);
+          if (rawUser && (rawUser.id || rawUser.email)) {
+            const normUser = normalizeClientIdentityUser(rawUser);
+            if (normUser) {
+              state.authBusy = false;
+              applySignedInUser(normUser, accessTok, { carryGuestShelf: true, silent: true, refreshToken: refreshTok });
+              const provLabel = (AUTH_PROVIDER_META[normUser.provider] && AUTH_PROVIDER_META[normUser.provider].label) || "Netlify Identity";
+              showToast(`Signed in with ${provLabel} as ${normUser.nickname || normUser.name}`);
+              return { ok: true, user: state.authUser, source: "identity-direct" };
+            }
+          }
+        }
+      } catch (e) {}
+
+      // 2. Fallback path: verify via /.netlify/functions/auth action="me" (also handles refresh tokens)
+      try {
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessTok}` },
+          body: JSON.stringify({ action: "me", token: accessTok, refreshToken: refreshTok })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d && d.ok && d.user) {
+          state.authBusy = false;
+          applySignedInUser(d.user, d.token || accessTok, { carryGuestShelf: true, silent: true, refreshToken: d.refreshToken || refreshTok });
+          const provLabel = (AUTH_PROVIDER_META[d.user.provider] && AUTH_PROVIDER_META[d.user.provider].label) || "Netlify Identity";
+          showToast(`Signed in with ${provLabel} as ${d.user.nickname || d.user.name}`);
+          return { ok: true, user: state.authUser, source: "auth-function" };
+        }
+      } catch (e) {}
+
+      // 3. Last-resort fallback: decode valid unexpired Netlify Identity JWT claims directly
+      const jwtUser = decodeIdentityJwtFallback(accessTok);
+      if (jwtUser) {
+        state.authBusy = false;
+        applySignedInUser(jwtUser, accessTok, { carryGuestShelf: true, silent: true, refreshToken: refreshTok });
+        const provLabel = (AUTH_PROVIDER_META[jwtUser.provider] && AUTH_PROVIDER_META[jwtUser.provider].label) || "Netlify Identity";
+        showToast(`Signed in with ${provLabel} as ${jwtUser.nickname || jwtUser.name}`);
+        return { ok: true, user: state.authUser, source: "jwt-fallback" };
+      }
+
+      state.authBusy = false;
+      state.authInfoNotice = "";
+      state.authError = "Could not complete Google / Netlify Identity sign-in. Please try again.";
+      state.showAuthModal = true;
+      render();
+      return { ok: false, error: state.authError };
+    }
+
     async function startSocialLogin(provider) {
       const p = String(provider || "").toLowerCase();
       if (!["apple", "google", "facebook"].includes(p)) return;
@@ -3404,16 +3870,51 @@
       state.authProviderNotice = null;
 
       if (canCallCloudApi()) {
+        state.authBusy = true;
+        render();
+        let serverProviders = {};
+        let serverIdentityGoogle = false;
+        let directIdentityGoogle = false;
+
         try {
-          const res = await fetch("/.netlify/functions/auth?action=providers");
-          if (res.ok) {
-            const data = await res.json().catch(() => ({}));
-            if (data.providers && data.providers[p]) {
-              window.location.href = `/.netlify/functions/auth?provider=${encodeURIComponent(p)}&action=start`;
-              return;
-            }
+          const checks = [
+            fetch("/.netlify/functions/auth?action=providers")
+              .then(r => (r.ok ? r.json().catch(() => ({})) : {}))
+              .catch(() => ({}))
+          ];
+          // For Google, also probe Netlify Identity settings directly from the browser on the exact current origin
+          // so Google sign-in works even if the serverless function cannot self-fetch /.netlify/identity/settings
+          if (p === "google") {
+            checks.push(
+              fetch("/.netlify/identity/settings", { headers: { Accept: "application/json" } })
+                .then(r => (r.ok ? r.json().catch(() => ({})) : {}))
+                .catch(() => ({}))
+            );
           }
+          const [srvData, idData] = await Promise.all(checks);
+          serverProviders = (srvData && srvData.providers) || {};
+          serverIdentityGoogle = Boolean(srvData && srvData.identity && srvData.identity.google);
+          directIdentityGoogle = Boolean(idData && idData.external && idData.external.google);
         } catch (e) {}
+
+        state.authBusy = false;
+        const returnOrigin = (typeof window !== "undefined" && window.location && window.location.origin) ? window.location.origin : "";
+        const startUrl = `/.netlify/functions/auth?provider=${encodeURIComponent(p)}&action=start${returnOrigin ? `&returnOrigin=${encodeURIComponent(returnOrigin)}` : ""}`;
+
+        if (p === "google") {
+          const hasCustomGoogle = Boolean(serverProviders.google && !serverIdentityGoogle);
+          if (hasCustomGoogle) {
+            window.location.href = startUrl;
+            return;
+          }
+          if (directIdentityGoogle || serverIdentityGoogle) {
+            window.location.href = "/.netlify/identity/authorize?provider=google";
+            return;
+          }
+        } else if (serverProviders[p]) {
+          window.location.href = startUrl;
+          return;
+        }
       }
 
       // Provider OAuth keys not yet configured (or offline Canvas preview) — show clear setup + optional local preview sign-in
@@ -3477,8 +3978,9 @@
       }
 
       if (canCallCloudApi() && state.authToken) {
+        let updatedRemotely = false;
         try {
-          await fetch("/.netlify/functions/auth", {
+          const res = await fetch("/.netlify/functions/auth", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -3491,7 +3993,11 @@
               avatarUrl: nextAvatar
             })
           });
+          updatedRemotely = Boolean(res && res.ok);
         } catch (e) {}
+        if (!updatedRemotely) {
+          await directIdentityUpdateProfile({ token: state.authToken, nickname: nextNick, avatarUrl: nextAvatar });
+        }
       }
 
       persistCrate();
@@ -3517,6 +4023,8 @@
         render();
         return { ok: true, preview: true };
       }
+      let fallbackToDirect = false;
+      let errMsg = "";
       try {
         const res = await fetch("/.netlify/functions/auth", {
           method: "POST",
@@ -3524,22 +4032,47 @@
           body: JSON.stringify({ action: "recover", email: cleanEmail })
         });
         const data = await res.json().catch(() => ({}));
-        state.authBusy = false;
         if (res.ok && data.ok) {
+          state.authBusy = false;
           state.authInfoNotice = data.message || "If an account exists for that email, a reset link has been sent.";
           state.authPanelMode = "signin";
           render();
           return { ok: true, message: state.authInfoNotice };
         }
-        state.authError = data.error || "Could not send password reset email.";
-        render();
-        return { ok: false, error: state.authError };
+        if ([404, 500, 501, 502, 503].includes(res.status)) {
+          fallbackToDirect = true;
+          errMsg = data.error || "";
+        } else {
+          state.authBusy = false;
+          state.authError = data.error || "Could not send password reset email.";
+          render();
+          return { ok: false, error: state.authError };
+        }
       } catch (e) {
-        state.authBusy = false;
-        state.authError = "Network error while requesting password reset.";
-        render();
-        return { ok: false, error: state.authError };
+        fallbackToDirect = true;
+        errMsg = "Network error while requesting password reset.";
       }
+
+      if (fallbackToDirect) {
+        try {
+          const direct = await directIdentityRecover(cleanEmail);
+          state.authBusy = false;
+          if (direct.ok) {
+            state.authInfoNotice = direct.message;
+            state.authPanelMode = "signin";
+            render();
+            return { ok: true, message: state.authInfoNotice, source: "identity-direct" };
+          }
+          state.authError = direct.error || errMsg || "Could not send password reset email.";
+          render();
+          return { ok: false, error: state.authError };
+        } catch (e) {}
+      }
+
+      state.authBusy = false;
+      state.authError = errMsg || "Could not send password reset email.";
+      render();
+      return { ok: false, error: state.authError };
     }
 
     async function completeIdentityTokenAuth({ type = state.authActionType, token = state.authActionToken, password, nickname } = {}) {
@@ -3562,6 +4095,8 @@
       state.authBusy = true;
       state.authError = "";
       render();
+      let fallbackToDirect = false;
+      let errMsg = "";
       try {
         const res = await fetch("/.netlify/functions/auth", {
           method: "POST",
@@ -3575,36 +4110,79 @@
           })
         });
         const data = await res.json().catch(() => ({}));
-        state.authBusy = false;
         if (res.ok && data.ok && data.user && data.token) {
+          state.authBusy = false;
           state.authPanelMode = "signin";
           applySignedInUser(data.user, data.token, { refreshToken: data.refreshToken || "" });
           showToast(cleanType === "recovery" ? "Password updated & signed in!" : "Account verified & signed in!");
           return { ok: true, user: state.authUser };
         }
-        state.authError = data.error || "Verification link is invalid or expired.";
-        state.showAuthModal = true;
-        render();
-        return { ok: false, error: state.authError };
+        if ([404, 500, 501, 502, 503].includes(res.status)) {
+          fallbackToDirect = true;
+          errMsg = data.error || "";
+        } else {
+          state.authBusy = false;
+          state.authError = data.error || "Verification link is invalid or expired.";
+          state.showAuthModal = true;
+          render();
+          return { ok: false, error: state.authError };
+        }
       } catch (e) {
-        state.authBusy = false;
-        state.authError = "Could not verify link. Please try again.";
-        state.showAuthModal = true;
-        render();
-        return { ok: false, error: state.authError };
+        fallbackToDirect = true;
+        errMsg = "Could not verify link. Please try again.";
       }
+
+      if (fallbackToDirect) {
+        try {
+          const direct = await directIdentityVerify({
+            type: cleanType,
+            token: cleanTok,
+            password: rawPw || undefined,
+            nickname: cleanNick || undefined
+          });
+          state.authBusy = false;
+          if (direct.ok && direct.user && direct.token) {
+            state.authPanelMode = "signin";
+            applySignedInUser(direct.user, direct.token, { refreshToken: direct.refreshToken || "" });
+            showToast(cleanType === "recovery" ? "Password updated & signed in!" : "Account verified & signed in!");
+            return { ok: true, user: state.authUser, source: "identity-direct" };
+          }
+          state.authError = direct.error || errMsg || "Verification link is invalid or expired.";
+          state.showAuthModal = true;
+          render();
+          return { ok: false, error: state.authError };
+        } catch (e) {}
+      }
+
+      state.authBusy = false;
+      state.authError = errMsg || "Could not verify link. Please try again.";
+      state.showAuthModal = true;
+      render();
+      return { ok: false, error: state.authError };
     }
 
     function handleAuthOAuthHash() {
       try {
+        const searchParams = new URLSearchParams(window.location.search || "");
+        const queryErr = searchParams.get("error_description") || searchParams.get("error");
+        if (queryErr && (!window.location.hash || window.location.hash.length < 2)) {
+          state.authError = queryErr;
+          state.showAuthModal = true;
+          try {
+            searchParams.delete("error");
+            searchParams.delete("error_description");
+            const cleanQs = searchParams.toString();
+            window.history.replaceState(null, "", window.location.pathname + (cleanQs ? `?${cleanQs}` : ""));
+          } catch (e) {}
+          return true;
+        }
+
         const hash = window.location.hash || "";
         if (!hash || hash.length < 2) return false;
 
         // 1. Endgroove custom OAuth callback (#auth=<base64url>)
         if (hash.startsWith("#auth=")) {
-          const b64 = hash.slice("#auth=".length).replace(/-/g, "+").replace(/_/g, "/");
-          const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
-          const decoded = JSON.parse(atob(b64 + pad));
+          const decoded = decodeBase64UrlJson(hash.slice("#auth=".length));
           if (decoded && decoded.error) {
             state.authError = decoded.error;
             state.showAuthModal = true;
@@ -3636,23 +4214,12 @@
         if (accessTok) {
           window.history.replaceState(null, "", window.location.pathname + window.location.search);
           if (canCallCloudApi()) {
-            fetch("/.netlify/functions/auth", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessTok}` },
-              body: JSON.stringify({ action: "me", token: accessTok, refreshToken: refreshTok })
-            })
-              .then(r => r.json().then(d => ({ ok: r.ok, d })))
-              .then(({ ok, d }) => {
-                if (ok && d && d.ok && d.user) {
-                  applySignedInUser(d.user, d.token || accessTok, { carryGuestShelf: true, silent: true, refreshToken: d.refreshToken || refreshTok });
-                  showToast(`Signed in via Netlify Identity as ${d.user.nickname || d.user.name}`);
-                } else {
-                  state.authError = (d && d.error) || "Could not complete Netlify Identity sign-in.";
-                  state.showAuthModal = true;
-                  render();
-                }
-              })
-              .catch(() => {});
+            completeNetlifyIdentityAccessToken(accessTok, refreshTok);
+          } else {
+            const jwtUser = decodeIdentityJwtFallback(accessTok);
+            if (jwtUser) {
+              applySignedInUser(jwtUser, accessTok, { carryGuestShelf: true, silent: true, refreshToken: refreshTok });
+            }
           }
           return true;
         }
@@ -3702,7 +4269,7 @@
             following: state.following,
             sharedFeed: state.sharedFeed.slice(0, 50),
             streamingService: state.streamingService,
-            importedAlbums: state.importedAlbums
+            importedAlbums: compactImportedAlbumsMap(state.importedAlbums)
           })
         });
         state.syncStatus = res.ok ? "synced" : "local";
@@ -4069,6 +4636,14 @@
         }
       } catch (e) {}
       handleAuthOAuthHash();
+      handleDiscogsOAuthHash();
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("hashchange", () => {
+          const authHandled = handleAuthOAuthHash();
+          const discogsHandled = handleDiscogsOAuthHash();
+          if (authHandled || discogsHandled) render();
+        });
+      }
       if (!loadedFromHash) {
         try {
           const sessionUser = state.authUser || loadAuthSessionLocal();
@@ -5114,7 +5689,10 @@
           if (res.status !== 404) {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
-              throw new Error(data.error || `Discogs API error (${res.status})`);
+              const apiErr = new Error(data.error || `Discogs API error (${res.status})`);
+              apiErr.status = res.status;
+              apiErr.retryAfter = Number(data.retryAfter || (res.headers && res.headers.get && res.headers.get("retry-after")) || 0) || 0;
+              throw apiErr;
             }
             return data;
           }
@@ -5142,15 +5720,27 @@
         const res = await fetch(`https://api.discogs.com/users/${u}/collection/folders/0/releases?${qs}`);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          let msg = data.message || `Discogs import failed (${res.status})`;
           if (res.status === 401 || res.status === 403) {
-            throw new Error("Collection is private—connect your Discogs Personal Access Token to import.");
+            msg = "Collection is private—connect your Discogs Personal Access Token to import.";
+          } else if (res.status === 404) {
+            msg = `Discogs user "${payload.username}" not found.`;
+          } else if (res.status === 429) {
+            msg = "Discogs rate limit reached — pausing briefly before continuing.";
           }
-          if (res.status === 404) {
-            throw new Error(`Discogs user "${payload.username}" not found.`);
-          }
-          throw new Error(data.message || `Discogs import failed (${res.status})`);
+          const apiErr = new Error(msg);
+          apiErr.status = res.status;
+          apiErr.retryAfter = Number((res.headers && res.headers.get && res.headers.get("retry-after")) || 0) || 0;
+          throw apiErr;
         }
-        return { ok: true, pagination: data.pagination, releases: data.releases || [] };
+        const rlRemRaw = res.headers && res.headers.get ? res.headers.get("x-discogs-ratelimit-remaining") : null;
+        const rlRem = rlRemRaw !== null && rlRemRaw !== "" && Number.isFinite(Number(rlRemRaw)) ? Number(rlRemRaw) : null;
+        return {
+          ok: true,
+          pagination: data.pagination,
+          releases: data.releases || [],
+          rateLimit: { remaining: rlRem }
+        };
       }
 
       if (payload.action === "add") {
@@ -5158,13 +5748,32 @@
         const folderId = payload.folderId || 1;
         const relId = encodeURIComponent(payload.releaseId);
         try {
+          if (payload.allowDuplicate !== true) {
+            const checkRes = await fetch(
+              `https://api.discogs.com/users/${u}/collection/releases/${relId}?${tokenParam}`
+            ).catch(() => null);
+            if (checkRes && checkRes.ok) {
+              const checkData = await checkRes.json().catch(() => ({}));
+              const existing = Array.isArray(checkData.releases) ? checkData.releases : [];
+              if (existing.length > 0) {
+                const first = existing[0] || {};
+                return {
+                  ok: true,
+                  alreadyInCollection: true,
+                  instanceId: first.instance_id || null,
+                  resourceUrl: first.resource_url || "",
+                  existingCount: existing.length
+                };
+              }
+            }
+          }
           const res = await fetch(
             `https://api.discogs.com/users/${u}/collection/folders/${folderId}/releases/${relId}?${tokenParam}`,
             { method: "POST" }
           );
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.message || `Discogs returned ${res.status}`);
-          return { ok: true, instanceId: data.instance_id, resourceUrl: data.resource_url };
+          return { ok: true, alreadyInCollection: false, instanceId: data.instance_id, resourceUrl: data.resource_url };
         } catch (err) {
           throw new Error("Direct browser write blocked by Discogs CORS—deploy to Netlify to add directly via server proxy.");
         }
@@ -5301,6 +5910,7 @@
           releaseUrl: `https://www.discogs.com/release/${relId}`,
           marketplaceUrl: `https://www.discogs.com/sell/release/${relId}?ev=rb`,
           releaseId: relId,
+          masterId,
           releaseLabel: `${labelName} ${catno} [r${relId}]`
         },
         appleMusic: {
@@ -5333,29 +5943,63 @@
           if (rid) curatedByReleaseId[String(rid)] = aid;
         });
 
+        const fastTestTimers = Boolean(typeof window !== "undefined" && window.__ENDGROOVE_TEST_FAST_TIMERS__);
+        const sleepMs = (ms) => fastTestTimers ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
+
         let page = 1;
         let totalPages = 1;
+        let totalItems = 0;
         let importedCount = 0;
         let totalFetched = 0;
-        const maxPages = 3; // Up to 300 records in one smooth pass
+        let duplicateCopies = 0;
+        const maxPages = 200; // Full Discogs collection import (up to 20,000 records)
+        const seenInRun = new Set();
+        const preExistingCrateIds = [...state.crateIds];
+        const existingCrateSet = new Set(preExistingCrateIds);
+        const existingDiscogsSet = new Set(state.discogsCollectionIds);
+        const newlyAddedIds = [];
 
         while (page <= totalPages && page <= maxPages) {
+          const effectivePages = Math.min(totalPages, maxPages);
           state.discogsBusyText = page === 1
             ? `Importing @${targetUser} from Discogs…`
-            : `Importing page ${page} of ${Math.min(totalPages, maxPages)}…`;
+            : `Importing page ${page} of ${effectivePages} (${totalFetched}${totalItems ? ` / ${totalItems}` : ""} records)…`;
           render();
 
           const useOwnAuth = state.discogsUsername && state.discogsUsername.toLowerCase() === targetUser.toLowerCase();
-          const data = await callDiscogsApi({
-            action: "import",
-            username: targetUser,
-            ...(useOwnAuth ? getDiscogsAuthPayload() : {}),
-            page,
-            perPage: 100
-          });
+          let data = null;
+          let lastErr = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              data = await callDiscogsApi({
+                action: "import",
+                username: targetUser,
+                ...(useOwnAuth ? getDiscogsAuthPayload() : {}),
+                page,
+                perPage: 100
+              });
+              lastErr = null;
+              break;
+            } catch (err) {
+              lastErr = err;
+              const status = Number(err && err.status) || 0;
+              const isRetryable = status === 429 || status >= 500 || /rate limit|429|timeout|network|failed to fetch/i.test(String(err && err.message || ""));
+              if (!isRetryable || attempt >= 3) {
+                throw err;
+              }
+              const waitSec = err && err.retryAfter ? Math.min(15, Math.max(1.5, Number(err.retryAfter))) : (attempt + 1) * 2;
+              state.discogsBusyText = `Discogs rate limit — pausing ${Math.ceil(waitSec)}s before page ${page} of ${effectivePages}…`;
+              render();
+              await sleepMs(Math.round(waitSec * 1000));
+            }
+          }
+          if (lastErr) throw lastErr;
 
           const releases = Array.isArray(data.releases) ? data.releases : [];
-          totalPages = (data.pagination && data.pagination.pages) ? data.pagination.pages : 1;
+          if (data.pagination) {
+            if (Number(data.pagination.pages) > 0) totalPages = Number(data.pagination.pages);
+            if (Number(data.pagination.items) > 0) totalItems = Number(data.pagination.items);
+          }
           totalFetched += releases.length;
 
           releases.forEach(item => {
@@ -5367,36 +6011,65 @@
             if (!albumId) {
               const built = buildAlbumFromDiscogsItem(item);
               albumId = built.id;
-              state.importedAlbums[albumId] = built;
-              ALBUMS[albumId] = built;
+              if (!state.importedAlbums[albumId] || !state.importedAlbums[albumId].storyLoaded) {
+                state.importedAlbums[albumId] = built;
+                ALBUMS[albumId] = built;
+              }
             }
 
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
             }
-            if (!state.discogsCollectionIds.includes(albumId)) {
+            if (seenInRun.has(albumId)) {
+              duplicateCopies += 1;
+            } else {
+              seenInRun.add(albumId);
+            }
+            if (!existingDiscogsSet.has(albumId)) {
+              existingDiscogsSet.add(albumId);
               state.discogsCollectionIds.push(albumId);
             }
-            if (!state.crateIds.includes(albumId)) {
-              state.crateIds.unshift(albumId);
+            if (!existingCrateSet.has(albumId)) {
+              existingCrateSet.add(albumId);
+              newlyAddedIds.push(albumId);
               importedCount += 1;
             }
           });
 
+          // If Discogs returned an empty page before reaching totalPages, stop cleanly
+          if (releases.length === 0) break;
+
+          // Checkpoint local progress every 5 pages on large libraries (preserving newest-first Discogs order)
+          if (page % 5 === 0 && newlyAddedIds.length > 0) {
+            state.crateIds = [...newlyAddedIds, ...preExistingCrateIds];
+            saveLocalShelfFor(state.username);
+          }
+
           page += 1;
           if (page <= totalPages && page <= maxPages) {
-            await new Promise(r => setTimeout(r, 650));
+            const remaining = data.rateLimit && data.rateLimit.remaining !== null && data.rateLimit.remaining !== undefined
+              ? Number(data.rateLimit.remaining)
+              : null;
+            const paceMs = remaining !== null && remaining <= 3
+              ? 2200
+              : (remaining !== null && remaining <= 10 ? 1100 : 350);
+            await sleepMs(paceMs);
           }
+        }
+
+        if (newlyAddedIds.length > 0) {
+          state.crateIds = [...newlyAddedIds, ...preExistingCrateIds];
         }
 
         state.showDiscogsConnect = false;
         persistCrate();
+        const dupNote = duplicateCopies > 0 ? ` (${duplicateCopies} duplicate ${duplicateCopies === 1 ? "copy" : "copies"} grouped)` : "";
         if (totalFetched === 0) {
           showToast(`No records found in @${targetUser}'s Discogs collection`);
         } else if (importedCount > 0) {
-          showToast(`Imported ${importedCount} ${importedCount === 1 ? "record" : "records"} from @${targetUser} on Discogs`);
+          showToast(`Imported ${importedCount} ${importedCount === 1 ? "record" : "records"} from @${targetUser} on Discogs${dupNote}`);
         } else {
-          showToast(`Shelf is already up to date with @${targetUser} (${totalFetched} checked)`);
+          showToast(`Shelf is already up to date with @${targetUser} (${totalFetched} checked${dupNote})`);
         }
       } catch (err) {
         showToast(err.message || "Discogs import failed");
@@ -5405,6 +6078,18 @@
         state.discogsBusyText = "";
         render();
       }
+    }
+
+    function isReleaseIdSyncedToDiscogs(releaseId) {
+      const target = String(releaseId || "").trim();
+      if (!target) return "";
+      for (const syncedId of state.discogsCollectionIds) {
+        const a = ALBUMS[syncedId];
+        if (a && a.discogs && String(a.discogs.releaseId || "").trim() === target) {
+          return syncedId;
+        }
+      }
+      return "";
     }
 
     async function toggleDiscogsCollection(albumId) {
@@ -5423,8 +6108,25 @@
 
       const idx = state.discogsCollectionIds.indexOf(albumId);
       const isAdding = idx === -1;
+
+      if (isAdding) {
+        const existingSyncedId = isReleaseIdSyncedToDiscogs(album.discogs.releaseId);
+        if (existingSyncedId) {
+          if (!state.discogsCollectionIds.includes(albumId)) {
+            state.discogsCollectionIds.unshift(albumId);
+          }
+          if (state.discogsInstanceMap[existingSyncedId] && !state.discogsInstanceMap[albumId]) {
+            state.discogsInstanceMap[albumId] = state.discogsInstanceMap[existingSyncedId];
+          }
+          persistCrate();
+          showToast(`"${album.title}" is already in your Discogs collection — skipped duplicate`);
+          render();
+          return;
+        }
+      }
+
       state.discogsBusy = true;
-      state.discogsBusyText = isAdding ? "Adding to Discogs…" : "Removing from Discogs…";
+      state.discogsBusyText = isAdding ? "Checking & adding to Discogs…" : "Removing from Discogs…";
       render();
 
       try {
@@ -5436,12 +6138,18 @@
             releaseId: album.discogs.releaseId,
             folderId: 1
           });
-          state.discogsCollectionIds.unshift(albumId);
+          if (!state.discogsCollectionIds.includes(albumId)) {
+            state.discogsCollectionIds.unshift(albumId);
+          }
           if (res.instanceId) {
             state.discogsInstanceMap[albumId] = String(res.instanceId);
           }
           persistCrate();
-          showToast(`Added "${album.title}" to @${state.discogsUsername} on Discogs`);
+          if (res.alreadyInCollection) {
+            showToast(`"${album.title}" is already on Discogs — linked without adding a duplicate`);
+          } else {
+            showToast(`Added "${album.title}" to @${state.discogsUsername} on Discogs`);
+          }
         } else {
           const instanceId = state.discogsInstanceMap[albumId];
           if (instanceId) {
@@ -5501,12 +6209,40 @@
       }
       if (state.discogsBusy) return;
 
-      const toAdd = targetIds.filter(id =>
-        ALBUMS[id] && ALBUMS[id].discogs && ALBUMS[id].discogs.releaseId && !state.discogsCollectionIds.includes(id)
-      );
+      const syncedReleaseIds = new Set();
+      state.discogsCollectionIds.forEach(sid => {
+        const rel = String(ALBUMS[sid]?.discogs?.releaseId || "").trim();
+        if (rel) syncedReleaseIds.add(rel);
+      });
+
+      const queuedReleaseIds = new Set();
+      const toAdd = [];
+      let skippedDuplicates = 0;
+
+      for (const id of targetIds) {
+        const album = ALBUMS[id];
+        const relId = String(album?.discogs?.releaseId || "").trim();
+        if (!album || !relId) continue;
+        if (state.discogsCollectionIds.includes(id) || syncedReleaseIds.has(relId)) {
+          if (!state.discogsCollectionIds.includes(id)) {
+            state.discogsCollectionIds.unshift(id);
+          }
+          skippedDuplicates += 1;
+          continue;
+        }
+        if (queuedReleaseIds.has(relId)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        queuedReleaseIds.add(relId);
+        toAdd.push(id);
+      }
+
       if (toAdd.length === 0) {
-        showToast("All selected albums are already synced to Discogs");
-        return;
+        persistCrate();
+        showToast("All selected albums are already synced to Discogs — no duplicates sent");
+        render();
+        return { addedCount: 0, skippedDuplicates };
       }
 
       state.discogsBusy = true;
@@ -5527,28 +6263,39 @@
               releaseId: album.discogs.releaseId,
               folderId: 1
             });
-            state.discogsCollectionIds.unshift(id);
+            if (!state.discogsCollectionIds.includes(id)) {
+              state.discogsCollectionIds.unshift(id);
+            }
             if (res.instanceId) {
               state.discogsInstanceMap[id] = String(res.instanceId);
             }
-            addedCount += 1;
+            if (res.alreadyInCollection) {
+              skippedDuplicates += 1;
+            } else {
+              addedCount += 1;
+            }
           } catch (err) {
             if (!firstError) firstError = err.message || "Discogs error";
             if (firstError.includes("CORS")) break;
           }
-          if (i < toAdd.length - 1) {
+          if (i < toAdd.length - 1 && !(typeof window !== "undefined" && window.__ENDGROOVE_TEST_FAST_TIMERS__)) {
             await new Promise(r => setTimeout(r, 1100));
           }
         }
         persistCrate();
         state.selectedCrateIds = [];
-        if (addedCount > 0 && !firstError) {
+        if (addedCount > 0 && skippedDuplicates > 0 && !firstError) {
+          showToast(`Added ${addedCount} to @${state.discogsUsername} (${skippedDuplicates} already on Discogs — skipped duplicates)`);
+        } else if (addedCount === 0 && skippedDuplicates > 0 && !firstError) {
+          showToast(`All ${skippedDuplicates} already in @${state.discogsUsername} on Discogs — no duplicates added`);
+        } else if (addedCount > 0 && !firstError) {
           showToast(`Added ${addedCount} ${addedCount === 1 ? "album" : "albums"} to @${state.discogsUsername} on Discogs`);
         } else if (addedCount > 0 && firstError) {
           showToast(`Added ${addedCount}/${toAdd.length} (${firstError})`);
         } else {
           showToast(firstError || "Could not add to Discogs");
         }
+        return { addedCount, skippedDuplicates, error: firstError };
       } finally {
         state.discogsBusy = false;
         state.discogsBusyText = "";
@@ -5556,31 +6303,352 @@
       }
     }
 
+    function escapeCsvCell(val) {
+      const s = String(val === undefined || val === null ? "" : val);
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function buildShelfCsv(targetIds) {
+      const ids = Array.isArray(targetIds) && targetIds.length > 0 ? targetIds : state.crateIds;
+      const list = ids.map(id => ALBUMS[id]).filter(Boolean);
+      const header = [
+        "Artist",
+        "Title",
+        "Label",
+        "Catalog#",
+        "Year",
+        "Genre",
+        "Format",
+        "Crate",
+        "Rating",
+        "Release_id",
+        "Master_id",
+        "On_Discogs",
+        "Discogs_URL",
+        "Cover_URL"
+      ];
+      const rows = list.map(a => {
+        const crateId = getAlbumCrateId(a.id);
+        const crateObj = crateId ? getCrateById(crateId) : null;
+        const rating = getAlbumRating(a.id);
+        const onDiscogs = state.discogsCollectionIds.includes(a.id) ? "Yes" : "No";
+        const formatVal = (a.pressing && a.pressing.format) || "Vinyl, LP, Album";
+        const coverVal = (a.cover && /^https?:\/\//i.test(a.cover)) ? a.cover : "";
+        return [
+          escapeCsvCell(a.artist),
+          escapeCsvCell(a.title),
+          escapeCsvCell(a.label),
+          escapeCsvCell(a.catalogNo),
+          escapeCsvCell(a.year && a.year !== "Unknown" ? a.year : ""),
+          escapeCsvCell(a.genre),
+          escapeCsvCell(formatVal),
+          escapeCsvCell(crateObj ? crateObj.name : ""),
+          escapeCsvCell(rating > 0 ? rating : ""),
+          escapeCsvCell((a.discogs && a.discogs.releaseId) || ""),
+          escapeCsvCell((a.discogs && a.discogs.masterId) || ""),
+          escapeCsvCell(onDiscogs),
+          escapeCsvCell((a.discogs && a.discogs.releaseUrl) || ""),
+          escapeCsvCell(coverVal)
+        ].join(",");
+      });
+      const csv = "\uFEFF" + [header.join(","), ...rows].join("\r\n");
+      return { csv, count: list.length, header, rows };
+    }
+
+    function exportShelfToCsv(targetIds) {
+      const { csv, count } = buildShelfCsv(targetIds);
+      if (count === 0) {
+        showToast("No records on your shelf to export");
+        return null;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const userSlug = sanitizeUsername(state.username || (state.authUser && state.authUser.handle) || "");
+      const filename = userSlug ? `endgroove-shelf-${userSlug}-${today}.csv` : `endgroove-shelf-${today}.csv`;
+      try {
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) {}
+      showToast(`Exported ${count} ${count === 1 ? "record" : "records"} to ${filename}`);
+      return { csv, count, filename };
+    }
+
     function exportDiscogsCsv(targetIds) {
-      const list = (targetIds || []).map(id => ALBUMS[id]).filter(Boolean);
-      if (list.length === 0) return;
-      const esc = (v) => `"${String(v || "").replace(/"/g, '""')}"`;
-      const header = ["Artist", "Title", "Label", "Catalog#", "Format", "Release_id", "Discogs_URL"];
-      const rows = list.map(a => [
-        esc(a.artist),
-        esc(a.title),
-        esc(a.label),
-        esc(a.catalogNo),
-        esc("Vinyl, LP, Album"),
-        esc(a.discogs.releaseId || ""),
-        esc(a.discogs.releaseUrl || "")
-      ].join(","));
-      const csv = [header.join(","), ...rows].join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "endgroove-discogs-import.csv";
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`Exported ${list.length} ${list.length === 1 ? "record" : "records"} as Discogs CSV`);
+      return exportShelfToCsv(targetIds);
+    }
+
+    function parseCsvText(rawText) {
+      let text = String(rawText || "");
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i += 1;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            row.push(field);
+            field = "";
+          } else if (ch === "\r") {
+            if (text[i + 1] === "\n") i += 1;
+            row.push(field);
+            field = "";
+            if (row.some(cell => String(cell || "").trim() !== "")) rows.push(row);
+            row = [];
+          } else if (ch === "\n") {
+            row.push(field);
+            field = "";
+            if (row.some(cell => String(cell || "").trim() !== "")) rows.push(row);
+            row = [];
+          } else {
+            field += ch;
+          }
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        if (row.some(cell => String(cell || "").trim() !== "")) rows.push(row);
+      }
+      return rows;
+    }
+
+    function normalizeCsvHeaderKey(h) {
+      return String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+    }
+
+    function normalizeArtistTitleKey(artist, title) {
+      const cleanA = String(artist || "").replace(/\s*\(\d+\)$/, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const cleanT = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      return cleanA && cleanT ? `${cleanA}||${cleanT}` : "";
+    }
+
+    function parseDiscogsIdFromUrl(url, kind) {
+      const m = String(url || "").match(new RegExp(`/${kind}/(\\d+)`, "i"));
+      return m ? m[1] : "";
+    }
+
+    function importShelfFromCsvText(csvText) {
+      const matrix = parseCsvText(csvText);
+      if (matrix.length < 2) {
+        showToast("CSV file is empty or missing data rows");
+        return { ok: false, addedCount: 0, skippedCount: 0, cratesCreated: 0, error: "CSV file is empty or missing data rows" };
+      }
+
+      const rawHeaders = matrix[0];
+      const headerMap = {};
+      rawHeaders.forEach((h, idx) => {
+        const key = normalizeCsvHeaderKey(h);
+        if (key && headerMap[key] === undefined) headerMap[key] = idx;
+      });
+
+      const pick = (row, aliases) => {
+        for (const alias of aliases) {
+          const idx = headerMap[alias];
+          if (idx !== undefined && row[idx] !== undefined) {
+            const val = String(row[idx]).trim();
+            if (val !== "") return val;
+          }
+        }
+        return "";
+      };
+
+      const hasRecognizedCols =
+        headerMap.title !== undefined ||
+        headerMap.album !== undefined ||
+        headerMap.artist !== undefined ||
+        headerMap.releaseid !== undefined;
+      if (!hasRecognizedCols) {
+        showToast("CSV must include Artist and Title columns");
+        return { ok: false, addedCount: 0, skippedCount: 0, cratesCreated: 0, error: "CSV must include Artist and Title columns" };
+      }
+
+      // Build lookup indexes for existing albums (including curated classics)
+      const byReleaseId = {};
+      const byArtistTitle = {};
+      Object.values(ALBUMS).forEach(a => {
+        if (!a) return;
+        const rid = String(a.discogs?.releaseId || "").trim();
+        if (rid && !byReleaseId[rid]) byReleaseId[rid] = a.id;
+        const atKey = normalizeArtistTitleKey(a.artist, a.title);
+        if (atKey && !byArtistTitle[atKey]) byArtistTitle[atKey] = a.id;
+      });
+
+      const ensureCrateByName = (rawName) => {
+        const clean = String(rawName || "").trim().replace(/\s+/g, " ").slice(0, 32);
+        if (!clean) return null;
+        const lower = clean.toLowerCase();
+        if (["uncategorized", "all", "none", "unassigned", "uncrated"].includes(lower)) return null;
+        const existing = state.crates.find(c => c.name.toLowerCase() === lower);
+        if (existing) return { crate: existing, created: false };
+        const created = { id: slugifyCrateId(clean), name: clean };
+        state.crates.push(created);
+        return { crate: created, created: true };
+      };
+
+      const newlyAddedIds = [];
+      let addedCount = 0;
+      let skippedCount = 0;
+      let cratesCreated = 0;
+      let ratingsApplied = 0;
+      const seenInBatch = new Set();
+
+      for (let r = 1; r < matrix.length; r++) {
+        const row = matrix[r];
+        const rawArtist = pick(row, ["artist", "artists", "performer"]);
+        const artist = rawArtist.replace(/\s*\(\d+\)$/, "").trim() || "Unknown Artist";
+        const title = pick(row, ["title", "album", "release", "record"]);
+        const discogsUrl = pick(row, ["discogsurl", "releaseurl", "url"]);
+        const releaseId = pick(row, ["releaseid", "discogsid"]).replace(/[^0-9]/g, "") || parseDiscogsIdFromUrl(discogsUrl, "release");
+        const masterId = pick(row, ["masterid"]).replace(/[^0-9]/g, "") || parseDiscogsIdFromUrl(discogsUrl, "master");
+        if (!title && !releaseId) continue;
+
+        const label = pick(row, ["label", "recordlabel"]) || "Independent";
+        const catalogNo = pick(row, ["catalog", "catalogno", "catno", "catalognumber"]) || (releaseId ? `r${releaseId}` : "—");
+        const yearRaw = pick(row, ["year", "released", "releaseyear"]);
+        const yearMatch = yearRaw.match(/\b(19\d\d|20\d\d)\b/);
+        const year = yearMatch ? yearMatch[1] : (yearRaw || "Unknown");
+        const genre = pick(row, ["genre", "genres", "style"]) || "Vinyl LP";
+        const format = pick(row, ["format", "formats", "media"]) || "Vinyl, LP, Album";
+        const crateName = pick(row, ["crate", "collectionfolder", "folder", "shelf"]);
+        const ratingRaw = Number(pick(row, ["rating", "score", "stars"]));
+        const rating = Number.isInteger(ratingRaw) && ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : 0;
+        const onDiscogsRaw = pick(row, ["ondiscogs", "synced", "indiscogs"]).toLowerCase();
+        const isDiscogsCsv = headerMap.collectionfolder !== undefined || headerMap.dateadded !== undefined || headerMap.collectionmediacondition !== undefined;
+        const onDiscogs = ["yes", "true", "1", "y"].includes(onDiscogsRaw) || (isDiscogsCsv && Boolean(releaseId));
+        const coverRaw = pick(row, ["coverurl", "cover", "imageurl", "image"]);
+        const cover = /^https?:\/\//i.test(coverRaw) ? coverRaw : VINYL_FALLBACK_SVG;
+
+        const atKey = normalizeArtistTitleKey(artist, title || `Release #${releaseId}`);
+        let albumId = (releaseId && byReleaseId[releaseId]) || (atKey && byArtistTitle[atKey]) || "";
+
+        if (!albumId) {
+          const slugBase = `${artist}-${title || releaseId}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "record";
+          albumId = releaseId ? `discogs-${releaseId}` : `csv-${slugBase}-${localHashPassword(artist, title || String(r))}`;
+          const finalTitle = title || `Discogs Release #${releaseId}`;
+          const built = normalizeAlbum({
+            id: albumId,
+            title: finalTitle,
+            artist,
+            year,
+            label,
+            catalogNo,
+            genre,
+            cover,
+            accent: "#f59e0b",
+            tagline: `${format} · ${label} (${catalogNo})`,
+            story: `Imported from CSV (${label}, catalog ${catalogNo}${year !== "Unknown" ? `, ${year}` : ""}). Pressing format: ${format}.`,
+            historicalImportance: releaseId ? `Cataloged on Discogs under release #${releaseId}${masterId ? ` (Master #${masterId})` : ""}.` : `Imported into your Endgroove shelf from CSV.`,
+            titleOrigin: `Released by ${artist} on ${label}${year !== "Unknown" ? ` in ${year}` : ""}.`,
+            genreInfluence: `Filed under ${genre}.`,
+            recordingNotes: `Pressing format: ${format}.`,
+            personnel: [{ name: artist, role: "Primary Artist", note: "Imported from CSV" }],
+            tracks: [],
+            pressing: { format, notes: `${label} (${catalogNo})` },
+            discogs: {
+              releaseId: releaseId || "",
+              masterId: masterId || "",
+              releaseUrl: discogsUrl || (releaseId ? `https://www.discogs.com/release/${releaseId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(artist + " " + finalTitle)}&type=release`),
+              masterUrl: masterId ? `https://www.discogs.com/master/${masterId}` : ""
+            }
+          });
+          ALBUMS[albumId] = built;
+          state.importedAlbums[albumId] = built;
+          if (releaseId) byReleaseId[releaseId] = albumId;
+          if (atKey) byArtistTitle[atKey] = albumId;
+        }
+
+        if (seenInBatch.has(albumId) || state.crateIds.includes(albumId)) {
+          skippedCount += 1;
+        } else {
+          seenInBatch.add(albumId);
+          newlyAddedIds.push(albumId);
+          addedCount += 1;
+        }
+
+        if (crateName) {
+          const cRes = ensureCrateByName(crateName);
+          if (cRes && cRes.crate) {
+            if (cRes.created) cratesCreated += 1;
+            if (!state.albumCrateMap[albumId]) {
+              state.albumCrateMap[albumId] = cRes.crate.id;
+            }
+          }
+        }
+
+        if (rating > 0 && !getAlbumRating(albumId)) {
+          state.albumRatings[albumId] = rating;
+          ratingsApplied += 1;
+        }
+
+        if (onDiscogs && releaseId && !state.discogsCollectionIds.includes(albumId)) {
+          state.discogsCollectionIds.unshift(albumId);
+        }
+      }
+
+      if (newlyAddedIds.length > 0) {
+        state.crateIds = newlyAddedIds.concat(state.crateIds);
+      }
+
+      if (addedCount > 0 || cratesCreated > 0 || ratingsApplied > 0) {
+        persistCrate();
+      }
+      render();
+
+      const parts = [];
+      if (addedCount > 0) parts.push(`Imported ${addedCount} ${addedCount === 1 ? "record" : "records"} from CSV`);
+      else parts.push("No new records imported");
+      const meta = [];
+      if (skippedCount > 0) meta.push(`${skippedCount} duplicate${skippedCount === 1 ? "" : "s"} skipped`);
+      if (cratesCreated > 0) meta.push(`${cratesCreated} crate${cratesCreated === 1 ? "" : "s"} created`);
+      showToast(meta.length > 0 ? `${parts[0]} (${meta.join(", ")})` : parts[0]);
+
+      return { ok: true, addedCount, skippedCount, cratesCreated, ratingsApplied };
+    }
+
+    async function importShelfFromCsvFile(file) {
+      if (!file) return { ok: false, error: "No file selected" };
+      try {
+        const text = typeof file.text === "function"
+          ? await file.text()
+          : await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.onerror = () => reject(new Error("Could not read CSV file"));
+              reader.readAsText(file);
+            });
+        return importShelfFromCsvText(text);
+      } catch (err) {
+        showToast(err.message || "Could not read CSV file");
+        return { ok: false, error: err.message || "Could not read CSV file" };
+      }
+    }
+
+    function triggerShelfCsvImportPicker() {
+      const inp = document.getElementById("shelf-csv-file-input");
+      if (!inp) return;
+      inp.value = "";
+      inp.click();
     }
 
     function toggleSampleClassicDraft(albumId) {
@@ -7478,20 +8546,20 @@
       return `
         <div id="auth-providers-panel" class="space-y-2.5">
           <div class="space-y-2">
-            <button type="button" data-auth-provider="apple" class="auth-social-btn auth-btn-apple w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition cursor-pointer">
+            <button type="button" data-auth-provider="apple" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-apple w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
               <span>Continue with Apple</span>
             </button>
-            <button type="button" data-auth-provider="google" class="auth-social-btn auth-btn-google w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition cursor-pointer">
+            <button type="button" data-auth-provider="google" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-google w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
                 <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
               </svg>
-              <span>Continue with Google</span>
+              <span>${state.authBusy ? 'Connecting…' : 'Continue with Google'}</span>
             </button>
-            <button type="button" data-auth-provider="facebook" class="auth-social-btn auth-btn-facebook w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition cursor-pointer">
+            <button type="button" data-auth-provider="facebook" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-facebook w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
               <span>Continue with Facebook</span>
             </button>
@@ -7948,6 +9016,10 @@
                 <button type="button" id="empty-import-discogs-btn" class="w-full px-4 py-2 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-semibold transition">
                   Import My Discogs Collection
                 </button>
+                <button type="button" id="empty-import-csv-btn" class="w-full px-4 py-2 rounded-full bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition inline-flex items-center justify-center gap-1.5">
+                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>Import Shelf from CSV</span>
+                </button>
                 <button type="button" id="empty-open-samples-btn" class="w-full px-4 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-medium transition">
                   Add Sample Classic LPs in Settings
                 </button>
@@ -7974,14 +9046,18 @@
                 </button>
                 <span class="text-[11px] text-zinc-400">${selectedVisible.length > 0 ? `${selectedVisible.length} selected` : `${unsyncedCount} not yet in Discogs`}</span>
               </div>
-              <div class="grid grid-cols-5 gap-2">
-                <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy ? 'disabled' : ''} class="col-span-3 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
-                  <i data-lucide="${state.discogsBusy ? 'loader-2' : 'layers'}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
-                  <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (selectedVisible.length > 0 ? `Add ${selectedVisible.length} to Discogs` : `Add All (${visibleIds.length}) to Discogs`)}</span>
-                </button>
-                <button type="button" id="export-discogs-csv-btn" class="col-span-2 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
+              <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                <i data-lucide="${state.discogsBusy ? 'loader-2' : 'layers'}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (selectedVisible.length > 0 ? `Add ${selectedVisible.length} to Discogs` : `Add All (${visibleIds.length}) to Discogs`)}</span>
+              </button>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="export-discogs-csv-btn" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
                   <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">CSV</span>
+                  <span class="truncate">${selectedVisible.length > 0 ? `Export CSV (${selectedVisible.length})` : 'Export CSV'}</span>
+                </button>
+                <button type="button" id="import-shelf-csv-btn" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span class="truncate">Import CSV</span>
                 </button>
               </div>
               ${selectedVisible.length > 0 ? `
@@ -8428,6 +9504,32 @@
                   <span>Or Sign in with Discogs OAuth</span>
                 </button>
               `}
+            </div>
+
+            <!-- 2b. Shelf CSV Backup (Export & Import) -->
+            <div id="settings-csv-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Shelf CSV Backup</span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-800 text-zinc-400">
+                  ${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'}
+                </span>
+              </div>
+              <p class="text-[11px] text-zinc-400 leading-snug">
+                Export your entire shelf (including crates, ratings, and Discogs IDs) to CSV, or import an Endgroove or Discogs Collection CSV file.
+              </p>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="settings-export-csv-btn" ${state.crateIds.length === 0 ? 'disabled' : ''} class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${state.crateIds.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}">
+                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span>Export CSV</span>
+                </button>
+                <button type="button" id="settings-import-csv-btn" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-semibold transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span>Import CSV</span>
+                </button>
+              </div>
             </div>
 
             <!-- 3. Connected Streaming App -->
@@ -9565,8 +10667,28 @@
             return a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q) || a.label.toLowerCase().includes(q) || a.catalogNo.toLowerCase().includes(q);
           });
           const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
-          exportDiscogsCsv(selectedVisible.length > 0 ? selectedVisible : visibleIds);
+          exportShelfToCsv(selectedVisible.length > 0 ? selectedVisible : visibleIds);
         });
+      }
+
+      const importCsvBtn = document.getElementById("import-shelf-csv-btn");
+      if (importCsvBtn) {
+        importCsvBtn.addEventListener("click", () => triggerShelfCsvImportPicker());
+      }
+
+      const emptyImportCsvBtn = document.getElementById("empty-import-csv-btn");
+      if (emptyImportCsvBtn) {
+        emptyImportCsvBtn.addEventListener("click", () => triggerShelfCsvImportPicker());
+      }
+
+      const settingsExportCsvBtn = document.getElementById("settings-export-csv-btn");
+      if (settingsExportCsvBtn) {
+        settingsExportCsvBtn.addEventListener("click", () => exportShelfToCsv(state.crateIds));
+      }
+
+      const settingsImportCsvBtn = document.getElementById("settings-import-csv-btn");
+      if (settingsImportCsvBtn) {
+        settingsImportCsvBtn.addEventListener("click", () => triggerShelfCsvImportPicker());
       }
 
       document.querySelectorAll(".select-crate-btn").forEach(btn => {
@@ -9867,6 +10989,20 @@
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
       }
+    }
+
+    // Hidden Shelf CSV Import file input listener (mounted once outside dynamic viewport)
+    const shelfCsvFileInput = document.getElementById("shelf-csv-file-input");
+    if (shelfCsvFileInput) {
+      shelfCsvFileInput.addEventListener("change", async (e) => {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (!file) return;
+        await importShelfFromCsvFile(file);
+        if (state.activeTab !== "crate") {
+          state.activeTab = "crate";
+          render();
+        }
+      });
     }
 
     // Bottom Tab Bar listeners

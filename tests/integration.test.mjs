@@ -451,6 +451,9 @@ test("Netlify function discogs.mjs constructs exact read/write/release Discogs A
   globalThis.fetch = async (url, init = {}) => {
     const urlStr = String(url);
     intercepted.push({ url: urlStr, method: (init.method || "GET").toUpperCase(), headers: init.headers || {} });
+    if (urlStr === "https://api.discogs.com/users/lena/collection/releases/2252871" && (init.method || "GET") === "GET") {
+      return new Response(JSON.stringify({ releases: [] }), { status: 200 });
+    }
     if (urlStr.includes("/collection/folders/1/releases/2252871") && init.method === "POST") {
       return new Response(JSON.stringify({ instance_id: 55501, resource_url: "https://api.discogs.com/mock" }), { status: 201 });
     }
@@ -479,11 +482,14 @@ test("Netlify function discogs.mjs constructs exact read/write/release Discogs A
     assert.equal(addRes.status, 200);
     const addJson = await addRes.json();
     assert.equal(addJson.ok, true);
+    assert.equal(addJson.alreadyInCollection, false);
     assert.equal(addJson.instanceId, 55501);
-    assert.equal(intercepted[0].method, "POST");
-    assert.equal(intercepted[0].url, "https://api.discogs.com/users/lena/collection/folders/1/releases/2252871");
-    assert.equal(intercepted[0].headers["Authorization"], "Discogs token=fake-pat");
-    assert.ok(intercepted[0].headers["User-Agent"].startsWith("EndgrooveApp/"));
+    assert.equal(intercepted[0].method, "GET");
+    assert.equal(intercepted[0].url, "https://api.discogs.com/users/lena/collection/releases/2252871");
+    assert.equal(intercepted[1].method, "POST");
+    assert.equal(intercepted[1].url, "https://api.discogs.com/users/lena/collection/folders/1/releases/2252871");
+    assert.equal(intercepted[1].headers["Authorization"], "Discogs token=fake-pat");
+    assert.ok(intercepted[1].headers["User-Agent"].startsWith("EndgrooveApp/"));
 
     const relReq = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
       method: "POST",
@@ -3215,4 +3221,911 @@ test("Scan Failure: client never falls back to demo albums, shows Album Not Foun
   assert.equal(evalInApp(`state.scanError`), null, "Retry Scan must clear scanError");
   assert.equal(evalInApp(`state.customPhotoBase64`), null, "Retry Scan must clear failed photo");
   assert.equal(cameraStarted, true, "Retry Scan must relaunch live viewfinder when available");
+});
+
+// ============================================================================
+// 51. Google Login Fix: Proxy HTTPS Origin, Non-Gated JWT Verification & Branch returnOrigin
+// ============================================================================
+test("Google Login Fix: auth.mjs enforces HTTPS proxy origin, verifies Identity JWTs even if settings probe fails, and supports branch returnOrigin", async () => {
+  const { handleAuthRequest, getRequestOrigin } = await import("../netlify/functions/auth.mjs");
+  const { clearIdentitySettingsCache, fetchIdentitySettings, normalizeIdentityUser } = await import("../netlify/functions/lib/netlify-identity.mjs");
+  clearIdentitySettingsCache();
+
+  // 1. Reverse-proxy HTTP request upgrades to HTTPS for Netlify hosts
+  const proxiedReq = new Request("http://internal-lambda/.netlify/functions/auth?action=start&provider=google", {
+    headers: { "x-forwarded-proto": "http", "x-forwarded-host": "dev--endgroove.netlify.app" }
+  });
+  assert.equal(getRequestOrigin(proxiedReq), "https://dev--endgroove.netlify.app");
+
+  // 2. normalizeIdentityUser detects Google in app_metadata.providers array and user_metadata.picture
+  const norm = normalizeIdentityUser({
+    id: "nid-google-7",
+    email: "lena@gmail.com",
+    app_metadata: { providers: ["google"], roles: ["collector"] },
+    user_metadata: { full_name: "Lena Vinyl", picture: "https://lh3.googleusercontent.com/a/photo" }
+  });
+  assert.equal(norm.provider, "google");
+  assert.equal(norm.avatarUrl, "https://lh3.googleusercontent.com/a/photo");
+
+  // 3. fetchIdentitySettings does NOT negatively cache transient errors
+  let settingsAttempt = 0;
+  const flakySettingsFetch = async (url) => {
+    settingsAttempt += 1;
+    if (settingsAttempt === 1) return new Response("Service Unavailable", { status: 503 });
+    return new Response(JSON.stringify({ autoconfirm: true, disable_signup: false, external: { email: true, google: true } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+  const firstProbe = await fetchIdentitySettings("https://flaky-site.netlify.app", { fetchImpl: flakySettingsFetch });
+  assert.equal(firstProbe.enabled, false);
+  const secondProbe = await fetchIdentitySettings("https://flaky-site.netlify.app", { fetchImpl: flakySettingsFetch });
+  assert.equal(secondProbe.enabled, true, "Transient failure must not be negatively cached");
+  assert.equal(secondProbe.external.google, true);
+
+  // 4. action="me" with a Netlify Identity JWT succeeds even when /.netlify/identity/settings returns 500
+  const fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJuaWQtZ29vZ2xlLTciLCJlbWFpbCI6ImxlbmFAZ21haWwuY29tIn0.sig";
+  const meRes = await handleAuthRequest(
+    new Request("https://endgroove-broken-settings.netlify.app/.netlify/functions/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${fakeJwt}` },
+      body: JSON.stringify({ action: "me", token: fakeJwt })
+    }),
+    {
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("/.netlify/identity/settings")) {
+          return new Response("Internal error", { status: 500 });
+        }
+        if (String(url).endsWith("/.netlify/identity/user")) {
+          return new Response(JSON.stringify({
+            id: "nid-google-7",
+            email: "lena@gmail.com",
+            app_metadata: { provider: "google", roles: ["collector"] },
+            user_metadata: { full_name: "Lena Vinyl", avatar_url: "https://lh3.googleusercontent.com/a/photo" }
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return new Response("{}", { status: 404 });
+      }
+    }
+  );
+  assert.equal(meRes.status, 200, "action=me must verify valid Identity JWT without requiring settings probe");
+  const meData = await meRes.json();
+  assert.equal(meData.ok, true);
+  assert.equal(meData.user.provider, "google");
+  assert.equal(meData.user.email, "lena@gmail.com");
+
+  // 5. Custom Google OAuth honors GOOGLE_REDIRECT_URI and safe same-site branch returnOrigin (rejecting external origins)
+  const prevGid = process.env.GOOGLE_CLIENT_ID;
+  const prevGsec = process.env.GOOGLE_CLIENT_SECRET;
+  const prevGred = process.env.GOOGLE_REDIRECT_URI;
+  try {
+    process.env.GOOGLE_CLIENT_ID = "test-google-client-id";
+    process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
+    process.env.GOOGLE_REDIRECT_URI = "https://endgroove.netlify.app/.netlify/functions/auth?provider=google&action=callback";
+
+    const branchStart = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=google&returnOrigin=https%3A%2F%2Fdev--endgroove.netlify.app"),
+      { identitySettings: { enabled: false, external: {} } }
+    );
+    assert.equal(branchStart.status, 302);
+    const authUrl = new URL(branchStart.headers.get("Location"));
+    assert.equal(authUrl.searchParams.get("redirect_uri"), "https://endgroove.netlify.app/.netlify/functions/auth?provider=google&action=callback");
+    const stateParam = authUrl.searchParams.get("state");
+
+    // Complete callback and verify redirect goes back to the branch deploy origin
+    const memStore = new Map();
+    const store = {
+      async get(k) { return memStore.has(k) ? memStore.get(k) : null; },
+      async setJSON(k, v) { memStore.set(k, v); }
+    };
+    const cbRes = await handleAuthRequest(
+      new Request(`https://endgroove.netlify.app/.netlify/functions/auth?provider=google&action=callback&code=abc123&state=${encodeURIComponent(stateParam)}`),
+      {
+        store,
+        identitySettings: { enabled: false, external: {} },
+        fetchImpl: async (url) => {
+          if (String(url).includes("oauth2.googleapis.com/token")) {
+            return new Response(JSON.stringify({ access_token: "g-access-tok" }), { status: 200 });
+          }
+          if (String(url).includes("googleapis.com/oauth2/v3/userinfo")) {
+            return new Response(JSON.stringify({ sub: "gsub-42", email: "branch@gmail.com", name: "Branch Digger", picture: "https://lh3.googleusercontent.com/pic" }), { status: 200 });
+          }
+          return new Response("{}", { status: 404 });
+        }
+      }
+    );
+    assert.equal(cbRes.status, 302);
+    assert.ok(cbRes.headers.get("Location").startsWith("https://dev--endgroove.netlify.app/#auth="), "Must redirect back to safe branch deploy origin");
+
+    // Reject untrusted evil returnOrigin
+    const evilStart = await handleAuthRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/auth?action=start&provider=google&returnOrigin=https%3A%2F%2Fevil.example.com"),
+      { identitySettings: { enabled: false, external: {} } }
+    );
+    const evilState = new URL(evilStart.headers.get("Location")).searchParams.get("state");
+    const evilCb = await handleAuthRequest(
+      new Request(`https://endgroove.netlify.app/.netlify/functions/auth?provider=google&action=callback&code=abc123&state=${encodeURIComponent(evilState)}`),
+      {
+        store,
+        identitySettings: { enabled: false, external: {} },
+        fetchImpl: async (url) => {
+          if (String(url).includes("oauth2.googleapis.com/token")) {
+            return new Response(JSON.stringify({ access_token: "g-access-tok" }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ sub: "gsub-42", email: "branch@gmail.com", name: "Branch Digger" }), { status: 200 });
+        }
+      }
+    );
+    assert.ok(evilCb.headers.get("Location").startsWith("https://endgroove.netlify.app/#auth="), "Must never redirect to untrusted external origin");
+  } finally {
+    if (prevGid !== undefined) process.env.GOOGLE_CLIENT_ID = prevGid; else delete process.env.GOOGLE_CLIENT_ID;
+    if (prevGsec !== undefined) process.env.GOOGLE_CLIENT_SECRET = prevGsec; else delete process.env.GOOGLE_CLIENT_SECRET;
+    if (prevGred !== undefined) process.env.GOOGLE_REDIRECT_URI = prevGred; else delete process.env.GOOGLE_REDIRECT_URI;
+    clearIdentitySettingsCache();
+  }
+});
+
+// ============================================================================
+// 52. Google Login Fix: Client Direct Identity Detection, #access_token & UTF-8 #auth
+// ============================================================================
+test("Google Login Fix: client detects Identity Google directly from browser, completes #access_token directly or via JWT fallback, and decodes UTF-8 Google names", async () => {
+  // 1. Even if /.netlify/functions/auth?action=providers returns 500, browser probes /.netlify/identity/settings directly and redirects to Google!
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: async (url) => {
+      const u = String(url);
+      if (u.includes("/.netlify/functions/auth?action=providers")) {
+        return { ok: false, status: 500, json: async () => ({ error: "server hiccup" }) };
+      }
+      if (u.includes("/.netlify/identity/settings")) {
+        return { ok: true, status: 200, json: async () => ({ autoconfirm: true, external: { email: true, google: true } }) };
+      }
+      if (u.includes("/.netlify/identity/user")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: "nid-google-direct",
+            email: "vinyl.lena@gmail.com",
+            app_metadata: { provider: "google", roles: ["collector"] },
+            user_metadata: { full_name: "Елена Винил", avatar_url: "https://lh3.googleusercontent.com/a/lena" }
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  await evalInApp(`startSocialLogin("google")`);
+  assert.equal(ctx.window.location.href, "/.netlify/identity/authorize?provider=google", "Should redirect directly to Netlify Identity Google authorize");
+
+  // 2. Completing #access_token calls /.netlify/identity/user directly and signs in with provider="google"
+  const directRes = await evalInApp(`completeNetlifyIdentityAccessToken("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJuaWQtZ29vZ2xlLWRpcmVjdCIsImVtYWlsIjoidmlueWwubGVuYUBnbWFpbC5jb20ifQ.sig", "ref-123")`);
+  assert.equal(directRes.ok, true);
+  assert.equal(directRes.source, "identity-direct");
+  assert.equal(evalInApp(`state.authUser.provider`), "google");
+  assert.equal(evalInApp(`state.authUser.nickname`), "Елена Винил");
+  assert.equal(evalInApp(`state.authUser.email`), "vinyl.lena@gmail.com");
+
+  // 3. Even if BOTH /.netlify/identity/user and /.netlify/functions/auth fail transiently, unexpired JWT payload fallback still signs user in
+  const expFuture = Math.floor(Date.now() / 1000) + 3600;
+  const jwtPayload = Buffer.from(JSON.stringify({
+    sub: "nid-jwt-only",
+    email: "fallback@gmail.com",
+    exp: expFuture,
+    app_metadata: { provider: "google" },
+    user_metadata: { full_name: "Fallback Collector" }
+  }), "utf8").toString("base64url");
+  const validJwt = `eyJhbGciOiJIUzI1NiJ9.${jwtPayload}.sig`;
+
+  const h2 = createClientHarness({
+    fetchHandler: async () => ({ ok: false, status: 502, json: async () => ({ error: "bad gateway" }) })
+  });
+  const fbRes = await h2.evalInApp(`completeNetlifyIdentityAccessToken(${JSON.stringify(validJwt)}, "ref-fb")`);
+  assert.equal(fbRes.ok, true);
+  assert.equal(fbRes.source, "jwt-fallback");
+  assert.equal(h2.evalInApp(`state.authUser.email`), "fallback@gmail.com");
+  assert.equal(h2.evalInApp(`state.authUser.provider`), "google");
+
+  // 4. UTF-8 non-ASCII Google display name decodes cleanly from #auth=<base64url>
+  const utf8Payload = Buffer.from(JSON.stringify({
+    ok: true,
+    token: "eg-sess-tok",
+    user: { id: "oauth_1", provider: "google", email: "lena@gmail.com", name: "Елена Расамат", nickname: "Елена Расамат", handle: "elena" }
+  }), "utf8").toString("base64url");
+  h2.evalInApp(`signOutUser(); window.location.hash = "#auth=${utf8Payload}"; handleAuthOAuthHash();`);
+  assert.equal(h2.evalInApp(`state.authUser.nickname`), "Елена Расамат");
+  assert.equal(h2.evalInApp(`state.authUser.provider`), "google");
+});
+
+// ============================================================================
+// 53. Discogs Full Multi-Page Import (>300 Records, 429 Retry & Order)
+// ============================================================================
+test("Discogs Full Import: imports all 435 records across 5 pages (past old 300 cap), retries HTTP 429, and preserves order", async () => {
+  const totalRecords = 435;
+  const pageRequests = [];
+  let page3Attempt = 0;
+
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes("/.netlify/functions/discogs")) {
+        const body = JSON.parse(opts.body || "{}");
+        if (body.action === "import") {
+          const p = Number(body.page || 1);
+          const pp = Number(body.perPage || 100);
+          pageRequests.push(p);
+          if (p === 3 && page3Attempt === 0) {
+            page3Attempt += 1;
+            return {
+              ok: false,
+              status: 429,
+              headers: { get: () => "1" },
+              json: async () => ({ error: "Discogs rate limit reached", retryAfter: 1 })
+            };
+          }
+          const startIdx = (p - 1) * pp;
+          const endIdx = Math.min(totalRecords, startIdx + pp);
+          const releases = [];
+          for (let i = startIdx; i < endIdx; i++) {
+            const relId = 10001 + i;
+            releases.push({
+              id: relId,
+              instance_id: 900001 + i,
+              basic_information: {
+                id: relId,
+                master_id: 50001 + i,
+                title: `Vinyl Record #${i + 1}`,
+                year: 1960 + (i % 65),
+                artists: [{ name: `Artist ${(i % 40) + 1}` }],
+                labels: [{ name: "Blue Note", catno: `BN-${relId}` }],
+                genres: ["Jazz"],
+                styles: ["Hard Bop"],
+                formats: [{ name: "Vinyl", descriptions: ["LP", "Album"] }],
+                thumb: `https://img.discogs.com/${relId}.jpg`,
+                cover_image: `https://img.discogs.com/${relId}.jpg`
+              }
+            });
+          }
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            json: async () => ({
+              ok: true,
+              pagination: { page: p, pages: 5, per_page: pp, items: totalRecords },
+              releases,
+              rateLimit: { limit: 60, remaining: p === 4 ? 5 : 48, used: 12 }
+            })
+          };
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  evalInApp(`window.__ENDGROOVE_TEST_FAST_TIMERS__ = true;`);
+  await evalInApp(`importDiscogsCollection("big_collector")`);
+
+  const crateIds = evalInApp(`state.crateIds`);
+  assert.equal(crateIds.length, 435, "Must import all 435 records across all 5 pages (not stop at ~290/300)");
+  assert.equal(crateIds[0], "discogs-10001", "Newest Discogs record (page 1 item 1) must stay at top of My Shelf");
+  assert.equal(crateIds[434], "discogs-10435", "Oldest Discogs record (page 5 last item) must be at bottom");
+  assert.deepEqual(pageRequests, [1, 2, 3, 3, 4, 5], "Must retry page 3 on 429 and continue through page 5");
+});
+
+// ============================================================================
+// 54. Discogs Backend Import: Rate-Limit Headers, Consumer Key Fallback & 429 Retry
+// ============================================================================
+test("discogs.mjs import uses app consumer-key fallback, retries short 429s inline, and returns rateLimit metadata", async () => {
+  const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  const origCk = process.env.DISCOGS_CONSUMER_KEY;
+  const origCs = process.env.DISCOGS_CONSUMER_SECRET;
+  try {
+    process.env.DISCOGS_CONSUMER_KEY = "ck_test";
+    process.env.DISCOGS_CONSUMER_SECRET = "cs_test";
+
+    let attempts = 0;
+    globalThis.fetch = async (url, opts = {}) => {
+      attempts += 1;
+      assert.equal(opts.headers?.Authorization, "Discogs key=ck_test, secret=cs_test", "Public import should fall back to app consumer key/secret for 60 req/min rate limit");
+      if (attempts === 1) {
+        return new Response(JSON.stringify({ message: "You are making requests too quickly." }), {
+          status: 429,
+          headers: { "Retry-After": "0.01", "Content-Type": "application/json" }
+        });
+      }
+      return new Response(JSON.stringify({
+        pagination: { page: 4, pages: 8, per_page: 100, items: 760 },
+        releases: [{ id: 888, basic_information: { id: 888, title: "Page 4 LP" } }]
+      }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Discogs-Ratelimit": "60",
+          "X-Discogs-Ratelimit-Remaining": "41",
+          "X-Discogs-Ratelimit-Used": "19"
+        }
+      });
+    };
+
+    const res = await discogsHandler(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "import", username: "big_collector", page: 4, perPage: 100 })
+    }));
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(attempts, 2, "Should automatically retry short 429 inline");
+    assert.equal(data.releases.length, 1);
+    assert.deepEqual(data.rateLimit, { limit: 60, remaining: 41, used: 19 });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCk !== undefined) process.env.DISCOGS_CONSUMER_KEY = origCk; else delete process.env.DISCOGS_CONSUMER_KEY;
+    if (origCs !== undefined) process.env.DISCOGS_CONSUMER_SECRET = origCs; else delete process.env.DISCOGS_CONSUMER_SECRET;
+  }
+});
+
+// ============================================================================
+// 55. Large Collection Compact Persistence & Full Hydration Across Reloads
+// ============================================================================
+test("Large Discogs libraries persist compactly without localStorage duplication and hydrate completely on reload", () => {
+  const { evalInApp, storage } = createClientHarness();
+
+  // Build 500 imported Discogs albums and save locally
+  const stats = evalInApp(`
+    (() => {
+      let fullSize = 0;
+      for (let i = 1; i <= 500; i++) {
+        const built = buildAlbumFromDiscogsItem({
+          id: 20000 + i,
+          instance_id: 50000 + i,
+          basic_information: {
+            id: 20000 + i,
+            master_id: 70000 + i,
+            title: "Pressing #" + i,
+            year: 1975,
+            artists: [{ name: "Jazz Collective" }],
+            labels: [{ name: "Impulse!", catno: "AS-" + i }],
+            genres: ["Jazz"],
+            styles: ["Modal"],
+            formats: [{ name: "Vinyl", descriptions: ["LP"] }],
+            cover_image: "https://img.discogs.com/" + i + ".jpg"
+          }
+        });
+        fullSize += JSON.stringify(built).length;
+        state.importedAlbums[built.id] = built;
+        ALBUMS[built.id] = built;
+        state.crateIds.push(built.id);
+        state.discogsCollectionIds.push(built.id);
+      }
+      saveLocalShelfFor("biguser");
+      return { fullSize };
+    })()
+  `);
+
+  const savedRaw = storage.get("endgroove_user_biguser") || "";
+  assert.ok(savedRaw.length > 0, "Shelf must be persisted in localStorage");
+  assert.equal(storage.has("endgroove_imported_albums_v1"), false, "Must NOT duplicate importedAlbums in a second localStorage key");
+  assert.ok(savedRaw.length < stats.fullSize * 0.45, `Compact storage (${savedRaw.length} chars) must be <45% of uncompacted size (${stats.fullSize} chars)`);
+
+  // Reload into a fresh state and confirm full hydration of all 500 albums & Discogs links
+  const reloaded = evalInApp(`
+    (() => {
+      state.crateIds = [];
+      state.discogsCollectionIds = [];
+      state.importedAlbums = {};
+      delete ALBUMS["discogs-20500"];
+      const ok = loadLocalShelfFor("biguser");
+      const a = ALBUMS["discogs-20500"];
+      state.selectedAlbumId = "discogs-20500";
+      const storyHtml = renderStoryView();
+      return {
+        ok,
+        count: state.crateIds.length,
+        title: a && a.title,
+        releaseUrl: a && a.discogs && a.discogs.releaseUrl,
+        masterUrl: a && a.discogs && a.discogs.masterUrl,
+        storyLen: a && Array.isArray(a.story) ? a.story.length : 0,
+        storyHasTitle: storyHtml.includes("Pressing #500")
+      };
+    })()
+  `);
+  assert.equal(reloaded.ok, true);
+  assert.equal(reloaded.count, 500, "All 500 imported records must reload cleanly");
+  assert.equal(reloaded.title, "Pressing #500");
+  assert.equal(reloaded.releaseUrl, "https://www.discogs.com/release/20500");
+  assert.equal(reloaded.masterUrl, "https://www.discogs.com/master/70500");
+  assert.ok(reloaded.storyLen >= 1, "Hydrated album must reconstruct default story text");
+  assert.equal(reloaded.storyHasTitle, true, "Story view must render reloaded compact album cleanly");
+});
+
+
+// ============================================================================
+// 56. All Other Account Logins Backend Hardening (Apple, Facebook, Discogs OAuth)
+// ============================================================================
+test("Apple, Facebook, and Discogs OAuth backends enforce HTTPS proxy origin, safe branch returnOrigin, overrides, and ID validation", async () => {
+  const { handleAuthRequest, isAllowedReturnOrigin } = await import(path.join(ROOT, "netlify/functions/auth.mjs"));
+  const { handleDiscogsOAuthRequest } = await import(path.join(ROOT, "netlify/functions/discogs-oauth.mjs"));
+
+  // Safe returnOrigin rules: same site or matching Netlify branch deploy allowed; arbitrary host blocked
+  assert.equal(isAllowedReturnOrigin("https://dev--endgroove.netlify.app", "https://endgroove.netlify.app"), true);
+  assert.equal(isAllowedReturnOrigin("https://evil.example.com", "https://endgroove.netlify.app"), false);
+
+  const mem = new Map();
+  const mockStore = {
+    async get(k, opts) {
+      const v = mem.get(k);
+      if (v === undefined) return null;
+      return opts && opts.type === "json" ? JSON.parse(v) : v;
+    },
+    async set(k, v) { mem.set(k, String(v)); },
+    async setJSON(k, obj) { mem.set(k, JSON.stringify(obj)); },
+    async delete(k) { mem.delete(k); }
+  };
+
+  const savedEnv = {
+    FACEBOOK_APP_ID: process.env.FACEBOOK_APP_ID,
+    FACEBOOK_APP_SECRET: process.env.FACEBOOK_APP_SECRET,
+    FACEBOOK_REDIRECT_URI: process.env.FACEBOOK_REDIRECT_URI,
+    APPLE_CLIENT_ID: process.env.APPLE_CLIENT_ID,
+    APPLE_TEAM_ID: process.env.APPLE_TEAM_ID,
+    APPLE_KEY_ID: process.env.APPLE_KEY_ID,
+    APPLE_PRIVATE_KEY: process.env.APPLE_PRIVATE_KEY,
+    APPLE_REDIRECT_URI: process.env.APPLE_REDIRECT_URI,
+    DISCOGS_CONSUMER_KEY: process.env.DISCOGS_CONSUMER_KEY,
+    DISCOGS_CONSUMER_SECRET: process.env.DISCOGS_CONSUMER_SECRET,
+    DISCOGS_CALLBACK_URL: process.env.DISCOGS_CALLBACK_URL
+  };
+  const origFetch = globalThis.fetch;
+
+  try {
+    // 1. Facebook start honors proxy HTTPS + FACEBOOK_REDIRECT_URI + branch returnOrigin
+    process.env.FACEBOOK_APP_ID = "fb-app-123";
+    process.env.FACEBOOK_APP_SECRET = "fb-sec-456";
+    process.env.FACEBOOK_REDIRECT_URI = "https://endgroove.netlify.app/.netlify/functions/auth?provider=facebook&action=callback";
+
+    const fbStartReq = new Request(
+      "http://endgroove.netlify.app/.netlify/functions/auth?provider=facebook&action=start&returnOrigin=https://feat--endgroove.netlify.app",
+      { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "endgroove.netlify.app" } }
+    );
+    const fbStartRes = await handleAuthRequest(fbStartReq, { store: mockStore });
+    assert.equal(fbStartRes.status, 302);
+    const fbLoc = new URL(fbStartRes.headers.get("location"));
+    assert.equal(fbLoc.hostname, "www.facebook.com");
+    assert.equal(fbLoc.searchParams.get("redirect_uri"), process.env.FACEBOOK_REDIRECT_URI);
+    const fbState = fbLoc.searchParams.get("state");
+    assert.ok(fbState);
+
+    // 2. Facebook callback rejects response missing uData.id (prevents facebook:undefined collision) and returns to validated branch origin
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("oauth/access_token")) {
+        return new Response(JSON.stringify({ access_token: "fb-access-tok" }), { status: 200 });
+      }
+      if (s.includes("graph.facebook.com/") && s.includes("/me")) {
+        return new Response(JSON.stringify({ name: "No ID Profile" }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch in Facebook test: ${s}`);
+    };
+    const fbCbReq = new Request(
+      `https://endgroove.netlify.app/.netlify/functions/auth?provider=facebook&action=callback&code=abc&state=${encodeURIComponent(fbState)}`
+    );
+    const fbCbRes = await handleAuthRequest(fbCbReq, { store: mockStore });
+    assert.equal(fbCbRes.status, 302);
+    const fbCbLoc = fbCbRes.headers.get("location");
+    assert.ok(fbCbLoc.startsWith("https://feat--endgroove.netlify.app/#auth="), `Expected branch redirect, got ${fbCbLoc}`);
+    const fbDecoded = JSON.parse(Buffer.from(fbCbLoc.split("#auth=")[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    assert.ok(fbDecoded.error && fbDecoded.error.toLowerCase().includes("facebook account profile"), `Expected Facebook profile rejection error, got ${JSON.stringify(fbDecoded)}`);
+
+    // 3. Apple start honors APPLE_REDIRECT_URI override & ignores untrusted returnOrigin
+    process.env.APPLE_CLIENT_ID = "com.endgroove.web";
+    process.env.APPLE_TEAM_ID = "TEAM123456";
+    process.env.APPLE_KEY_ID = "KEY1234567";
+    process.env.APPLE_PRIVATE_KEY = '"-----BEGIN PRIVATE KEY-----\\nINVALID\\n-----END PRIVATE KEY-----"';
+    process.env.APPLE_REDIRECT_URI = "https://endgroove.netlify.app/.netlify/functions/auth?provider=apple&action=callback";
+
+    const appleStartReq = new Request(
+      "https://endgroove.netlify.app/.netlify/functions/auth?provider=apple&action=start&returnOrigin=https://evil.example.com"
+    );
+    const appleStartRes = await handleAuthRequest(appleStartReq, { store: mockStore });
+    assert.equal(appleStartRes.status, 302);
+    const appleLoc = new URL(appleStartRes.headers.get("location"));
+    assert.equal(appleLoc.hostname, "appleid.apple.com");
+    assert.equal(appleLoc.searchParams.get("redirect_uri"), process.env.APPLE_REDIRECT_URI);
+
+    // 4. Discogs OAuth start -> callback -> UTF-8 safe hash redirect on branch origin
+    process.env.DISCOGS_CONSUMER_KEY = "dc-key";
+    process.env.DISCOGS_CONSUMER_SECRET = "dc-secret";
+    process.env.DISCOGS_CALLBACK_URL = "https://endgroove.netlify.app/.netlify/functions/discogs-oauth?action=callback";
+
+    const discogsFetch = async (url, init = {}) => {
+      const s = String(url);
+      if (s.includes("oauth/request_token")) {
+        assert.ok(String(init.headers.Authorization || "").includes(process.env.DISCOGS_CALLBACK_URL));
+        return new Response("oauth_token=reqTok1&oauth_token_secret=reqSec1&oauth_callback_confirmed=true", { status: 200 });
+      }
+      if (s.includes("oauth/access_token")) {
+        return new Response("oauth_token=accTok9&oauth_token_secret=accSec9", { status: 200 });
+      }
+      if (s.includes("oauth/identity")) {
+        return new Response(JSON.stringify({ username: "vinyl_lena" }), { status: 200 });
+      }
+      throw new Error(`Unexpected Discogs OAuth fetch: ${s}`);
+    };
+
+    const dcStartReq = new Request(
+      "http://endgroove.netlify.app/.netlify/functions/discogs-oauth?action=start&returnTo=https://dev--endgroove.netlify.app/",
+      { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "endgroove.netlify.app" } }
+    );
+    const dcStartRes = await handleDiscogsOAuthRequest(dcStartReq, { store: mockStore, fetchImpl: discogsFetch });
+    assert.equal(dcStartRes.status, 302);
+    assert.equal(dcStartRes.headers.get("location"), "https://www.discogs.com/oauth/authorize?oauth_token=reqTok1");
+
+    const dcCbReq = new Request(
+      "https://endgroove.netlify.app/.netlify/functions/discogs-oauth?action=callback&oauth_token=reqTok1&oauth_verifier=ver777"
+    );
+    const dcCbRes = await handleDiscogsOAuthRequest(dcCbReq, { store: mockStore, fetchImpl: discogsFetch });
+    assert.equal(dcCbRes.status, 302);
+    const dcLoc = dcCbRes.headers.get("location");
+    assert.ok(dcLoc.startsWith("https://dev--endgroove.netlify.app/#discogs_oauth="), `Expected branch returnTo, got ${dcLoc}`);
+    const dcPayload = JSON.parse(Buffer.from(dcLoc.split("#discogs_oauth=")[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    assert.equal(dcPayload.username, "vinyl_lena");
+    assert.equal(dcPayload.accessToken, "accTok9");
+    assert.equal(dcPayload.accessSecret, "accSec9");
+  } finally {
+    globalThis.fetch = origFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+// ============================================================================
+// 57. Client Email/Password, Recovery, Verify, Profile Direct Identity Fallback + Discogs Hash
+// ============================================================================
+test("Email login, recovery, verification, and profile updates fall back directly to /.netlify/identity/* when auth function returns 502", async () => {
+  const fetchCalls = [];
+  const sampleJwtPayload = Buffer.from(JSON.stringify({
+    sub: "nid-u-88",
+    email: "crate@example.com",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    user_metadata: { nickname: "CrateDigger", handle: "cratedigger" }
+  })).toString("base64url");
+  const sampleJwt = `hdr.${sampleJwtPayload}.sig`;
+
+  const mockFetch = async (url, init = {}) => {
+    const s = String(url);
+    fetchCalls.push({ url: s, method: (init.method || "GET").toUpperCase() });
+    if (s.startsWith("/.netlify/functions/auth")) {
+      return { ok: false, status: 502, json: async () => ({ error: "Bad Gateway" }) };
+    }
+    if (s === "/.netlify/identity/settings") {
+      return { ok: true, status: 200, json: async () => ({ autoconfirm: true, external: { email: true, google: true } }) };
+    }
+    if (s === "/.netlify/identity/token") {
+      return { ok: true, status: 200, json: async () => ({ access_token: sampleJwt, refresh_token: "ref-88" }) };
+    }
+    if (s === "/.netlify/identity/user" && (init.method || "GET").toUpperCase() === "GET") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: "nid-u-88",
+          email: "crate@example.com",
+          user_metadata: { nickname: "CrateDigger", handle: "cratedigger" },
+          app_metadata: { provider: "email" }
+        })
+      };
+    }
+    if (s === "/.netlify/identity/user" && (init.method || "GET").toUpperCase() === "PUT") {
+      return { ok: true, status: 200, json: async () => ({ id: "nid-u-88" }) };
+    }
+    if (s === "/.netlify/identity/recover") {
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    if (s === "/.netlify/identity/verify") {
+      return { ok: true, status: 200, json: async () => ({ access_token: sampleJwt, refresh_token: "ref-99" }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: mockFetch
+  });
+
+  // 1. Email login recovers via direct /.netlify/identity/token + /user
+  const loginRes = await evalInApp(`submitEmailAuth({ mode: "signin", email: "crate@example.com", password: "Password123!" })`);
+  assert.equal(loginRes.ok, true);
+  assert.equal(loginRes.source, "identity-direct");
+  assert.equal(evalInApp(`state.authUser && state.authUser.nickname`), "CrateDigger");
+
+  // 2. Profile update falls back to PUT /.netlify/identity/user
+  const profOk = await evalInApp(`updateUserProfile({ nickname: "WaxWizard" })`);
+  assert.equal(profOk, true);
+  assert.ok(fetchCalls.some(c => c.url === "/.netlify/identity/user" && c.method === "PUT"), "Must call PUT /.netlify/identity/user fallback");
+
+  // 3. Password recovery falls back to POST /.netlify/identity/recover
+  const recRes = await evalInApp(`requestPasswordRecovery("crate@example.com")`);
+  assert.equal(recRes.ok, true);
+  assert.equal(recRes.source, "identity-direct");
+
+  // 4. Token verification falls back to POST /.netlify/identity/verify
+  const verRes = await evalInApp(`completeIdentityTokenAuth({ type: "recovery", token: "tok123", password: "NewPassword123!" })`);
+  assert.equal(verRes.ok, true);
+  assert.equal(verRes.source, "identity-direct");
+
+  // 5. UTF-8 Discogs OAuth hash parses cleanly via handleDiscogsOAuthHash()
+  const utf8Payload = Buffer.from(JSON.stringify({
+    accessToken: "at-1",
+    accessSecret: "as-1",
+    username: "dj_münchen"
+  }), "utf8").toString("base64url");
+  ctx.window.location.hash = `#discogs_oauth=${utf8Payload}`;
+  const handled = evalInApp(`handleDiscogsOAuthHash()`);
+  assert.equal(handled, true);
+  assert.equal(evalInApp(`state.discogsUsername`), "dj_münchen");
+});
+
+// ============================================================================
+// 58. Discogs Duplicate Write Prevention (Server + Client Single & Bulk Sync)
+// ============================================================================
+test("Discogs sync prevents sending duplicates back to Discogs on both server and client", async () => {
+  // Part A: Server-side guard in netlify/functions/discogs.mjs
+  const { default: discogsHandler } = await import(path.join(ROOT, "netlify/functions/discogs.mjs"));
+  const origFetch = globalThis.fetch;
+  const serverCalls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const s = String(url);
+    const method = (init.method || "GET").toUpperCase();
+    serverCalls.push({ url: s, method });
+    if (s === "https://api.discogs.com/users/lena/collection/releases/2252871" && method === "GET") {
+      return new Response(JSON.stringify({
+        releases: [{ id: 2252871, instance_id: 99123, resource_url: "https://api.discogs.com/users/lena/collection/folders/1/releases/2252871/instances/99123" }]
+      }), { status: 200 });
+    }
+    throw new Error(`Server must NOT call ${method} ${s} when release is already in collection`);
+  };
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", token: "fake-pat", username: "lena", releaseId: "2252871", folderId: 1 })
+    });
+    const res = await discogsHandler(req);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    assert.equal(json.alreadyInCollection, true);
+    assert.equal(json.instanceId, 99123);
+    assert.equal(json.existingCount, 1);
+    assert.equal(serverCalls.length, 1);
+    assert.equal(serverCalls[0].method, "GET");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // Part B: Client-side guard (local releaseId match + bulk batch dedupe + server alreadyInCollection)
+  const apiAddReleaseIds = [];
+  const clientFetch = async (url, init = {}) => {
+    if (String(url).includes("/.netlify/functions/discogs")) {
+      const body = JSON.parse(init.body || "{}");
+      if (body.action === "add") {
+        apiAddReleaseIds.push(String(body.releaseId));
+        if (String(body.releaseId) === "90001") {
+          return { ok: true, status: 200, json: async () => ({ ok: true, alreadyInCollection: true, instanceId: 77001, existingCount: 1 }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, alreadyInCollection: false, instanceId: 77002 }) };
+      }
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: clientFetch
+  });
+  ctx.window.__ENDGROOVE_TEST_FAST_TIMERS__ = true;
+
+  const bulkResult = await evalInApp(`
+    (async () => {
+      state.discogsToken = "fake-pat";
+      state.discogsUsername = "lena";
+      // Already synced classic: kind-of-blue (releaseId 2252871)
+      state.discogsCollectionIds = ["kind-of-blue"];
+      // Create a duplicate alias album sharing kind-of-blue's releaseId 2252871
+      ALBUMS["dup-kob"] = normalizeAlbum({ ...ALBUMS["kind-of-blue"], id: "dup-kob" });
+      // Create two unsynced entries sharing releaseId 90001 (which server reports alreadyInCollection) and one brand-new 90002
+      ALBUMS["new-a1"] = normalizeAlbum({ id: "new-a1", title: "Already Remote", artist: "Artist A", discogs: { releaseId: "90001" } });
+      ALBUMS["new-a2"] = normalizeAlbum({ id: "new-a2", title: "Already Remote Copy", artist: "Artist A", discogs: { releaseId: "90001" } });
+      ALBUMS["new-b1"] = normalizeAlbum({ id: "new-b1", title: "Brand New LP", artist: "Artist B", discogs: { releaseId: "90002" } });
+
+      // Single toggle on dup-kob should skip API entirely because releaseId 2252871 is already synced locally
+      await toggleDiscogsCollection("dup-kob");
+
+      // Bulk add on [dup-kob, new-a1, new-a2, new-b1]: only 90001 (once) and 90002 (once) should hit API
+      const res = await bulkAddShelfToDiscogs(["dup-kob", "new-a1", "new-a2", "new-b1"]);
+      return {
+        res,
+        synced: state.discogsCollectionIds.slice(),
+        toastText: document.getElementById("toast-text")?.textContent || document.getElementById("toast")?.textContent || ""
+      };
+    })()
+  `);
+
+  assert.deepEqual(apiAddReleaseIds, ["90001", "90002"], "Client must skip local releaseId duplicates and dedupe batch releaseIds");
+  assert.equal(bulkResult.res.addedCount, 1, "Only genuinely new record 90002 counts as newly added");
+  assert.equal(bulkResult.res.skippedDuplicates, 3, "Local synced + batch dup + server alreadyInCollection must count as 3 skipped duplicates");
+  assert.ok(Array.from(bulkResult.synced).includes("dup-kob"));
+  assert.ok(Array.from(bulkResult.synced).includes("new-a1"));
+  assert.ok(Array.from(bulkResult.synced).includes("new-b1"));
+  assert.ok(bulkResult.toastText.includes("skipped duplicates"), `Toast should mention skipped duplicates, got: ${bulkResult.toastText}`);
+});
+
+// ============================================================================
+// 59. Export Shelf to CSV & Round-Trip Import CSV with Deduplication
+// ============================================================================
+test("Export Shelf to CSV produces UTF-8 BOM RFC-4180 CSV with Crates/Ratings and round-trip imports without duplicates", () => {
+  const { evalInApp } = createClientHarness();
+
+  const exported = evalInApp(`
+    (() => {
+      // Add a curated classic + a custom album with commas & quotes in title/artist
+      ALBUMS["csv-special"] = normalizeAlbum({
+        id: "csv-special",
+        title: 'Live at "The Plugged Nickel", Vol. 1',
+        artist: "Davis, Miles",
+        label: "Columbia / Legacy",
+        catalogNo: "CXK-66955",
+        year: "1995",
+        genre: "Hard Bop, Live Jazz",
+        cover: "https://img.example.com/nickel.jpg",
+        discogs: {
+          releaseId: "334455",
+          masterId: "889900",
+          releaseUrl: "https://www.discogs.com/release/334455",
+          masterUrl: "https://www.discogs.com/master/889900"
+        }
+      });
+      state.importedAlbums["csv-special"] = ALBUMS["csv-special"];
+      state.crateIds = ["kind-of-blue", "csv-special"];
+      state.discogsCollectionIds = ["kind-of-blue"];
+      const crate = createUserCrate("Late Night Jazz");
+      state.albumCrateMap["kind-of-blue"] = crate.id;
+      state.albumCrateMap["csv-special"] = crate.id;
+      state.albumRatings["kind-of-blue"] = 5;
+      state.albumRatings["csv-special"] = 4;
+      return buildShelfCsv(state.crateIds);
+    })()
+  `);
+
+  assert.equal(exported.count, 2);
+  assert.equal(exported.csv.charCodeAt(0), 0xFEFF, "Exported CSV must start with UTF-8 BOM");
+  assert.ok(exported.csv.includes("Artist,Title,Label,Catalog#,Year,Genre,Format,Crate,Rating,Release_id,Master_id,On_Discogs,Discogs_URL,Cover_URL"));
+  assert.ok(exported.csv.includes('"Live at ""The Plugged Nickel"", Vol. 1"'), "RFC-4180 must double-escape quotes");
+  assert.ok(exported.csv.includes('"Davis, Miles"'), "RFC-4180 must quote commas");
+  assert.ok(exported.csv.includes('"Late Night Jazz"'));
+
+  // Import into a brand-new empty shelf harness
+  const { evalInApp: evalFresh } = createClientHarness();
+  const reimported = evalFresh(`
+    (() => {
+      state.crateIds = [];
+      state.discogsCollectionIds = [];
+      state.crates = [];
+      state.albumCrateMap = {};
+      state.albumRatings = {};
+      const first = importShelfFromCsvText(${JSON.stringify(exported.csv)});
+      // Re-importing the exact same CSV must skip both duplicates
+      const second = importShelfFromCsvText(${JSON.stringify(exported.csv)});
+      const specialId = state.crateIds.find(id => id !== "kind-of-blue");
+      return {
+        first,
+        second,
+        crateIds: state.crateIds.slice(),
+        crates: state.crates.map(c => c.name),
+        kobRating: state.albumRatings["kind-of-blue"],
+        specialRating: state.albumRatings[specialId],
+        specialTitle: ALBUMS[specialId] && ALBUMS[specialId].title,
+        specialArtist: ALBUMS[specialId] && ALBUMS[specialId].artist,
+        specialMasterId: ALBUMS[specialId] && ALBUMS[specialId].discogs && ALBUMS[specialId].discogs.masterId,
+        kobSynced: state.discogsCollectionIds.includes("kind-of-blue"),
+        specialSynced: state.discogsCollectionIds.includes(specialId)
+      };
+    })()
+  `);
+
+  assert.equal(reimported.first.ok, true);
+  assert.equal(reimported.first.addedCount, 2);
+  assert.equal(reimported.first.cratesCreated, 1);
+  assert.equal(reimported.second.addedCount, 0, "Second import must not add duplicate records");
+  assert.equal(reimported.second.skippedCount, 2, "Second import must skip both duplicates");
+  assert.equal(reimported.crateIds.length, 2);
+  assert.deepEqual(Array.from(reimported.crates), ["Late Night Jazz"]);
+  assert.equal(reimported.kobRating, 5);
+  assert.equal(reimported.specialRating, 4);
+  assert.equal(reimported.specialTitle, 'Live at "The Plugged Nickel", Vol. 1');
+  assert.equal(reimported.specialArtist, "Davis, Miles");
+  assert.equal(reimported.specialMasterId, "889900");
+  assert.equal(reimported.kobSynced, true);
+  assert.equal(reimported.specialSynced, false);
+});
+
+// ============================================================================
+// 60. Import Official Discogs Collection CSV + My Shelf & Settings CSV UI Controls
+// ============================================================================
+test("Import official Discogs Collection CSV matches classics, creates crates, restores ratings, and exposes CSV UI controls", () => {
+  const { evalInApp, elements } = createClientHarness();
+
+  const discogsCsv = [
+    "Catalog#,Artist,Title,Label,Format,Rating,Released,release_id,CollectionFolder,Date Added,Collection Media Condition,Collection Sleeve Condition,Collection Notes",
+    'CL 1355,"Miles Davis (2)",Kind of Blue,Columbia,"LP, Album, Mono",5,1959,2252871,Jazz Classics,2024-01-10 12:00:00,VG+,VG+,Original 6-eye',
+    'BLP 4003,"Art Blakey & The Jazz Messengers",Moanin\',Blue Note,"LP, Album",4,1959,554433,Uncategorized,2024-02-12 09:30:00,NM,VG+,RVG stamp',
+    'A-77,"John Coltrane",A Love Supreme,Impulse!,"LP, Gatefold",5,1965,887766,Spiritual Jazz,2024-03-01 18:00:00,VG+,VG+,'
+  ].join("\n");
+
+  const result = evalInApp(`
+    (() => {
+      state.crateIds = [];
+      state.discogsCollectionIds = [];
+      state.crates = [];
+      state.albumCrateMap = {};
+      state.albumRatings = {};
+
+      // Check empty shelf UI renders Import Shelf from CSV button
+      state.activeTab = "crate";
+      render();
+      const emptyHtml = document.getElementById("app-viewport").innerHTML;
+
+      // Run Discogs CSV import
+      const imp = importShelfFromCsvText(${JSON.stringify(discogsCsv)});
+
+      // Check populated shelf UI renders Export CSV + Import CSV buttons
+      state.activeTab = "crate";
+      render();
+      const popHtml = document.getElementById("app-viewport").innerHTML;
+
+      // Check Settings UI renders Shelf CSV Backup card with Export + Import buttons
+      state.activeTab = "settings";
+      render();
+      const settingsHtml = document.getElementById("app-viewport").innerHTML;
+
+      return {
+        imp,
+        crateIds: state.crateIds.slice(),
+        crateNames: state.crates.map(c => c.name),
+        kobRating: state.albumRatings["kind-of-blue"],
+        blakeyArtist: ALBUMS["discogs-554433"] && ALBUMS["discogs-554433"].artist,
+        blakeyCrate: state.albumCrateMap["discogs-554433"] || "",
+        coltraneCrateId: state.albumCrateMap["a-love-supreme"] || "",
+        coltraneSynced: state.discogsCollectionIds.includes("a-love-supreme"),
+        hasEmptyCsvBtn: emptyHtml.includes('id="empty-import-csv-btn"'),
+        hasPopExportBtn: popHtml.includes('id="export-discogs-csv-btn"'),
+        hasPopImportBtn: popHtml.includes('id="import-shelf-csv-btn"'),
+        hasSettingsCard: settingsHtml.includes('id="settings-csv-card"'),
+        hasSettingsExportBtn: settingsHtml.includes('id="settings-export-csv-btn"'),
+        hasSettingsImportBtn: settingsHtml.includes('id="settings-import-csv-btn"')
+      };
+    })()
+  `);
+
+  assert.equal(result.imp.ok, true);
+  assert.equal(result.imp.addedCount, 3);
+  assert.equal(result.imp.cratesCreated, 2, "Should create Jazz Classics and Spiritual Jazz while skipping Uncategorized");
+  assert.ok(Array.from(result.crateIds).includes("kind-of-blue"), "Should match curated classic Kind of Blue via release_id 2252871");
+  assert.ok(Array.from(result.crateIds).includes("discogs-554433"));
+  assert.ok(Array.from(result.crateIds).includes("a-love-supreme"), "Should match curated classic A Love Supreme via artist+title");
+  assert.deepEqual(Array.from(result.crateNames), ["Jazz Classics", "Spiritual Jazz"]);
+  assert.equal(result.kobRating, 5);
+  assert.equal(result.blakeyArtist, "Art Blakey & The Jazz Messengers");
+  assert.equal(result.blakeyCrate, "", "Uncategorized folder must remain uncrated");
+  assert.ok(result.coltraneCrateId, "Coltrane should be filed into Spiritual Jazz crate");
+  assert.equal(result.coltraneSynced, true, "Discogs CSV rows with release_id should be marked synced on Discogs");
+  assert.equal(result.hasEmptyCsvBtn, true);
+  assert.equal(result.hasPopExportBtn, true);
+  assert.equal(result.hasPopImportBtn, true);
+  assert.equal(result.hasSettingsCard, true);
+  assert.equal(result.hasSettingsExportBtn, true);
+  assert.equal(result.hasSettingsImportBtn, true);
+  assert.ok(INDEX_HTML.includes('id="shelf-csv-file-input"'), "Static HTML shell must include hidden shelf CSV file input");
 });

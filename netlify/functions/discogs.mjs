@@ -74,6 +74,33 @@ export default async (req) => {
       const u = encodeURIComponent(username);
       const fid = Number(folderId) || 1;
       const rid = encodeURIComponent(String(releaseId));
+
+      // Duplicate guard: check if this release is already in the user's Discogs collection before POSTing
+      if (body.allowDuplicate !== true) {
+        try {
+          const checkRes = await fetch(
+            `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
+            { method: "GET", headers }
+          );
+          if (checkRes.ok) {
+            const checkData = await checkRes.json().catch(() => ({}));
+            const existingCopies = Array.isArray(checkData.releases) ? checkData.releases : [];
+            if (existingCopies.length > 0) {
+              const firstCopy = existingCopies[0];
+              return Response.json({
+                ok: true,
+                alreadyInCollection: true,
+                instanceId: firstCopy.instance_id || null,
+                resourceUrl: firstCopy.resource_url || "",
+                existingCount: existingCopies.length
+              });
+            }
+          }
+        } catch {
+          // If pre-check network fails transiently, fall through to POST safely
+        }
+      }
+
       const res = await fetch(
         `https://api.discogs.com/users/${u}/collection/folders/${fid}/releases/${rid}`,
         { method: "POST", headers }
@@ -84,6 +111,7 @@ export default async (req) => {
       }
       return Response.json({
         ok: true,
+        alreadyInCollection: false,
         instanceId: data.instance_id,
         resourceUrl: data.resource_url
       });
@@ -115,21 +143,55 @@ export default async (req) => {
       const u = encodeURIComponent(username);
       const p = Math.max(1, Number(page) || 1);
       const pp = Math.min(100, Math.max(1, Number(perPage) || 100));
-      const res = await fetch(
-        `https://api.discogs.com/users/${u}/collection/folders/0/releases?per_page=${pp}&page=${p}&sort=added&sort_order=desc`,
-        { headers }
-      );
+      const importHeaders = { ...headers };
+      if (!importHeaders["Authorization"]) {
+        const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
+        const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
+        if (ck && cs) importHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
+      }
+
+      const targetUrl = `https://api.discogs.com/users/${u}/collection/folders/0/releases?per_page=${pp}&page=${p}&sort=added&sort_order=desc`;
+      let res = null;
+      let retryAfterSec = 0;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await fetch(targetUrl, { headers: importHeaders });
+        if (res.status !== 429) break;
+        const raHdr = Number(res.headers.get("retry-after") || res.headers.get("Retry-After") || 0);
+        retryAfterSec = Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (attempt + 1) * 1.5;
+        // Only sleep inline when wait fits comfortably inside serverless timeout; otherwise return 429 + retryAfter to client
+        if (attempt < 2 && retryAfterSec <= 3.5) {
+          await new Promise(r => setTimeout(r, Math.round(retryAfterSec * 1000)));
+          continue;
+        }
+        break;
+      }
+
+      const rlLimit = Number(res.headers.get("x-discogs-ratelimit") || 0) || null;
+      const rlRemainingRaw = res.headers.get("x-discogs-ratelimit-remaining");
+      const rlRemaining = rlRemainingRaw !== null && rlRemainingRaw !== "" && Number.isFinite(Number(rlRemainingRaw))
+        ? Number(rlRemainingRaw)
+        : null;
+      const rlUsed = Number(res.headers.get("x-discogs-ratelimit-used") || 0) || null;
+
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = (res.status === 401 || res.status === 403)
           ? "Collection is private—sign in with Discogs to import."
-          : (res.status === 404 ? `Discogs user "${username}" not found.` : (data.message || `Discogs import failed (${res.status})`));
-        return Response.json({ error: msg }, { status: res.status });
+          : (res.status === 404
+              ? `Discogs user "${username}" not found.`
+              : (res.status === 429
+                  ? "Discogs rate limit reached — pausing briefly before continuing."
+                  : (data.message || `Discogs import failed (${res.status})`)));
+        return Response.json(
+          { error: msg, retryAfter: res.status === 429 ? (retryAfterSec || 5) : undefined },
+          { status: res.status }
+        );
       }
       return Response.json({
         ok: true,
         pagination: data.pagination,
-        releases: data.releases || []
+        releases: data.releases || [],
+        rateLimit: { limit: rlLimit, remaining: rlRemaining, used: rlUsed }
       });
     }
 
