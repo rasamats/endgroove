@@ -13,19 +13,25 @@ KEYSTORE_FILE="${KEYSTORE_FILE:-$SCRIPT_DIR/endgroove-upload.jks}"
 KEY_ALIAS="${KEY_ALIAS:-endgroove-upload}"
 DNAME="${DNAME:-CN=Endgroove, OU=Mobile, O=Endgroove, L=Newton, ST=MA, C=US}"
 
-# Resolve a working keytool binary (avoids macOS /usr/bin/keytool stub when JDK is in
-# Homebrew, SDKMAN, /Library/Java/JavaVirtualMachines, Android Studio JBR, or custom dir).
-resolve_keytool() {
-  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/keytool" ]; then
-    echo "$JAVA_HOME/bin/keytool"
+# Resolve a working keytool binary (Bash 3.2 / macOS compatible under set -u).
+try_keytool() {
+  local bin="${1:-}"
+  if [ -n "$bin" ] && [ -x "$bin" ] && "$bin" -help >/dev/null 2>&1; then
+    echo "$bin"
     return 0
   fi
+  return 1
+}
 
-  local candidates=()
+resolve_keytool() {
+  if [ -n "${JAVA_HOME:-}" ]; then
+    try_keytool "$JAVA_HOME/bin/keytool" && return 0
+  fi
+
   if [ -x "/usr/libexec/java_home" ]; then
     local jh
     jh="$(/usr/libexec/java_home 2>/dev/null || true)"
-    [ -n "$jh" ] && candidates+=("$jh/bin/keytool")
+    [ -n "$jh" ] && try_keytool "$jh/bin/keytool" && return 0
   fi
 
   local dir
@@ -34,30 +40,29 @@ resolve_keytool() {
     "$HOME"/Library/Java/JavaVirtualMachines/*/Contents/Home \
     /opt/homebrew/opt/openjdk*/libexec/openjdk.jdk/Contents/Home \
     /opt/homebrew/opt/openjdk* \
+    /opt/homebrew/Cellar/openjdk*/*/libexec/openjdk.jdk/Contents/Home \
     /usr/local/opt/openjdk*/libexec/openjdk.jdk/Contents/Home \
     /usr/local/opt/openjdk* \
+    /usr/local/Cellar/openjdk*/*/libexec/openjdk.jdk/Contents/Home \
     "$HOME/.sdkman/candidates/java/current" \
     "$HOME/.sdkman/candidates/java/"* \
+    "$HOME/.jdks/"*/Contents/Home \
+    "$HOME/.jdks/"* \
+    "$HOME/.asdf/installs/java/"* \
+    "$HOME/.local/share/mise/installs/java/"* \
     "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
     "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
     /usr/lib/jvm/java-*-openjdk* \
     /usr/lib/jvm/default-java
   do
-    [ -x "$dir/bin/keytool" ] && candidates+=("$dir/bin/keytool")
+    [ -d "$dir" ] || continue
+    try_keytool "$dir/bin/keytool" && return 0
   done
 
-  local kt
-  for kt in "${candidates[@]}"; do
-    if "$kt" -help >/dev/null 2>&1; then
-      echo "$kt"
-      return 0
-    fi
-  done
+  local path_kt
+  path_kt="$(command -v keytool 2>/dev/null || true)"
+  [ -n "$path_kt" ] && try_keytool "$path_kt" && return 0
 
-  if command -v keytool >/dev/null 2>&1 && keytool -help >/dev/null 2>&1; then
-    command -v keytool
-    return 0
-  fi
   return 1
 }
 
@@ -65,9 +70,10 @@ KEYTOOL_BIN="$(resolve_keytool || true)"
 if [ -z "$KEYTOOL_BIN" ]; then
   echo "Error: Could not find a working JDK 'keytool' binary." >&2
   echo "On macOS, /usr/bin/keytool is a stub unless JAVA_HOME points to your JDK." >&2
-  echo "Locate your JDK and run:" >&2
+  echo "Find your JDK keytool and run:" >&2
   echo "  JAVA_HOME=/path/to/your/jdk-27 ./android/generate-upload-keystore.sh" >&2
-  echo "Tip: Find it with: find /opt/homebrew /usr/local /Library/Java \"\$HOME\" -maxdepth 5 -name keytool 2>/dev/null" >&2
+  echo "Tip: Locate it with:" >&2
+  echo "  mdfind -name keytool 2>/dev/null | grep '/bin/keytool\$'" >&2
   exit 1
 fi
 echo "Using keytool: $KEYTOOL_BIN"
