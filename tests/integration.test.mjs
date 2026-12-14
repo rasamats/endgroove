@@ -4408,14 +4408,14 @@ test("Client generates direct album share links from My Shelf & Story and recipi
       render();
       const storyHtml = document.getElementById("app-viewport").innerHTML;
 
-      const classicUrl = await createDirectAlbumShareUrl("kind-of-blue", { note: "Desert island record" });
+      const classicOfflineUrl = buildAlbumShareUrl("kind-of-blue", { note: "Desert island record" });
       const cloudUrl = await createDirectAlbumShareUrl("discogs-773311", { note: "Incredible drums" });
       const fallbackHashUrl = buildAlbumShareUrl("discogs-773311", { note: "Винил мечты!" });
 
       return {
         hasCrateShareBtn: crateHtml.includes('data-share-crate-album="discogs-773311"') && crateHtml.includes("share-crate-btn"),
         hasStoryLinkBtn: storyHtml.includes('id="story-copy-link-btn"'),
-        classicUrl,
+        classicOfflineUrl,
         cloudUrl,
         fallbackHashUrl
       };
@@ -4424,8 +4424,8 @@ test("Client generates direct album share links from My Shelf & Story and recipi
 
   assert.equal(senderOut.hasCrateShareBtn, true, "My Shelf album card must render 1-tap Share link button");
   assert.equal(senderOut.hasStoryLinkBtn, true, "Story view must render direct Link button");
-  assert.ok(senderOut.classicUrl.includes("?album=kind-of-blue"), `Expected curated ?album= link, got ${senderOut.classicUrl}`);
-  assert.equal(senderOut.cloudUrl, "https://endgroove.netlify.app/?share=ShrAbc1234");
+  assert.ok(senderOut.classicOfflineUrl.includes("?album=kind-of-blue"), `Expected curated ?album= link, got ${senderOut.classicOfflineUrl}`);
+  assert.equal(senderOut.cloudUrl, "https://endgroove.netlify.app/s/ShrAbc1234");
   assert.equal(postedShareBody.action, "createAlbumShare");
   assert.equal(postedShareBody.album.cover, "https://i.discogs.com/black-focus.jpg");
   assert.equal(postedShareBody.album.storyLoaded, true);
@@ -4600,4 +4600,203 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   assert.equal(recClassicState.note, "Desert island record");
   assert.ok(recClassicState.storyLen >= 1);
   assert.deepEqual(Array.from(recClassicState.crateIds), ["a-love-supreme"]);
+});
+
+
+// ============================================================================
+// 64. Social Preview Landing Page (share-page.mjs) for Facebook & X Open Graph + netlify.toml /s/* Route
+// ============================================================================
+test("share-page.mjs serves escaped Open Graph & Twitter Card tags, embedded cover image mode, branch isolation, and redirects to /?share=<id>", async () => {
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+  const { handleSharePageRequest } = await import("../netlify/functions/share-page.mjs");
+
+  const netlifyToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+  assert.ok(netlifyToml.includes('from = "/s/*"') && netlifyToml.includes('to = "/.netlify/functions/share-page?id=:splat"'), "netlify.toml must rewrite /s/* to share-page function");
+
+  const storesByName = new Map();
+  const storeFactory = (name) => {
+    if (!storesByName.has(name)) {
+      const m = new Map();
+      storesByName.set(name, {
+        async get(k) { return m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null; },
+        async setJSON(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); }
+      });
+    }
+    return storesByName.get(name);
+  };
+
+  // 1. Create a shared album with HTTPS cover on dev branch
+  const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const createHttps = await handleSocialRequest(
+    new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "createAlbumShare",
+        album: {
+          id: "discogs-9090",
+          title: "Bitches Brew",
+          artist: "Miles Davis",
+          year: "1970",
+          cover: "https://i.discogs.com/bitches-brew.jpg",
+          tagline: "Double-LP electric jazz volcano."
+        },
+        sharedBy: 'Emil "Vinyl" <script>',
+        note: "Must hear on headphones",
+        rating: 5
+      })
+    }),
+    { storeFactory }
+  );
+  const { shareId: idHttps } = await createHttps.json();
+
+  const ogRes = await handleSharePageRequest(
+    new Request(`https://dev--endgroove.netlify.app/s/${idHttps}`),
+    { storeFactory }
+  );
+  assert.equal(ogRes.status, 200);
+  const ogHtml = await ogRes.text();
+  assert.ok(ogHtml.includes('property="og:type" content="music.album"'));
+  assert.ok(ogHtml.includes('property="og:title" content="Bitches Brew — Miles Davis (1970)"'));
+  assert.ok(ogHtml.includes('property="og:image" content="https://i.discogs.com/bitches-brew.jpg"'));
+  assert.ok(ogHtml.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(ogHtml.includes(`/?share=${idHttps}`), "Share page must redirect browser straight to /?share=<id>");
+  assert.ok(!ogHtml.includes('Emil "Vinyl" <script>'), "Untrusted sender name must be HTML-escaped");
+  assert.ok(ogHtml.includes("Emil &quot;Vinyl&quot; &lt;script&gt;"));
+
+  // 2. Create a shared album with embedded data:image/png cover and verify ?format=image serves binary PNG for og:image
+  const createData = await handleSocialRequest(
+    new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "createAlbumShare",
+        album: {
+          id: "kind-of-blue",
+          title: "Kind of Blue",
+          artist: "Miles Davis",
+          year: "1959",
+          cover: `data:image/png;base64,${tinyPngB64}`
+        }
+      })
+    }),
+    { storeFactory }
+  );
+  const { shareId: idData } = await createData.json();
+
+  const dataPageRes = await handleSharePageRequest(
+    new Request(`https://dev--endgroove.netlify.app/s/${idData}`),
+    { storeFactory }
+  );
+  const dataPageHtml = await dataPageRes.text();
+  assert.ok(dataPageHtml.includes(`https://dev--endgroove.netlify.app/s/${idData}?format=image`), "Data-URI cover must expose /s/<id>?format=image as og:image");
+
+  const imgRes = await handleSharePageRequest(
+    new Request(`https://dev--endgroove.netlify.app/s/${idData}?format=image`),
+    { storeFactory }
+  );
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get("content-type"), "image/png");
+  const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+  assert.ok(imgBuf.length > 20, "Image endpoint must return decoded PNG bytes");
+});
+
+
+// ============================================================================
+// 65. Share to Facebook, X, Instagram & iPhone Share Link Regression (Never ?profile=)
+// ============================================================================
+test("Share Album Modal renders X, Facebook, Instagram Story, Copy Link & iPhone native share and never generates ?profile= links even when page opened with ?profile=", async () => {
+  const { evalInApp, ctx } = createClientHarness({
+    hostname: "dev--endgroove.netlify.app",
+    search: "?profile=emilrasamat",
+    fetchHandler: async (url, opts) => {
+      if (url === "/.netlify/functions/social" && (opts.method || "").toUpperCase() === "POST") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, shareId: "DevShare99" })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  // Track synchronous navigator.share invocation (critical for iOS Safari user gesture)
+  const shareCalls = [];
+  ctx.navigator.share = async (payload) => { shareCalls.push(payload); };
+  ctx.navigator.clipboard = { writeText: async () => {} };
+
+  const out = await evalInApp(`
+    (async () => {
+      state.username = "emilrasamat";
+      ALBUMS["discogs-5050"] = normalizeAlbum({
+        id: "discogs-5050",
+        title: "Head Hunters",
+        artist: "Herbie Hancock",
+        year: "1973",
+        label: "Columbia",
+        catalogNo: "KC 32731",
+        cover: "https://i.discogs.com/head-hunters.jpg",
+        discogs: { releaseId: "5050" },
+        isDiscogsImport: true
+      });
+      state.crateIds = ["discogs-5050"];
+      state.albumRatings["discogs-5050"] = 5;
+
+      // Open Share Modal immediately (mimics tapping Share on My Shelf or Story)
+      const instantUrl = openShareAlbumModal("discogs-5050", { note: "Funky basslines!" });
+      const immediateModalHtml = renderShareAlbumModalHtml();
+      return { baseUrl: getAppShareBaseUrl(), instantUrl, immediateModalHtml };
+    })()
+  `);
+
+  // Wait using Node's real timer for cloud /s/DevShare99 resolution
+  await new Promise(r => setTimeout(r, 25));
+
+  const out2 = await evalInApp(`
+    (async () => {
+      const resolvedUrl = state.shareModal.url;
+      const resolvedModalHtml = renderShareAlbumModalHtml();
+      triggerNativeShareSync("discogs-5050", resolvedUrl, state.shareModal.note);
+      const xUrl = buildXShareUrl("discogs-5050", resolvedUrl, "Funky basslines!");
+      const fbUrl = buildFacebookShareUrl("discogs-5050", resolvedUrl, "Funky basslines!");
+      const igRes = await shareAlbumToInstagram("discogs-5050", { note: "Funky basslines!", shareUrl: resolvedUrl });
+      return { resolvedUrl, resolvedModalHtml, xUrl, fbUrl, igRes };
+    })()
+  `);
+  Object.assign(out, out2);
+
+  assert.equal(out.baseUrl, "https://dev--endgroove.netlify.app/", "Base share URL must strip ?profile=emilrasamat");
+  assert.ok(!out.instantUrl.includes("?profile="), `Instant share URL must NEVER contain ?profile=, got: ${out.instantUrl}`);
+  assert.ok(out.instantUrl.startsWith("https://dev--endgroove.netlify.app/#album="), `Instant Discogs fallback must be #album=, got: ${out.instantUrl}`);
+  assert.equal(out.resolvedUrl, "https://dev--endgroove.netlify.app/s/DevShare99", "Cloud share URL must resolve to /s/<shareId>");
+  assert.ok(!out.resolvedUrl.includes("?profile="), "Resolved share URL must NEVER contain ?profile=");
+
+  // Verify X, Facebook, Instagram, Copy, Native Share & Feed buttons exist in Share Album Modal
+  assert.ok(out.resolvedModalHtml.includes('id="share-album-modal"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-url-input"') && out.resolvedModalHtml.includes("https://dev--endgroove.netlify.app/s/DevShare99"));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-copy-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-x-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-fb-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-ig-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-ig-download-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-native-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-feed-btn"'));
+
+  // Verify X & Facebook share URLs carry the direct album link (and never ?profile=)
+  assert.ok(out.xUrl.startsWith("https://x.com/intent/tweet?"));
+  assert.ok(out.xUrl.includes(encodeURIComponent("https://dev--endgroove.netlify.app/s/DevShare99")));
+  assert.ok(out.xUrl.includes("Head+Hunters"));
+  assert.ok(out.fbUrl.startsWith("https://www.facebook.com/sharer/sharer.php?"));
+  assert.ok(out.fbUrl.includes(encodeURIComponent("https://dev--endgroove.netlify.app/s/DevShare99")));
+  assert.ok(!out.fbUrl.includes("profile%3D"));
+
+  // Verify synchronous iOS navigator.share payload
+  assert.equal(shareCalls.length, 1);
+  assert.equal(shareCalls[0].url, "https://dev--endgroove.netlify.app/s/DevShare99");
+  assert.ok(shareCalls[0].title.includes("Head Hunters"));
+
+  // Verify Instagram share result
+  assert.equal(out.igRes.ok, true);
+  assert.equal(out.igRes.url, "https://dev--endgroove.netlify.app/s/DevShare99");
 });

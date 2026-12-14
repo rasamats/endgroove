@@ -90,6 +90,31 @@
     body.theme-day .day-status-bar .text-zinc-200 {
       color: #18181b !important;
     }
+    body.theme-day #share-modal-x-btn {
+      background-color: #18181b !important;
+      color: #ffffff !important;
+      border-color: #18181b !important;
+    }
+    body.theme-day #share-modal-fb-btn {
+      background-color: #e8f1fe !important;
+      color: #1877F2 !important;
+      border-color: #bfdbfe !important;
+    }
+    body.theme-day #share-modal-ig-btn {
+      background: linear-gradient(90deg, rgba(131,58,180,0.14), rgba(253,29,29,0.12), rgba(252,175,69,0.18)) !important;
+      color: #9d174d !important;
+      border-color: #f9a8d4 !important;
+    }
+    body.theme-day #share-modal-url-input {
+      background-color: #ffffff !important;
+      color: #92400e !important;
+      border-color: #d4dae3 !important;
+    }
+    body.theme-day #share-modal-ig-notice {
+      background-color: #fdf2f8 !important;
+      color: #9d174d !important;
+      border-color: #fbcfe8 !important;
+    }
     body.theme-day .glass-bar {
       background: rgba(244, 246, 249, 0.92) !important;
       border-top-color: #dfe4ec !important;
@@ -398,7 +423,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "ccb5d1063c3e706ec821610b346c826f8dca3019";
+    const BUILD_COMMIT_SHA = "9991d79f625657c6b41d3b023ebad5d1819afbfd";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2456,6 +2481,7 @@
       socialBusy: false,
       sharedAlbumBanner: null, // { albumId, sharedBy, note, rating, crateName }
       sharedAlbumLoading: false,
+      shareModal: null, // { albumId, note, url, shareId, loading, copied, igGenerating, igNotice, postingToFeed }
       storySection: "story", // 'story' | 'personnel' | 'pressing' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal'
       themeMode: "auto", // 'day' | 'night' | 'auto'
@@ -4249,7 +4275,8 @@
             searchParams.delete("error");
             searchParams.delete("error_description");
             const cleanQs = searchParams.toString();
-            window.history.replaceState(null, "", window.location.pathname + (cleanQs ? `?${cleanQs}` : ""));
+            const cleanPath = String(window.location.pathname || "/").replace(/\/s\/[^/]*\/?$/i, "/") || "/";
+            window.history.replaceState(null, "", cleanPath + (cleanQs ? `?${cleanQs}` : ""));
           } catch (e) {}
           return true;
         }
@@ -5021,17 +5048,27 @@
     function fallbackCopy(str, label) {
       const ta = document.createElement("textarea");
       ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.contentEditable = "true";
       ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "-9999px";
       ta.style.opacity = "0";
       document.body.appendChild(ta);
-      ta.select();
+      if (typeof ta.focus === "function") ta.focus();
+      if (typeof ta.select === "function") ta.select();
+      if (typeof ta.setSelectionRange === "function") {
+        try { ta.setSelectionRange(0, String(str).length); } catch (e) {}
+      }
+      let ok = false;
       try {
-        document.execCommand("copy");
-        showToast(label || "Copied to clipboard");
+        ok = Boolean(document.execCommand("copy"));
+        showToast(ok ? (label || "Copied to clipboard") : "Tap the link field to copy");
       } catch (e) {
-        showToast("Copy unavailable");
+        showToast("Tap the link field to copy");
       }
       document.body.removeChild(ta);
+      return ok;
     }
 
     function compressPhotoFile(file, maxDim = 1024, quality = 0.82) {
@@ -7208,10 +7245,19 @@
       return post;
     }
 
+    const shareUrlCache = new Map();
+    let shareModalNoteTimer = null;
+
     function getAppShareBaseUrl() {
       try {
         if (typeof window !== "undefined" && window.location && /^https?:/i.test(window.location.protocol)) {
-          return `${window.location.origin}${window.location.pathname || "/"}`;
+          const origin = window.location.origin && window.location.origin !== "null"
+            ? window.location.origin
+            : `${window.location.protocol}//${window.location.host}`;
+          let pathname = String(window.location.pathname || "/");
+          pathname = pathname.replace(/\/s\/[^/]*\/?$/i, "/").replace(/\/index\.html$/i, "/");
+          if (!pathname.endsWith("/")) pathname += "/";
+          return `${origin}${pathname}`;
         }
       } catch (e) {}
       return "https://endgroove.netlify.app/";
@@ -7251,7 +7297,7 @@
       if (!alb) return getAppShareBaseUrl();
       const base = getAppShareBaseUrl();
       if (shareId) {
-        return `${base}?share=${encodeURIComponent(shareId)}`;
+        return `${base}s/${encodeURIComponent(shareId)}`;
       }
       if (CLASSIC_ALBUM_IDS.includes(albumId)) {
         const qs = new URLSearchParams();
@@ -7268,7 +7314,16 @@
       return `${base}#album=${encodeBase64UrlJson(compact)}`;
     }
 
-    async function createDirectAlbumShareUrl(albumId, { note = "" } = {}) {
+    function getAlbumShareCacheKey(albumId, note = "") {
+      const rating = getAlbumRating(albumId);
+      const cid = getAlbumCrateId(albumId);
+      const crateObj = cid ? getCrateById(cid) : null;
+      const crateName = crateObj ? crateObj.name : "";
+      const sender = state.authUser ? getCurrentDisplayName() : (state.username || "");
+      return `${albumId}|${rating}|${crateName}|${sender}|${String(note || "").trim().slice(0, 280)}`;
+    }
+
+    async function createDirectAlbumShareUrl(albumId, { note = "", preferCloudForClassics = true } = {}) {
       const alb = ALBUMS[albumId];
       if (!alb) return "";
       const rating = getAlbumRating(albumId);
@@ -7276,14 +7331,16 @@
       const crateObj = cid ? getCrateById(cid) : null;
       const crateName = crateObj ? crateObj.name : "";
       const senderName = state.authUser ? getCurrentDisplayName() : (state.username || "");
+      const cleanNote = String(note || "").trim().slice(0, 280);
+      const cacheKey = getAlbumShareCacheKey(albumId, cleanNote);
 
-      // Curated classics need no cloud snapshot — ultra-clean ?album=<id> loads full story & artwork immediately
-      if (CLASSIC_ALBUM_IDS.includes(albumId)) {
-        return buildAlbumShareUrl(albumId, { note, rating, crateName });
+      if (shareUrlCache.has(cacheKey)) {
+        return shareUrlCache.get(cacheKey);
       }
 
-      // On deployed cloud, store complete album snapshot (story, artwork, tracks, credits, Discogs links) for a short ?share=<id> link
-      if (canCallCloudApi()) {
+      // On deployed cloud, create a short /s/<shareId> snapshot so Facebook & X render rich album artwork previews
+      // and recipients load the full story, artwork, tracklist, credits, and links straight into Endgroove
+      if (canCallCloudApi() && (preferCloudForClassics || !CLASSIC_ALBUM_IDS.includes(albumId))) {
         try {
           const res = await fetch("/.netlify/functions/social", {
             method: "POST",
@@ -7293,7 +7350,7 @@
               album: alb,
               sharedBy: senderName,
               sharedHandle: state.username || "",
-              note: String(note || "").trim().slice(0, 280),
+              note: cleanNote,
               rating,
               crateName
             })
@@ -7301,39 +7358,433 @@
           if (res.ok) {
             const data = await res.json().catch(() => null);
             if (data && data.ok && data.shareId) {
-              return buildAlbumShareUrl(albumId, { shareId: data.shareId });
+              const cloudUrl = buildAlbumShareUrl(albumId, { shareId: data.shareId });
+              shareUrlCache.set(cacheKey, cloudUrl);
+              return cloudUrl;
             }
           }
         } catch (e) {}
       }
 
-      // Self-contained fallback URL (#album=<base64url>) works everywhere including offline/preview
-      return buildAlbumShareUrl(albumId, { note, rating, crateName });
+      // Instant fallback (?album=<id> for classics or #album=<base64url> for Discogs records) — NEVER ?profile=
+      return buildAlbumShareUrl(albumId, { note: cleanNote, rating, crateName });
     }
 
-    async function shareAlbumDirectLink(albumId, customNote = "") {
+    function buildAlbumShareCaption(albumId, { note = "", includeHashtags = false } = {}) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return "Check out this vinyl record on Endgroove";
+      const rating = getAlbumRating(albumId);
+      const cleanNote = String(note || "").trim().slice(0, 200);
+      const parts = [
+        `${alb.title} — ${alb.artist}${alb.year && alb.year !== "Unknown" ? ` (${alb.year})` : ""}`
+      ];
+      if (rating > 0) parts.push(`${rating}/5`);
+      if (cleanNote) parts.push(`"${cleanNote}"`);
+      parts.push("Full vinyl story & liner notes on Endgroove");
+      let caption = parts.join(" · ");
+      if (includeHashtags) caption += " #vinyl #records #Endgroove";
+      return caption;
+    }
+
+    function buildXShareUrl(albumId, shareUrl, note = "") {
+      const text = buildAlbumShareCaption(albumId, { note, includeHashtags: true });
+      const qs = new URLSearchParams();
+      qs.set("text", text);
+      if (shareUrl) qs.set("url", shareUrl);
+      return `https://x.com/intent/tweet?${qs.toString()}`;
+    }
+
+    function buildFacebookShareUrl(albumId, shareUrl, note = "") {
+      const quote = buildAlbumShareCaption(albumId, { note, includeHashtags: false });
+      const qs = new URLSearchParams();
+      if (shareUrl) qs.set("u", shareUrl);
+      if (quote) qs.set("quote", quote);
+      return `https://www.facebook.com/sharer/sharer.php?${qs.toString()}`;
+    }
+
+    function wrapCanvasLines(ctx2d, text, maxWidth, maxLines) {
+      const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return [];
+      const lines = [];
+      let current = words[0];
+      for (let i = 1; i < words.length; i++) {
+        const testLine = `${current} ${words[i]}`;
+        if (ctx2d.measureText(testLine).width <= maxWidth) {
+          current = testLine;
+        } else {
+          lines.push(current);
+          current = words[i];
+          if (lines.length >= maxLines) break;
+        }
+      }
+      if (lines.length < maxLines) lines.push(current);
+      if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
+        lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, "") + "…";
+      }
+      return lines;
+    }
+
+    function loadCanvasImageSafe(src) {
+      return new Promise((resolve) => {
+        if (!src || typeof Image === "undefined") {
+          resolve(null);
+          return;
+        }
+        const img = new Image();
+        if (/^https?:\/\//i.test(src)) img.crossOrigin = "anonymous";
+        const timer = setTimeout(() => resolve(null), 4500);
+        img.onload = () => { clearTimeout(timer); resolve(img); };
+        img.onerror = () => { clearTimeout(timer); resolve(null); };
+        img.src = src;
+      });
+    }
+
+    async function generateInstagramStoryCardBlob(albumId, { note = "", shareUrl = "" } = {}) {
+      const alb = ALBUMS[albumId];
+      if (!alb || typeof document === "undefined" || typeof document.createElement !== "function") return null;
+      const canvas = document.createElement("canvas");
+      if (!canvas || typeof canvas.getContext !== "function") return null;
+      const W = 1080;
+      const H = 1920;
+      canvas.width = W;
+      canvas.height = H;
+      const ctx2d = canvas.getContext("2d");
+      if (!ctx2d) return null;
+
+      // Backdrop gradient
+      const bgGrad = ctx2d.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, "#121216");
+      bgGrad.addColorStop(0.5, "#09090b");
+      bgGrad.addColorStop(1, "#18130a");
+      ctx2d.fillStyle = bgGrad;
+      ctx2d.fillRect(0, 0, W, H);
+
+      // Warm amber radial glow behind sleeve
+      const glow = ctx2d.createRadialGradient(W / 2, 690, 80, W / 2, 690, 560);
+      glow.addColorStop(0, "rgba(245, 158, 11, 0.28)");
+      glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+      ctx2d.fillStyle = glow;
+      ctx2d.fillRect(0, 0, W, H);
+
+      // Top brand badge
+      ctx2d.fillStyle = "rgba(245, 158, 11, 0.16)";
+      ctx2d.beginPath();
+      if (typeof ctx2d.roundRect === "function") ctx2d.roundRect(W / 2 - 170, 128, 340, 58, 29);
+      else ctx2d.rect(W / 2 - 170, 128, 340, 58);
+      ctx2d.fill();
+      ctx2d.fillStyle = "#fbbf24";
+      ctx2d.font = "700 28px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx2d.textAlign = "center";
+      ctx2d.fillText("ENDGROOVE · NOW SPINNING", W / 2, 166);
+
+      // Subtle vinyl disc peeking out on the right
+      const discX = W / 2 + 250;
+      const discY = 660;
+      ctx2d.fillStyle = "#18181b";
+      ctx2d.beginPath();
+      ctx2d.arc(discX, discY, 270, 0, Math.PI * 2);
+      ctx2d.fill();
+      ctx2d.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx2d.lineWidth = 3;
+      for (const r of [240, 200, 160]) {
+        ctx2d.beginPath();
+        ctx2d.arc(discX, discY, r, 0, Math.PI * 2);
+        ctx2d.stroke();
+      }
+      ctx2d.fillStyle = "#f59e0b";
+      ctx2d.beginPath();
+      ctx2d.arc(discX, discY, 74, 0, Math.PI * 2);
+      ctx2d.fill();
+
+      // Album cover frame (760x760)
+      const covSize = 740;
+      const covX = (W - covSize) / 2;
+      const covY = 270;
+      ctx2d.save();
+      ctx2d.beginPath();
+      if (typeof ctx2d.roundRect === "function") ctx2d.roundRect(covX, covY, covSize, covSize, 42);
+      else ctx2d.rect(covX, covY, covSize, covSize);
+      ctx2d.clip();
+
+      const coverImg = await loadCanvasImageSafe(alb.cover);
+      if (coverImg) {
+        ctx2d.drawImage(coverImg, covX, covY, covSize, covSize);
+      } else {
+        ctx2d.fillStyle = "#27272a";
+        ctx2d.fillRect(covX, covY, covSize, covSize);
+        ctx2d.fillStyle = "#18181b";
+        ctx2d.beginPath();
+        ctx2d.arc(W / 2, covY + covSize / 2, 260, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.fillStyle = "#f59e0b";
+        ctx2d.beginPath();
+        ctx2d.arc(W / 2, covY + covSize / 2, 92, 0, Math.PI * 2);
+        ctx2d.fill();
+      }
+      ctx2d.restore();
+
+      ctx2d.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx2d.lineWidth = 4;
+      ctx2d.beginPath();
+      if (typeof ctx2d.roundRect === "function") ctx2d.roundRect(covX, covY, covSize, covSize, 42);
+      else ctx2d.rect(covX, covY, covSize, covSize);
+      ctx2d.stroke();
+
+      // Title, Artist, Year/Label
+      let curY = covY + covSize + 96;
+      ctx2d.fillStyle = "#ffffff";
+      ctx2d.font = "800 62px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      const titleLines = wrapCanvasLines(ctx2d, alb.title || "Vinyl Record", 900, 2);
+      titleLines.forEach((ln) => {
+        ctx2d.fillText(ln, W / 2, curY);
+        curY += 74;
+      });
+
+      ctx2d.fillStyle = "#fbbf24";
+      ctx2d.font = "600 42px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx2d.fillText(String(alb.artist || "").slice(0, 42), W / 2, curY + 12);
+      curY += 74;
+
+      const metaLine = [alb.year && alb.year !== "Unknown" ? alb.year : "", alb.label && alb.label !== "Independent" ? alb.label : "", alb.catalogNo && alb.catalogNo !== "—" ? alb.catalogNo : ""].filter(Boolean).join(" · ");
+      if (metaLine) {
+        ctx2d.fillStyle = "#a1a1aa";
+        ctx2d.font = "500 30px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        ctx2d.fillText(metaLine.slice(0, 56), W / 2, curY + 8);
+        curY += 56;
+      }
+
+      // Rating dots if rated
+      const rating = getAlbumRating(albumId);
+      if (rating > 0) {
+        const dotGap = 46;
+        const startX = W / 2 - (dotGap * 2);
+        const dotY = curY + 26;
+        for (let i = 0; i < 5; i++) {
+          ctx2d.fillStyle = i < rating ? "#f59e0b" : "#3f3f46";
+          ctx2d.beginPath();
+          ctx2d.arc(startX + i * dotGap, dotY, 15, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.fillStyle = "#09090b";
+          ctx2d.beginPath();
+          ctx2d.arc(startX + i * dotGap, dotY, 5, 0, Math.PI * 2);
+          ctx2d.fill();
+        }
+        curY += 86;
+      }
+
+      // Optional personal note
+      const cleanNote = String(note || "").trim().slice(0, 160);
+      if (cleanNote) {
+        ctx2d.fillStyle = "#e4e4e7";
+        ctx2d.font = "italic 500 34px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        const noteLines = wrapCanvasLines(ctx2d, `“${cleanNote}”`, 860, 3);
+        noteLines.forEach((ln) => {
+          curY += 46;
+          ctx2d.fillText(ln, W / 2, curY);
+        });
+      }
+
+      // Footer CTA + Link Sticker hint
+      ctx2d.fillStyle = "#a1a1aa";
+      ctx2d.font = "600 28px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx2d.fillText("Full story, tracklist & pressings on Endgroove", W / 2, H - 150);
+      const shortDisplayUrl = String(shareUrl || getAppShareBaseUrl()).replace(/^https?:\/\//i, "").slice(0, 48);
+      ctx2d.fillStyle = "#fbbf24";
+      ctx2d.font = "600 26px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx2d.fillText(shortDisplayUrl, W / 2, H - 102);
+
+      const slug = String(alb.title || "vinyl").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "album";
+      const filename = `endgroove-${slug}-story.png`;
+
+      const blob = await new Promise((resolve) => {
+        if (typeof canvas.toBlob === "function") {
+          try {
+            canvas.toBlob((b) => resolve(b), "image/png");
+            return;
+          } catch (e) {}
+        }
+        resolve(null);
+      });
+
+      let file = null;
+      if (blob && typeof File !== "undefined") {
+        try { file = new File([blob], filename, { type: "image/png" }); } catch (e) {}
+      }
+      let dataUrl = "";
+      try { dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : ""; } catch (e) {}
+      return { blob, file, filename, dataUrl };
+    }
+
+    async function shareAlbumToInstagram(albumId, { note = "", shareUrl = "", downloadOnly = false } = {}) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return { ok: false };
+      const finalUrl = shareUrl || (state.shareModal && state.shareModal.albumId === albumId && state.shareModal.url) || buildAlbumShareUrl(albumId, { note });
+
+      if (state.shareModal && state.shareModal.albumId === albumId) {
+        state.shareModal.igGenerating = true;
+        state.shareModal.igNotice = "";
+        render();
+      }
+
+      // Copy direct album link right away so user can drop a Link sticker in Instagram Stories
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(finalUrl); } catch (e) {}
+      }
+
+      const card = await generateInstagramStoryCardBlob(albumId, { note, shareUrl: finalUrl });
+
+      if (state.shareModal && state.shareModal.albumId === albumId) {
+        state.shareModal.igGenerating = false;
+      }
+
+      const caption = buildAlbumShareCaption(albumId, { note, includeHashtags: true });
+
+      // On iPhone Safari / mobile browsers with file sharing: hand the 9:16 PNG Story Card directly to the native share sheet (Instagram Stories / Feed)
+      if (!downloadOnly && card && card.file && typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof navigator.share === "function") {
+        try {
+          if (navigator.canShare({ files: [card.file] })) {
+            await navigator.share({
+              files: [card.file],
+              title: `${alb.title} — ${alb.artist}`,
+              text: `${caption}\n${finalUrl}`
+            });
+            if (state.shareModal && state.shareModal.albumId === albumId) {
+              state.shareModal.igNotice = "Story card shared & album link copied — paste it into an Instagram Link sticker!";
+              render();
+            }
+            return { ok: true, mode: "native_file", filename: card.filename, url: finalUrl };
+          }
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            render();
+            return { ok: false, aborted: true };
+          }
+        }
+      }
+
+      // Fallback: download the 1080x1920 PNG Story Card + copy direct album link for Instagram Stories / Feed
+      if (card && (card.blob || card.dataUrl)) {
+        try {
+          const href = (card.blob && typeof URL !== "undefined" && typeof URL.createObjectURL === "function")
+            ? URL.createObjectURL(card.blob)
+            : card.dataUrl;
+          const a = document.createElement("a");
+          a.href = href;
+          a.download = card.filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          if (card.blob && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+            setTimeout(() => URL.revokeObjectURL(href), 2000);
+          }
+        } catch (e) {}
+      }
+
+      fallbackCopy(finalUrl, "Story card saved & album link copied for Instagram");
+      if (state.shareModal && state.shareModal.albumId === albumId) {
+        state.shareModal.igNotice = "Story card PNG saved & album link copied! Open Instagram Stories, choose the card from Photos, and paste the link into a Link sticker.";
+        render();
+      }
+      return { ok: true, mode: "download", filename: card ? card.filename : "", url: finalUrl };
+    }
+
+    function updateShareModalLiveLinks(newUrl) {
+      if (!state.shareModal || !newUrl) return;
+      state.shareModal.url = newUrl;
+      const inp = document.getElementById("share-modal-url-input");
+      if (inp) inp.value = newUrl;
+      const xBtn = document.getElementById("share-modal-x-btn");
+      if (xBtn) xBtn.setAttribute("href", buildXShareUrl(state.shareModal.albumId, newUrl, state.shareModal.note));
+      const fbBtn = document.getElementById("share-modal-fb-btn");
+      if (fbBtn) fbBtn.setAttribute("href", buildFacebookShareUrl(state.shareModal.albumId, newUrl, state.shareModal.note));
+      const badge = document.getElementById("share-modal-url-status");
+      if (badge) badge.textContent = state.shareModal.loading ? "Preparing short link…" : "Ready · Direct album link";
+    }
+
+    async function resolveShareModalUrl(albumId, note = "", { autoCopy = false } = {}) {
+      const url = await createDirectAlbumShareUrl(albumId, { note });
+      if (!state.shareModal || state.shareModal.albumId !== albumId || String(state.shareModal.note || "").trim() !== String(note || "").trim()) {
+        return url;
+      }
+      state.shareModal.url = url;
+      state.shareModal.loading = false;
+      updateShareModalLiveLinks(url);
+      if (autoCopy) {
+        copyText(url, `Copied album link for "${ALBUMS[albumId]?.title || "album"}"`);
+        state.shareModal.copied = true;
+      }
+      render();
+      return url;
+    }
+
+    function openShareAlbumModal(albumId, { note = "", autoCopy = false } = {}) {
       const alb = ALBUMS[albumId];
       if (!alb) {
         showToast("Pick an album to share");
         return "";
       }
-      const rating = getAlbumRating(albumId);
-      const shareUrl = await createDirectAlbumShareUrl(albumId, { note: customNote });
-      const text = `${alb.title} — ${alb.artist}${alb.year && alb.year !== "Unknown" ? ` (${alb.year})` : ''}${rating ? ` · ${rating}/5` : ''}${customNote ? ` — "${customNote}"` : ''} on Endgroove`;
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title: `${alb.title} — ${alb.artist}`, text, url: shareUrl });
-          return shareUrl;
-        } catch (err) {
-          if (err && err.name === "AbortError") return shareUrl;
-        }
+      const cleanNote = String(note || "").trim().slice(0, 280);
+      const cacheKey = getAlbumShareCacheKey(albumId, cleanNote);
+      const cachedUrl = shareUrlCache.get(cacheKey) || "";
+      const instantUrl = cachedUrl || buildAlbumShareUrl(albumId, { note: cleanNote });
+      const needsCloud = !cachedUrl && canCallCloudApi();
+
+      state.shareModal = {
+        albumId,
+        note: cleanNote,
+        url: instantUrl,
+        loading: needsCloud,
+        copied: false,
+        igGenerating: false,
+        igNotice: "",
+        postingToFeed: false
+      };
+
+      // If link is already cached and caller requested quick copy, copy synchronously inside the iOS tap gesture!
+      if (autoCopy && !needsCloud) {
+        copyText(instantUrl, `Copied album link for "${alb.title}"`);
+        state.shareModal.copied = true;
       }
-      copyText(shareUrl, `Copied album link for "${alb.title}"`);
-      return shareUrl;
+
+      render();
+
+      if (needsCloud) {
+        resolveShareModalUrl(albumId, cleanNote, { autoCopy });
+      }
+      return instantUrl;
     }
 
-    function nativeShareAlbum(albumId, customNote) {
-      return shareAlbumDirectLink(albumId, customNote);
+    function closeShareAlbumModal() {
+      if (shareModalNoteTimer) {
+        clearTimeout(shareModalNoteTimer);
+        shareModalNoteTimer = null;
+      }
+      state.shareModal = null;
+      render();
+    }
+
+    function triggerNativeShareSync(albumId, shareUrl, note = "") {
+      const alb = ALBUMS[albumId];
+      if (!alb) return false;
+      const finalUrl = shareUrl || buildAlbumShareUrl(albumId, { note });
+      const text = buildAlbumShareCaption(albumId, { note, includeHashtags: false });
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        navigator.share({ title: `${alb.title} — ${alb.artist}`, text, url: finalUrl }).catch((err) => {
+          if (err && err.name === "AbortError") return;
+          copyText(finalUrl, `Copied album link for "${alb.title}"`);
+        });
+        return true;
+      }
+      copyText(finalUrl, `Copied album link for "${alb.title}"`);
+      return true;
+    }
+
+    async function shareAlbumDirectLink(albumId, customNote = "") {
+      return openShareAlbumModal(albumId, { note: customNote });
+    }
+
+    function nativeShareAlbum(albumId, customNote = "") {
+      return openShareAlbumModal(albumId, { note: customNote });
     }
 
     function hydrateSharedAlbumRecord(rawAlb, meta = {}) {
@@ -7457,7 +7908,8 @@
     function handleSharedAlbumLink() {
       try {
         const searchParams = new URLSearchParams(window.location.search || "");
-        const shareId = String(searchParams.get("share") || "").trim();
+        const pathShareMatch = String(window.location.pathname || "").match(/\/s\/([a-zA-Z0-9_-]{4,32})\/?$/);
+        const shareId = String(searchParams.get("share") || (pathShareMatch ? pathShareMatch[1] : "") || "").trim();
         const albumParam = String(searchParams.get("album") || "").trim();
         const hash = window.location.hash || "";
 
@@ -9197,6 +9649,106 @@
       `;
     }
 
+    function renderShareAlbumModalHtml() {
+      if (!state.shareModal || !state.shareModal.albumId || !ALBUMS[state.shareModal.albumId]) return "";
+      const sm = state.shareModal;
+      const alb = ALBUMS[sm.albumId];
+      const rating = getAlbumRating(sm.albumId);
+      const shareUrl = sm.url || buildAlbumShareUrl(sm.albumId, { note: sm.note });
+      const xHref = buildXShareUrl(sm.albumId, shareUrl, sm.note);
+      const fbHref = buildFacebookShareUrl(sm.albumId, shareUrl, sm.note);
+      const noteVal = escapeHtml(sm.note || "");
+
+      return `
+        <div id="share-album-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="share-album-modal-title">
+          <div id="share-album-modal" class="w-full max-w-[390px] rounded-3xl bg-zinc-900 border border-zinc-800 p-5 shadow-2xl space-y-3.5 max-h-[88vh] overflow-y-auto">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <h2 id="share-album-modal-title" class="text-base font-bold text-white">Share Album</h2>
+                <p class="text-[11px] text-zinc-400">Opens directly into Story view with artwork &amp; liner notes</p>
+              </div>
+              <button type="button" id="close-share-modal-btn" aria-label="Close share dialog" class="p-1.5 rounded-full bg-zinc-800 text-zinc-400 hover:text-white transition shrink-0">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Album Preview -->
+            <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-950/70 border border-zinc-800/80">
+              <img src="${alb.cover}" alt="${escapeHtml(alb.title)}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-zinc-800 bg-zinc-900" />
+              <div class="min-w-0 flex-1">
+                <p class="text-xs font-bold text-white truncate">${escapeHtml(alb.title)}</p>
+                <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(alb.artist)}${alb.year && alb.year !== "Unknown" ? ` · ${escapeHtml(alb.year)}` : ""}</p>
+                ${rating > 0 ? `<p class="text-[10px] font-mono font-semibold text-amber-400 mt-0.5">Rated ${rating}/5</p>` : ""}
+              </div>
+            </div>
+
+            <!-- Optional Note -->
+            <div>
+              <label for="share-modal-note-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Personal Note (optional)</label>
+              <input id="share-modal-note-input" type="text" maxlength="200" value="${noteVal}" placeholder="Add a pressing note or why you love this record..." class="w-full px-3 py-2 rounded-xl bg-black/50 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <!-- Direct Album Link Box (Synchronous Copy — iPhone Gesture Safe) -->
+            <div class="p-2.5 rounded-2xl bg-zinc-950/80 border border-zinc-800 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Direct Album Link</span>
+                <span id="share-modal-url-status" class="text-[10px] font-medium ${sm.loading ? 'text-amber-400' : 'text-emerald-400'}">${sm.loading ? 'Preparing short link…' : 'Ready · Direct album link'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="share-modal-url-input" type="text" readonly value="${escapeHtml(shareUrl)}" aria-label="Direct album share link" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-amber-300 focus:outline-none focus:border-amber-400" />
+                <button type="button" id="share-modal-copy-btn" class="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                  <i data-lucide="${sm.copied ? 'check' : 'copy'}" class="w-3.5 h-3.5"></i>
+                  <span>${sm.copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Share to X, Facebook, Instagram, and Native iPhone Share -->
+            <div class="grid grid-cols-2 gap-2">
+              <a id="share-modal-x-btn" href="${escapeHtml(xHref)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-700/90 text-xs font-bold text-white transition">
+                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                <span>Share on X</span>
+              </a>
+              <a id="share-modal-fb-btn" href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-xs font-bold text-[#60a5fa] transition">
+                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>
+                <span>Facebook</span>
+              </a>
+              <button type="button" id="share-modal-ig-btn" ${sm.igGenerating ? 'disabled' : ''} class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#833AB4]/25 via-[#FD1D1D]/20 to-[#FCAF45]/25 hover:from-[#833AB4]/35 hover:to-[#FCAF45]/35 border border-pink-500/35 text-xs font-bold text-pink-200 transition disabled:opacity-60">
+                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+                <span>${sm.igGenerating ? 'Creating Card…' : 'Instagram Story'}</span>
+              </button>
+              <button type="button" id="share-modal-native-btn" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-zinc-100 transition">
+                <i data-lucide="share" class="w-4 h-4 text-amber-400"></i>
+                <span>More / iPhone</span>
+              </button>
+            </div>
+
+            ${sm.igNotice ? `
+              <div id="share-modal-ig-notice" class="p-2.5 rounded-xl bg-pink-500/10 border border-pink-400/30 text-[11px] text-pink-200 leading-snug">
+                ${escapeHtml(sm.igNotice)}
+              </div>
+            ` : `
+              <p class="text-[10.5px] text-zinc-500 leading-snug">
+                Instagram Story creates a 9:16 vinyl card with artwork and copies your direct album link for a Link sticker.
+              </p>
+            `}
+
+            <!-- Secondary Actions -->
+            <div class="flex items-center gap-2 pt-1 border-t border-zinc-800/80">
+              <button type="button" id="share-modal-feed-btn" ${sm.postingToFeed ? 'disabled' : ''} class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-[11.5px] font-semibold text-amber-300 transition disabled:opacity-60">
+                <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                <span>${sm.postingToFeed ? 'Posting…' : 'Post to Endgroove Feed'}</span>
+              </button>
+              <button type="button" id="share-modal-ig-download-btn" title="Download Instagram Story PNG card" class="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-[11.5px] font-semibold text-zinc-300 transition shrink-0">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Card PNG</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     function renderFeedbackModalHtml() {
       if (!state.showFeedbackModal) return "";
       const isBug = state.feedbackType !== "suggestion";
@@ -9670,9 +10222,9 @@
                       <i data-lucide="send" class="w-3.5 h-3.5"></i>
                       <span>Share to Feed</span>
                     </button>
-                    <button type="button" id="social-native-share-btn" title="Copy or send link to a friend" class="inline-flex items-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition shrink-0">
-                      <i data-lucide="link-2" class="w-3.5 h-3.5 text-amber-400"></i>
-                      <span>Copy Link</span>
+                    <button type="button" id="social-native-share-btn" title="Share to X, Facebook, Instagram, or copy album link" class="inline-flex items-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition shrink-0">
+                      <i data-lucide="share-2" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>X / FB / IG</span>
                     </button>
                   </div>
                 </form>
@@ -10504,7 +11056,7 @@
       const storyCopyLinkBtn = document.getElementById("story-copy-link-btn");
       if (storyCopyLinkBtn) {
         storyCopyLinkBtn.addEventListener("click", () => {
-          shareAlbumDirectLink(storyCopyLinkBtn.dataset.shareLinkAlbum || state.selectedAlbumId);
+          openShareAlbumModal(storyCopyLinkBtn.dataset.shareLinkAlbum || state.selectedAlbumId, { autoCopy: true });
         });
       }
 
@@ -10528,7 +11080,88 @@
       const storyShareBtn = document.getElementById("story-share-social-btn");
       if (storyShareBtn) {
         storyShareBtn.addEventListener("click", () => {
-          state.shareAlbumDraftId = storyShareBtn.dataset.shareStoryAlbum || state.selectedAlbumId || "";
+          openShareAlbumModal(storyShareBtn.dataset.shareStoryAlbum || state.selectedAlbumId || "");
+        });
+      }
+
+      // Share Album Modal event listeners (X, Facebook, Instagram, Copy Link, Native iPhone Share, Endgroove Feed)
+      const closeShareModalBtn = document.getElementById("close-share-modal-btn");
+      if (closeShareModalBtn) {
+        closeShareModalBtn.addEventListener("click", () => closeShareAlbumModal());
+      }
+      const shareModalBackdrop = document.getElementById("share-album-modal-backdrop");
+      if (shareModalBackdrop) {
+        shareModalBackdrop.addEventListener("click", (e) => {
+          if (e.target === shareModalBackdrop) closeShareAlbumModal();
+        });
+      }
+      const shareModalNoteInput = document.getElementById("share-modal-note-input");
+      if (shareModalNoteInput) {
+        shareModalNoteInput.addEventListener("input", (e) => {
+          if (!state.shareModal) return;
+          const nextNote = String(e.target.value || "").slice(0, 200);
+          state.shareModal.note = nextNote;
+          state.shareModal.copied = false;
+          // Update X & Facebook links immediately while debouncing cloud snapshot refresh
+          updateShareModalLiveLinks(state.shareModal.url);
+          if (shareModalNoteTimer) clearTimeout(shareModalNoteTimer);
+          const aid = state.shareModal.albumId;
+          shareModalNoteTimer = setTimeout(() => {
+            if (!state.shareModal || state.shareModal.albumId !== aid) return;
+            state.shareModal.loading = canCallCloudApi();
+            const badge = document.getElementById("share-modal-url-status");
+            if (badge && state.shareModal.loading) badge.textContent = "Updating link with note…";
+            resolveShareModalUrl(aid, nextNote);
+          }, 450);
+        });
+      }
+      const shareModalUrlInput = document.getElementById("share-modal-url-input");
+      if (shareModalUrlInput) {
+        shareModalUrlInput.addEventListener("click", () => {
+          try { shareModalUrlInput.select(); } catch (e) {}
+        });
+      }
+      const shareModalCopyBtn = document.getElementById("share-modal-copy-btn");
+      if (shareModalCopyBtn) {
+        shareModalCopyBtn.addEventListener("click", () => {
+          if (!state.shareModal) return;
+          const url = state.shareModal.url || buildAlbumShareUrl(state.shareModal.albumId, { note: state.shareModal.note });
+          copyText(url, `Copied album link for "${ALBUMS[state.shareModal.albumId]?.title || "album"}"`);
+          state.shareModal.copied = true;
+          render();
+        });
+      }
+      const shareModalNativeBtn = document.getElementById("share-modal-native-btn");
+      if (shareModalNativeBtn) {
+        shareModalNativeBtn.addEventListener("click", () => {
+          if (!state.shareModal) return;
+          triggerNativeShareSync(state.shareModal.albumId, state.shareModal.url, state.shareModal.note);
+        });
+      }
+      const shareModalIgBtn = document.getElementById("share-modal-ig-btn");
+      if (shareModalIgBtn) {
+        shareModalIgBtn.addEventListener("click", () => {
+          if (!state.shareModal) return;
+          shareAlbumToInstagram(state.shareModal.albumId, { note: state.shareModal.note, shareUrl: state.shareModal.url });
+        });
+      }
+      const shareModalIgDlBtn = document.getElementById("share-modal-ig-download-btn");
+      if (shareModalIgDlBtn) {
+        shareModalIgDlBtn.addEventListener("click", () => {
+          if (!state.shareModal) return;
+          shareAlbumToInstagram(state.shareModal.albumId, { note: state.shareModal.note, shareUrl: state.shareModal.url, downloadOnly: true });
+        });
+      }
+      const shareModalFeedBtn = document.getElementById("share-modal-feed-btn");
+      if (shareModalFeedBtn) {
+        shareModalFeedBtn.addEventListener("click", async () => {
+          if (!state.shareModal) return;
+          const aid = state.shareModal.albumId;
+          const note = state.shareModal.note;
+          state.shareModal.postingToFeed = true;
+          render();
+          await shareAlbumToSocial(aid, note);
+          closeShareAlbumModal();
           state.socialSection = "feed";
           state.activeTab = "social";
           render();
@@ -11448,7 +12081,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml();
+      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);

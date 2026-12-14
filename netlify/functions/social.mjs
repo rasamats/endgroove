@@ -91,7 +91,7 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const rawCover = String(alb.cover || "").trim();
       const safeCover = /^https?:\/\//i.test(rawCover)
         ? rawCover.slice(0, 2000)
-        : (rawCover.startsWith("data:image/") && rawCover.length <= 45000 ? rawCover : "");
+        : (rawCover.startsWith("data:image/") && rawCover.length <= 260000 ? rawCover : "");
 
       const snapshot = {
         id: String(alb.id || "").slice(0, 80),
