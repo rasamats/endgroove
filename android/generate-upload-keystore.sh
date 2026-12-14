@@ -4,6 +4,7 @@
 #
 # Usage:
 #   ./android/generate-upload-keystore.sh
+#   JAVA_HOME=/path/to/jdk ./android/generate-upload-keystore.sh
 #   KEYSTORE_PASS="..." KEY_PASS="..." ./android/generate-upload-keystore.sh
 set -euo pipefail
 
@@ -11,6 +12,65 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 KEYSTORE_FILE="${KEYSTORE_FILE:-$SCRIPT_DIR/endgroove-upload.jks}"
 KEY_ALIAS="${KEY_ALIAS:-endgroove-upload}"
 DNAME="${DNAME:-CN=Endgroove, OU=Mobile, O=Endgroove, L=Newton, ST=MA, C=US}"
+
+# Resolve a working keytool binary (avoids macOS /usr/bin/keytool stub when JDK is in
+# Homebrew, SDKMAN, /Library/Java/JavaVirtualMachines, Android Studio JBR, or custom dir).
+resolve_keytool() {
+  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/keytool" ]; then
+    echo "$JAVA_HOME/bin/keytool"
+    return 0
+  fi
+
+  local candidates=()
+  if [ -x "/usr/libexec/java_home" ]; then
+    local jh
+    jh="$(/usr/libexec/java_home 2>/dev/null || true)"
+    [ -n "$jh" ] && candidates+=("$jh/bin/keytool")
+  fi
+
+  local dir
+  for dir in \
+    /Library/Java/JavaVirtualMachines/*/Contents/Home \
+    "$HOME"/Library/Java/JavaVirtualMachines/*/Contents/Home \
+    /opt/homebrew/opt/openjdk*/libexec/openjdk.jdk/Contents/Home \
+    /opt/homebrew/opt/openjdk* \
+    /usr/local/opt/openjdk*/libexec/openjdk.jdk/Contents/Home \
+    /usr/local/opt/openjdk* \
+    "$HOME/.sdkman/candidates/java/current" \
+    "$HOME/.sdkman/candidates/java/"* \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    /usr/lib/jvm/java-*-openjdk* \
+    /usr/lib/jvm/default-java
+  do
+    [ -x "$dir/bin/keytool" ] && candidates+=("$dir/bin/keytool")
+  done
+
+  local kt
+  for kt in "${candidates[@]}"; do
+    if "$kt" -help >/dev/null 2>&1; then
+      echo "$kt"
+      return 0
+    fi
+  done
+
+  if command -v keytool >/dev/null 2>&1 && keytool -help >/dev/null 2>&1; then
+    command -v keytool
+    return 0
+  fi
+  return 1
+}
+
+KEYTOOL_BIN="$(resolve_keytool || true)"
+if [ -z "$KEYTOOL_BIN" ]; then
+  echo "Error: Could not find a working JDK 'keytool' binary." >&2
+  echo "On macOS, /usr/bin/keytool is a stub unless JAVA_HOME points to your JDK." >&2
+  echo "Locate your JDK and run:" >&2
+  echo "  JAVA_HOME=/path/to/your/jdk-27 ./android/generate-upload-keystore.sh" >&2
+  echo "Tip: Find it with: find /opt/homebrew /usr/local /Library/Java \"\$HOME\" -maxdepth 5 -name keytool 2>/dev/null" >&2
+  exit 1
+fi
+echo "Using keytool: $KEYTOOL_BIN"
 
 if [ -f "$KEYSTORE_FILE" ]; then
   echo "Refusing to overwrite existing keystore: $KEYSTORE_FILE" >&2
@@ -28,7 +88,7 @@ if [ "${#KEYSTORE_PASS}" -lt 8 ]; then
 fi
 KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
 
-keytool -genkeypair -v \
+"$KEYTOOL_BIN" -genkeypair -v \
   -keystore "$KEYSTORE_FILE" \
   -storetype PKCS12 \
   -keyalg RSA \
@@ -63,6 +123,6 @@ echo "  1. ANDROID_KEY_ALIAS             = $KEY_ALIAS"
 echo "  2. ANDROID_KEYSTORE_PASSWORD     = <your keystore password>"
 echo "  3. ANDROID_KEY_PASSWORD          = <your key password>"
 echo "  4. ANDROID_UPLOAD_KEYSTORE_BASE64 = output of:"
-echo "       base64 -w 0 \"$KEYSTORE_FILE\"   # Linux"
 echo "       base64 -i \"$KEYSTORE_FILE\" | tr -d '\\n'   # macOS"
+echo "       base64 -w 0 \"$KEYSTORE_FILE\"              # Linux"
 echo "=================================================================="
