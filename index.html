@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Endgroove" />
   <meta name="theme-color" content="#0c0c0f" />
@@ -6669,6 +6670,14 @@
       const userSlug = sanitizeUsername(state.username || (state.authUser && state.authUser.handle) || "");
       const filename = userSlug ? `endgroove-shelf-${userSlug}-${today}.csv` : `endgroove-shelf-${today}.csv`;
       try {
+        if (typeof window !== "undefined" && window.EndgrooveAndroid && typeof window.EndgrooveAndroid.saveAndShareFile === "function") {
+          const bytes = new TextEncoder().encode(csv);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          window.EndgrooveAndroid.saveAndShareFile(filename, "text/csv", btoa(bin));
+          showToast(`Exported ${count} ${count === 1 ? "record" : "records"} to ${filename}`);
+          return { csv, count, filename };
+        }
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -7810,6 +7819,22 @@
 
       const caption = buildAlbumShareCaption(albumId, { note, includeHashtags: true });
 
+      // Inside the Endgroove Android app: hand the 9:16 PNG Story Card to Android's native Share/Save sheet
+      if (card && card.dataUrl && typeof window !== "undefined" && window.EndgrooveAndroid && typeof window.EndgrooveAndroid.saveAndShareFile === "function") {
+        try {
+          const b64 = String(card.dataUrl).split(",")[1] || "";
+          if (b64) {
+            window.EndgrooveAndroid.saveAndShareFile(card.filename || "endgroove-story.png", "image/png", b64);
+            fallbackCopy(finalUrl, "Story card ready to share & album link copied");
+            if (state.shareModal && state.shareModal.albumId === albumId) {
+              state.shareModal.igNotice = "Story card opened in Android Share — choose Instagram Stories or Save, then paste the album link!";
+              render();
+            }
+            return { ok: true, mode: "android_native_file", filename: card.filename, url: finalUrl };
+          }
+        } catch (e) {}
+      }
+
       // On iPhone Safari / mobile browsers with file sharing: hand the 9:16 PNG Story Card directly to the native share sheet (Instagram Stories / Feed)
       if (!downloadOnly && card && card.file && typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof navigator.share === "function") {
         try {
@@ -7939,6 +7964,12 @@
       if (!alb) return false;
       const finalUrl = shareUrl || buildAlbumShareUrl(albumId, { note });
       const text = buildAlbumShareCaption(albumId, { note, includeHashtags: false });
+      if (typeof window !== "undefined" && window.EndgrooveAndroid && typeof window.EndgrooveAndroid.share === "function") {
+        try {
+          window.EndgrooveAndroid.share(`${alb.title} — ${alb.artist}`, text, finalUrl);
+          return true;
+        } catch (e) {}
+      }
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
         navigator.share({ title: `${alb.title} — ${alb.artist}`, text, url: finalUrl }).catch((err) => {
           if (err && err.name === "AbortError") return;
@@ -12481,6 +12512,10 @@
     render();
     if (state.username && canCallCloudApi()) {
       pullCloudShelf(state.username, true);
+    }
+    // Register Android/PWA service worker on HTTPS or localhost (never breaks file:// offline bundle)
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof location !== "undefined" && (location.protocol === "https:" || location.hostname === "localhost")) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   </script>
 </body>

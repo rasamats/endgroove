@@ -5049,3 +5049,80 @@ test("Client exposes 1-tap Suggest button on Scan header, composes emails to emi
   assert.ok(fallbackHtml.includes('id="feedback-launch-mailto-btn"'), "Fallback confirmation must expose 1-tap Open Email App link");
   assert.ok(fallbackHtml.includes("mailto:emil.rasamat%40gmail.com?subject="));
 });
+
+test("68. Native Android app project, adaptive icons, PWA service worker, CI, and EndgrooveAndroid JS bridge", async () => {
+  const mustExist = [
+    "android/settings.gradle",
+    "android/build.gradle",
+    "android/gradle.properties",
+    "android/app/build.gradle",
+    "android/build-apk.sh",
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/java/app/endgroove/MainActivity.java",
+    "android/app/src/main/java/app/endgroove/EndgrooveFileProvider.java",
+    "android/app/src/main/res/values/strings.xml",
+    "android/app/src/dev/res/values/strings.xml",
+    "android/app/src/main/res/values/colors.xml",
+    "android/app/src/main/res/values/styles.xml",
+    "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+    "icon-192.png",
+    "sw.js",
+    ".github/workflows/android-apk.yml"
+  ];
+  for (const rel of mustExist) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing Android/PWA file: ${rel}`);
+  }
+  for (const dpi of ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]) {
+    for (const name of ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]) {
+      const iconPath = path.join(ROOT, "android/app/src/main/res", `mipmap-${dpi}`, name);
+      assert.ok(fs.existsSync(iconPath), `Missing adaptive icon: mipmap-${dpi}/${name}`);
+    }
+  }
+
+  const manifestXml = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(manifestXml.includes("android.permission.CAMERA"));
+  assert.ok(manifestXml.includes("android.permission.INTERNET"));
+  assert.ok(manifestXml.includes("endgroove.netlify.app"));
+  assert.ok(manifestXml.includes("dev--endgroove.netlify.app"));
+  assert.ok(manifestXml.includes('android:authorities="${applicationId}.fileprovider"'));
+  assert.ok(!manifestXml.includes('package="'), "AGP 8+ manifest should omit hardcoded package attribute");
+
+  const mainJava = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/app/endgroove/MainActivity.java"), "utf8");
+  assert.ok(mainJava.includes("onPermissionRequest"));
+  assert.ok(mainJava.includes("onShowFileChooser"));
+  assert.ok(mainJava.includes("openChromeCustomTab"));
+  assert.ok(mainJava.includes("accounts.google.com"));
+  assert.ok(mainJava.includes("file:///android_asset/www/index.html"));
+  assert.ok(mainJava.includes('"EndgrooveAndroid"'));
+  assert.ok(mainJava.includes('"mailto".equals(scheme)'));
+
+  const webManifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.ok(webManifest.icons.some((i) => i.src === "/icon-192.png" && i.sizes === "192x192"));
+  assert.ok(webManifest.icons.some((i) => i.src === "/icon-512.png" && i.sizes === "512x512"));
+
+  // Verify web-side EndgrooveAndroid bridge integration for CSV export & native share
+  const { ctx, evalInApp } = createClientHarness();
+  const bridgeCalls = [];
+  ctx.window.EndgrooveAndroid = {
+    getVersion: () => "1.0.0",
+    share: (title, text, url) => bridgeCalls.push({ fn: "share", title, text, url }),
+    saveAndShareFile: (filename, mimeType, b64) => bridgeCalls.push({ fn: "saveAndShareFile", filename, mimeType, b64 })
+  };
+
+  const shareOk = evalInApp(`(() => {
+    const id = Object.keys(ALBUMS)[0];
+    if (!state.crateIds.includes(id)) state.crateIds.push(id);
+    return triggerNativeShareSync(id, "https://endgroove.netlify.app/?album=test", "Spinning tonight!");
+  })()`);
+  assert.equal(shareOk, true);
+  assert.equal(bridgeCalls.filter((c) => c.fn === "share").length, 1);
+  assert.ok(bridgeCalls[0].url.includes("https://endgroove.netlify.app"));
+
+  const csvRes = evalInApp(`exportShelfToCsv(state.crateIds.slice(0, 2))`);
+  assert.ok(csvRes && csvRes.count >= 1);
+  const fileCall = bridgeCalls.find((c) => c.fn === "saveAndShareFile");
+  assert.ok(fileCall, "CSV export should invoke EndgrooveAndroid.saveAndShareFile when running inside APK");
+  assert.equal(fileCall.mimeType, "text/csv");
+  assert.ok(Buffer.from(fileCall.b64, "base64").toString("utf8").includes("Artist"));
+});

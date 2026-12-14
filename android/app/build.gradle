@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.endgroove'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "app.endgroove"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+        buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://endgroove.netlify.app\""
+        buildConfigField "String", "APP_FLAVOR", "\"prod\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        prod {
+            dimension "environment"
+            applicationId "app.endgroove"
+            buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://endgroove.netlify.app\""
+            buildConfigField "String", "APP_FLAVOR", "\"prod\""
+        }
+        dev {
+            dimension "environment"
+            applicationId "app.endgroove.dev"
+            versionNameSuffix "-dev"
+            buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://dev--endgroove.netlify.app\""
+            buildConfigField "String", "APP_FLAVOR", "\"dev\""
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+// Copy latest web index.html into assets/www/index.html for offline shelf mode before building
+tasks.register('syncOfflineWebAssets', Copy) {
+    from(rootProject.file('../index.html'))
+    into(file('src/main/assets/www'))
+}
+
+preBuild.dependsOn('syncOfflineWebAssets')

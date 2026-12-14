@@ -1,0 +1,13 @@
+node_modules/
+.netlify/
+.DS_Store
+
+# Android build outputs & signing secrets
+android/build/
+android/.gradle/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/www/
+*.jks
+*.keystore
+*.apk
