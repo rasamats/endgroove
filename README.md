@@ -91,6 +91,10 @@ Endgroove includes a zero-dependency native Android project (`minSdk 24` / Andro
   ```
 - **Android Studio / Gradle**: Open the `android/` folder in Android Studio and build `assembleProdRelease` or `assembleDevDebug`.
 - **GitHub Actions**: `.github/workflows/android-apk.yml` automatically builds and uploads both `Endgroove-android.apk` and `Endgroove-dev-android.apk` on push or manual dispatch.
+- **Google Play Store Release (`.aab`)**:
+  - Generate your private upload keystore once locally with `./android/generate-upload-keystore.sh` (writes gitignored `android/keystore.properties`).
+  - Add the 4 `ANDROID_*` signing secrets in GitHub Actions and run **Google Play Release (.aab)** (`.github/workflows/android-play-release.yml`) — or build locally with `gradle bundleProdRelease` / `./android/build-aab.sh`.
+  - Store assets (`play-icon-512x512.png`, `feature-graphic-1024x500.png`), live Privacy Policy (`privacy.html`), and copy-paste Play Console checklist live in `android/play-store/PLAY_STORE_GUIDE.md`.
 
 ## Local Build & Tests
 

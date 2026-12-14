@@ -5126,3 +5126,56 @@ test("68. Native Android app project, adaptive icons, PWA service worker, CI, an
   assert.equal(fileCall.mimeType, "text/csv");
   assert.ok(Buffer.from(fileCall.b64, "base64").toString("utf8").includes("Artist"));
 });
+
+test("69. Google Play Store release signing config, ProGuard rules, AAB workflow, Privacy Policy, and Play graphics", async () => {
+  const requiredFiles = [
+    "android/app/proguard-rules.pro",
+    "android/keystore.properties.example",
+    "android/generate-upload-keystore.sh",
+    "android/build-aab.sh",
+    ".github/workflows/android-play-release.yml",
+    "privacy.html",
+    "android/play-store/PLAY_STORE_GUIDE.md",
+    "android/play-store/play-icon-512x512.png",
+    "android/play-store/feature-graphic-1024x500.png"
+  ];
+  for (const rel of requiredFiles) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing Play Store release file: ${rel}`);
+  }
+
+  const gitignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
+  for (const pat of ["android/keystore.properties", "*.jks", "*.keystore", "*.aab", "play-service-account*.json"]) {
+    assert.ok(gitignore.includes(pat), `.gitignore must exclude ${pat}`);
+  }
+
+  const appGradle = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
+  assert.ok(appGradle.includes("signingConfigs"), "Gradle must configure release signingConfigs");
+  assert.ok(appGradle.includes("ENDGROOVE_KEYSTORE_PATH"));
+  assert.ok(appGradle.includes("keystore.properties"));
+  assert.ok(appGradle.includes("proguard-rules.pro"));
+  assert.ok(appGradle.includes("enableSplit = false"), "Bundle must keep all 8 in-app languages bundled");
+
+  const proguard = fs.readFileSync(path.join(ROOT, "android/app/proguard-rules.pro"), "utf8");
+  assert.ok(proguard.includes("JavascriptInterface"));
+  assert.ok(proguard.includes("EndgrooveFileProvider"));
+
+  const playWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/android-play-release.yml"), "utf8");
+  assert.ok(playWorkflow.includes("ANDROID_UPLOAD_KEYSTORE_BASE64"));
+  assert.ok(playWorkflow.includes("bundleProdRelease"));
+  assert.ok(playWorkflow.includes("jarsigner -verify"));
+  assert.ok(playWorkflow.includes("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"));
+
+  const privacyHtml = fs.readFileSync(path.join(ROOT, "privacy.html"), "utf8");
+  assert.ok(privacyHtml.includes("Endgroove Privacy Policy"));
+  assert.ok(privacyHtml.includes("emil.rasamat@gmail.com"));
+  assert.ok(privacyHtml.includes("Account &amp; Data Deletion"));
+
+  // Verify exact PNG IHDR dimensions for Google Play Store icon (512x512) and feature graphic (1024x500)
+  function readPngDims(rel) {
+    const buf = fs.readFileSync(path.join(ROOT, rel));
+    assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `${rel} must be a valid PNG`);
+    return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  }
+  assert.deepEqual(readPngDims("android/play-store/play-icon-512x512.png"), { w: 512, h: 512 });
+  assert.deepEqual(readPngDims("android/play-store/feature-graphic-1024x500.png"), { w: 1024, h: 500 });
+});
