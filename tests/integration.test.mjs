@@ -17,11 +17,14 @@ const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"),
  * Boot Endgroove's inline client script inside an isolated VM with a strict
  * mock fetch firewall — ZERO real network calls or Discogs writes can occur.
  */
-function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app" } = {}) {
+function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app", search = "", hash = "", initialStorage = null } = {}) {
   const m = htmlSource.match(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/);
   assert.ok(m, "index.html must contain the main inline script block");
 
   const storage = new Map();
+  if (initialStorage && typeof initialStorage === "object") {
+    for (const [k, v] of Object.entries(initialStorage)) storage.set(k, String(v));
+  }
   const noop = () => {};
   const elements = new Map();
 
@@ -85,8 +88,10 @@ function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol =
     Promise,
     encodeURIComponent,
     decodeURIComponent,
-    btoa: (s) => Buffer.from(s, "utf8").toString("base64"),
-    atob: (s) => Buffer.from(s, "base64").toString("utf8"),
+    TextEncoder,
+    TextDecoder,
+    btoa: (s) => Buffer.from(s, "latin1").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("latin1"),
     fetch: safeFetch,
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
@@ -96,7 +101,7 @@ function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol =
     navigator: { language: "en-US", languages: ["en-US", "ru-RU"] },
     lucide: { createIcons: noop },
     window: {
-      location: { protocol, hostname, origin: `${protocol}//${hostname}`, pathname: "/", search: "", hash: "" },
+      location: { protocol, hostname, origin: `${protocol}//${hostname}`, pathname: "/", search, hash },
       history: { replaceState: noop },
       matchMedia: () => ({ matches: false, addEventListener: noop })
     },
@@ -4128,4 +4133,471 @@ test("Import official Discogs Collection CSV matches classics, creates crates, r
   assert.equal(result.hasSettingsExportBtn, true);
   assert.equal(result.hasSettingsImportBtn, true);
   assert.ok(INDEX_HTML.includes('id="shelf-csv-file-input"'), "Static HTML shell must include hidden shelf CSV file input");
+});
+
+
+// ============================================================================
+// 61. Netlify Identity Invite-Only Google OAuth Error Visibility & Deferred Boot Token Handling
+// ============================================================================
+test("Google OAuth surfaces Invite-only (disable_signup) errors prominently at top of auth modal and safely defers boot access_token completion", async () => {
+  const { evalInApp, ctx } = createClientHarness({
+    fetchHandler: async (url) => {
+      if (url === "/.netlify/functions/auth?action=providers") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            identity: { enabled: true, autoconfirm: false, disableSignup: true, google: true },
+            providers: { apple: false, google: true, facebook: false, email: true }
+          })
+        };
+      }
+      if (url === "/.netlify/identity/settings") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            external: { google: true, email: true },
+            disable_signup: true,
+            autoconfirm: false
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+  });
+
+  // 1. Clicking Continue with Google in Create Account mode while Netlify Identity is Invite-only shows clear explanation instead of bouncing silently
+  await evalInApp(`
+    (async () => {
+      state.authPanelMode = "signup";
+      await startSocialLogin("google");
+    })()
+  `);
+  const signupErr = evalInApp(`state.authError`);
+  assert.ok(signupErr.includes("Invite only"), `Expected Invite only guidance, got: ${signupErr}`);
+  const modalHtml = evalInApp(`renderAuthModalHtml()`);
+  const errPos = modalHtml.indexOf('id="auth-error-msg"');
+  const googleBtnPos = modalHtml.indexOf('data-auth-provider="google"');
+  assert.ok(errPos > -1 && googleBtnPos > -1 && errPos < googleBtnPos, "Auth error banner must appear ABOVE the Google button so mobile users see it immediately");
+
+  // 2. Returning from Netlify Identity with #error=access_denied&error_description=Signups+not+allowed+for+this+instance translates error clearly
+  evalInApp(`state.authError = ""; state.showAuthModal = false;`);
+  ctx.window.location.hash = "#error=access_denied&error_description=Signups+not+allowed+for+this+instance";
+  const handled = evalInApp(`handleAuthOAuthHash()`);
+  assert.equal(handled, true);
+  assert.equal(evalInApp(`state.showAuthModal`), true);
+  const translated = evalInApp(`state.authError`);
+  assert.ok(translated.includes("Invite only") && translated.includes("Registration"), `Expected translated Invite-only error, got: ${translated}`);
+});
+
+
+// ============================================================================
+// 62. Direct Album Share Cloud API (social.mjs) & Discogs Release Artwork/Metadata Enrichment
+// ============================================================================
+test("social.mjs createAlbumShare/getAlbumShare stores & returns full album snapshot with branch isolation, and discogs.mjs release returns cover + metadata", async () => {
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+  const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
+
+  const storesByName = new Map();
+  const getScopedStore = (name) => {
+    if (!storesByName.has(name)) {
+      const m = new Map();
+      storesByName.set(name, {
+        async get(k) { return m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null; },
+        async setJSON(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); }
+      });
+    }
+    return storesByName.get(name);
+  };
+
+  const fullAlbum = {
+    id: "discogs-884422",
+    title: "In a Silent Way",
+    artist: "Miles Davis",
+    year: "1969",
+    label: "Columbia",
+    catalogNo: "CS 9875",
+    genre: "Jazz · Fusion",
+    cover: "https://i.discogs.com/silent-way-cover.jpg",
+    tagline: "Electric jazz-fusion milestone sculpted by Teo Macero.",
+    story: ["Recorded in a single February 1969 session at CBS 30th Street Studio."],
+    sessionFacts: [{ label: "Recorded", value: "February 18, 1969" }],
+    historicalImportance: "Heralded the birth of jazz fusion.",
+    titleOrigin: "Named after Joe Zawinul's ethereal ballad.",
+    genreInfluence: "Bridged modal jazz, ambient minimalism, and electric rock.",
+    recordingNotes: "Teo Macero looped tape edits to create hypnotic side-long suites.",
+    personnel: [{ name: "Miles Davis", role: "Trumpet", note: "Leader" }, { name: "Wayne Shorter", role: "Soprano Saxophone", note: "" }],
+    tracks: [
+      { side: "A", title: "Shhh / Peaceful", length: "18:16" },
+      { side: "B", title: "In a Silent Way / It's About That Time", length: "19:52" }
+    ],
+    bestPressings: [{ name: "1969 2-Eye Pitman Press", note: "Warm analog staging", discogsUrl: "https://www.discogs.com/release/884422" }],
+    discogs: {
+      releaseId: "884422",
+      masterId: "65609",
+      releaseUrl: "https://www.discogs.com/release/884422",
+      masterUrl: "https://www.discogs.com/master/65609"
+    },
+    isDiscogsImport: true,
+    storyLoaded: true,
+    storyLang: "en"
+  };
+
+  // 1. Create album share on dev branch
+  const createRes = await handleSocialRequest(
+    new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "createAlbumShare",
+        album: fullAlbum,
+        sharedBy: "Lena",
+        sharedHandle: "lena_vinyl",
+        note: "Essential late-night spin!",
+        rating: 5,
+        crateName: "Electric Jazz"
+      })
+    }),
+    { storeFactory: getScopedStore }
+  );
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.ok, true);
+  assert.ok(created.shareId && created.shareId.length >= 4);
+  assert.equal(created.share.album.title, "In a Silent Way");
+  assert.equal(created.share.album.cover, "https://i.discogs.com/silent-way-cover.jpg");
+  assert.equal(created.share.album.storyLoaded, true);
+  assert.equal(created.share.album.tracks.length, 2);
+  assert.equal(created.share.album.personnel.length, 2);
+  assert.equal(created.share.sharedBy, "Lena");
+  assert.equal(created.share.rating, 5);
+  assert.equal(created.share.crateName, "Electric Jazz");
+
+  // 2. Fetch album share back on dev branch
+  const getRes = await handleSocialRequest(
+    new Request(`https://dev--endgroove.netlify.app/.netlify/functions/social?action=getAlbumShare&id=${encodeURIComponent(created.shareId)}`),
+    { storeFactory: getScopedStore }
+  );
+  assert.equal(getRes.status, 200);
+  const fetched = await getRes.json();
+  assert.equal(fetched.ok, true);
+  assert.equal(fetched.share.album.id, "discogs-884422");
+  assert.equal(fetched.share.album.story[0], fullAlbum.story[0]);
+  assert.equal(fetched.share.album.historicalImportance, fullAlbum.historicalImportance);
+  assert.equal(fetched.share.note, "Essential late-night spin!");
+
+  // 3. Branch isolation: prod store must NOT see dev share, and unknown ID returns 404
+  const prodGetRes = await handleSocialRequest(
+    new Request(`https://endgroove.netlify.app/.netlify/functions/social?action=getAlbumShare&id=${encodeURIComponent(created.shareId)}`),
+    { storeFactory: getScopedStore }
+  );
+  assert.equal(prodGetRes.status, 404);
+
+  const badIdRes = await handleSocialRequest(
+    new Request("https://dev--endgroove.netlify.app/.netlify/functions/social?action=getAlbumShare&id=ab"),
+    { storeFactory: getScopedStore }
+  );
+  assert.equal(badIdRes.status, 400);
+
+  // 4. Verify discogs.mjs action: "release" enriches cover + title/artist/year/label/catalogNo/genre/masterId
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("/releases/884422"));
+      return new Response(JSON.stringify({
+        id: 884422,
+        master_id: 65609,
+        title: "In a Silent Way",
+        artists: [{ name: "Miles Davis (2)" }],
+        year: 1969,
+        labels: [{ name: "Columbia", catno: "CS 9875" }],
+        genres: ["Jazz"],
+        styles: ["Fusion", "Modal"],
+        images: [{ uri: "https://i.discogs.com/silent-way-hi.jpg" }],
+        tracklist: [{ position: "A", title: "Shhh / Peaceful", duration: "18:16" }],
+        extraartists: [{ name: "Teo Macero", role: "Producer" }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const relRes = await discogsHandler(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "release", releaseId: "884422" })
+    }));
+    assert.equal(relRes.status, 200);
+    const relData = await relRes.json();
+    assert.equal(relData.ok, true);
+    assert.equal(relData.release.title, "In a Silent Way");
+    assert.equal(relData.release.artist, "Miles Davis");
+    assert.equal(relData.release.year, "1969");
+    assert.equal(relData.release.label, "Columbia");
+    assert.equal(relData.release.catalogNo, "CS 9875");
+    assert.equal(relData.release.genre, "Jazz · Fusion");
+    assert.equal(relData.release.cover, "https://i.discogs.com/silent-way-hi.jpg");
+    assert.equal(relData.release.masterId, "65609");
+    assert.equal(relData.release.tracks.length, 1);
+    assert.equal(relData.release.personnel.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+
+// ============================================================================
+// 63. Client Direct Album Share Links (?share=, ?album=, #album= UTF-8) End-to-End
+// ============================================================================
+test("Client generates direct album share links from My Shelf & Story and recipients open them straight into Story view with full features without losing their shelf", async () => {
+  const sharedSnapshot = {
+    id: "discogs-773311",
+    title: "Black Focus",
+    artist: "Yussef Kamaal",
+    year: "2016",
+    label: "Brownswood Recordings",
+    catalogNo: "BWOOD0155LP",
+    genre: "Jazz · Broken Beat",
+    cover: "https://i.discogs.com/black-focus.jpg",
+    tagline: "South London jazz-funk fire.",
+    story: ["Yussef Dayes and Kamaal Williams sparked a London jazz renaissance."],
+    sessionFacts: [{ label: "Label", value: "Brownswood Recordings" }],
+    historicalImportance: "Defined the new UK jazz wave.",
+    personnel: [{ name: "Yussef Dayes", role: "Drums", note: "" }, { name: "Kamaal Williams", role: "Keyboards", note: "" }],
+    tracks: [{ side: "A1", title: "Black Focus", length: "5:02" }, { side: "A2", title: "Strings of Light", length: "8:30" }],
+    discogs: {
+      releaseId: "773311",
+      masterId: "1086200",
+      releaseUrl: "https://www.discogs.com/release/773311",
+      masterUrl: "https://www.discogs.com/master/1086200"
+    },
+    isDiscogsImport: true,
+    storyLoaded: true,
+    storyLang: "en"
+  };
+
+  // --- Part A: Sender creates links (curated classic -> ?album=, cloud album -> ?share=, offline -> #album=) ---
+  let postedShareBody = null;
+  const sender = createClientHarness({
+    fetchHandler: async (url, opts) => {
+      if (url === "/.netlify/functions/social" && (opts.method || "").toUpperCase() === "POST") {
+        postedShareBody = JSON.parse(opts.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, shareId: "ShrAbc1234", share: { shareId: "ShrAbc1234", album: postedShareBody.album } })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+  });
+
+  const senderOut = await sender.evalInApp(`
+    (async () => {
+      ALBUMS["discogs-773311"] = normalizeAlbum(${JSON.stringify(sharedSnapshot)});
+      state.importedAlbums["discogs-773311"] = ALBUMS["discogs-773311"];
+      state.crateIds = ["kind-of-blue", "discogs-773311"];
+      state.albumRatings["discogs-773311"] = 5;
+      state.username = "lena";
+
+      // Verify My Shelf card has 1-tap Share button and Story has Link button
+      state.activeTab = "crate";
+      render();
+      const crateHtml = document.getElementById("app-viewport").innerHTML;
+
+      state.selectedAlbumId = "discogs-773311";
+      state.activeTab = "story";
+      render();
+      const storyHtml = document.getElementById("app-viewport").innerHTML;
+
+      const classicUrl = await createDirectAlbumShareUrl("kind-of-blue", { note: "Desert island record" });
+      const cloudUrl = await createDirectAlbumShareUrl("discogs-773311", { note: "Incredible drums" });
+      const fallbackHashUrl = buildAlbumShareUrl("discogs-773311", { note: "Винил мечты!" });
+
+      return {
+        hasCrateShareBtn: crateHtml.includes('data-share-crate-album="discogs-773311"') && crateHtml.includes("share-crate-btn"),
+        hasStoryLinkBtn: storyHtml.includes('id="story-copy-link-btn"'),
+        classicUrl,
+        cloudUrl,
+        fallbackHashUrl
+      };
+    })()
+  `);
+
+  assert.equal(senderOut.hasCrateShareBtn, true, "My Shelf album card must render 1-tap Share link button");
+  assert.equal(senderOut.hasStoryLinkBtn, true, "Story view must render direct Link button");
+  assert.ok(senderOut.classicUrl.includes("?album=kind-of-blue"), `Expected curated ?album= link, got ${senderOut.classicUrl}`);
+  assert.equal(senderOut.cloudUrl, "https://endgroove.netlify.app/?share=ShrAbc1234");
+  assert.equal(postedShareBody.action, "createAlbumShare");
+  assert.equal(postedShareBody.album.cover, "https://i.discogs.com/black-focus.jpg");
+  assert.equal(postedShareBody.album.storyLoaded, true);
+  assert.ok(senderOut.fallbackHashUrl.startsWith("https://endgroove.netlify.app/#album="));
+
+  // --- Part B: Recipient opens ?share=ShrAbc1234 while already having their own shelf ---
+  const recipientShelfKey = "endgroove_guest_v1";
+  const recipientInitialShelf = JSON.stringify({
+    crateIds: ["a-love-supreme"],
+    discogsCollectionIds: [],
+    streamingService: "apple",
+    importedAlbums: {},
+    crates: [],
+    albumCrateMap: {},
+    albumRatings: { "a-love-supreme": 5 }
+  });
+
+  let priceFetchCalled = false;
+  const recipientCloud = createClientHarness({
+    search: "?share=ShrAbc1234",
+    initialStorage: { [recipientShelfKey]: recipientInitialShelf },
+    fetchHandler: async (url) => {
+      if (url === "/.netlify/functions/social?action=getAlbumShare&id=ShrAbc1234") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            share: {
+              shareId: "ShrAbc1234",
+              album: sharedSnapshot,
+              sharedBy: "Lena <script>x</script>",
+              note: "Incredible drums & bass!",
+              rating: 5,
+              crateName: "UK Jazz"
+            }
+          })
+        };
+      }
+      if (url.startsWith("/.netlify/functions/prices")) {
+        priceFetchCalled = true;
+        return { ok: true, status: 200, json: async () => ({ ok: true, prices: { lowestPrice: "$32.00", numForSale: 14 } }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+  });
+
+  // Wait for queued microtask + async cloud fetch to resolve
+  await new Promise((r) => setTimeout(r, 25));
+
+  const recCloudState = recipientCloud.evalInApp(`({
+    activeTab: state.activeTab,
+    selectedAlbumId: state.selectedAlbumId,
+    crateIds: state.crateIds.slice(),
+    albumTitle: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].title,
+    albumCover: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].cover,
+    storyLoaded: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].storyLoaded,
+    tracksCount: ALBUMS[state.selectedAlbumId] ? ALBUMS[state.selectedAlbumId].tracks.length : 0,
+    personnelCount: ALBUMS[state.selectedAlbumId] ? ALBUMS[state.selectedAlbumId].personnel.length : 0,
+    viewportHtml: document.getElementById("app-viewport").innerHTML
+  })`);
+
+  assert.equal(recCloudState.activeTab, "story", "Opening ?share= must land straight on Story view");
+  assert.equal(recCloudState.selectedAlbumId, "discogs-773311");
+  assert.equal(recCloudState.albumTitle, "Black Focus");
+  assert.equal(recCloudState.albumCover, "https://i.discogs.com/black-focus.jpg");
+  assert.equal(recCloudState.storyLoaded, true);
+  assert.equal(recCloudState.tracksCount, 2);
+  assert.equal(recCloudState.personnelCount, 2);
+  assert.deepEqual(Array.from(recCloudState.crateIds), ["a-love-supreme"], "Opening a shared album must NOT overwrite the recipient's existing shelf");
+  assert.ok(recCloudState.viewportHtml.includes('id="shared-album-banner"'), "Story view must show Shared-by banner");
+  assert.ok(recCloudState.viewportHtml.includes('id="shared-banner-add-shelf-btn"'), "Banner must include 1-tap Add to My Shelf button");
+  assert.ok(recCloudState.viewportHtml.includes("Lena &lt;script&gt;x&lt;/script&gt;"), "Shared banner must HTML-escape untrusted sender metadata");
+  assert.ok(!recCloudState.viewportHtml.includes("<script>x</script>"), "Raw script tags must never be injected into banner HTML");
+  assert.ok(recCloudState.viewportHtml.includes("https://i.discogs.com/black-focus.jpg"), "Artwork must render in Story view");
+  assert.ok(recCloudState.viewportHtml.includes("Yussef Dayes and Kamaal Williams"), "Full story must render immediately");
+  assert.ok(recCloudState.viewportHtml.includes("https://www.discogs.com/release/773311"), "Discogs release link must be enabled");
+  assert.equal(priceFetchCalled, true, "Opening shared album must trigger marketplace price lookup");
+
+  // --- Part C: Recipient opens self-contained UTF-8 #album=<base64url> fallback (no cloud story preloaded) ---
+  const hashPart = senderOut.fallbackHashUrl.slice(senderOut.fallbackHashUrl.indexOf("#album="));
+  let storyEnrichCalled = false;
+  let releaseEnrichCalled = false;
+  const recipientHash = createClientHarness({
+    hash: hashPart,
+    initialStorage: { [recipientShelfKey]: recipientInitialShelf },
+    fetchHandler: async (url, opts) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      if (url === "/.netlify/functions/discogs" && body.action === "release") {
+        releaseEnrichCalled = true;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            release: {
+              title: "Black Focus",
+              artist: "Yussef Kamaal",
+              year: "2016",
+              label: "Brownswood Recordings",
+              catalogNo: "BWOOD0155LP",
+              genre: "Jazz · Broken Beat",
+              cover: "https://i.discogs.com/black-focus.jpg",
+              masterId: "1086200",
+              tracks: [{ side: "A1", title: "Black Focus", length: "5:02" }],
+              personnel: [{ name: "Yussef Dayes", role: "Drums", note: "" }]
+            }
+          })
+        };
+      }
+      if (url === "/.netlify/functions/identify" && body.action === "story") {
+        storyEnrichCalled = true;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            storySource: "gemini",
+            album: {
+              story: ["Auto-loaded full liner notes for the shared #album link."],
+              historicalImportance: "Landmark UK jazz release."
+            }
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+
+  await new Promise((r) => setTimeout(r, 35));
+
+  const recHashState = recipientHash.evalInApp(`({
+    activeTab: state.activeTab,
+    selectedAlbumId: state.selectedAlbumId,
+    crateIds: state.crateIds.slice(),
+    bannerNote: state.sharedAlbumBanner && state.sharedAlbumBanner.note,
+    storyLoaded: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].storyLoaded,
+    firstStoryPara: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].story[0],
+    cover: ALBUMS[state.selectedAlbumId] && ALBUMS[state.selectedAlbumId].cover
+  })`);
+
+  assert.equal(recHashState.activeTab, "story");
+  assert.equal(recHashState.selectedAlbumId, "discogs-773311");
+  assert.equal(recHashState.bannerNote, "Винил мечты!", "UTF-8 note must survive base64url round-trip intact");
+  assert.deepEqual(Array.from(recHashState.crateIds), ["a-love-supreme"], "Hash link must preserve recipient shelf");
+  assert.equal(releaseEnrichCalled, true, "Opening #album= without story must auto-fetch Discogs release tracks/credits/artwork");
+  assert.equal(storyEnrichCalled, true, "Opening #album= without story must auto-load full story");
+  assert.equal(recHashState.storyLoaded, true);
+  assert.equal(recHashState.firstStoryPara, "Auto-loaded full liner notes for the shared #album link.");
+  assert.equal(recHashState.cover, "https://i.discogs.com/black-focus.jpg");
+
+  // --- Part D: Recipient opens curated classic ?album=kind-of-blue&by=Lena&r=5 ---
+  const recipientClassic = createClientHarness({
+    search: "?album=kind-of-blue&by=Lena&r=5&n=Desert+island+record",
+    initialStorage: { [recipientShelfKey]: recipientInitialShelf },
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const recClassicState = recipientClassic.evalInApp(`({
+    activeTab: state.activeTab,
+    selectedAlbumId: state.selectedAlbumId,
+    crateIds: state.crateIds.slice(),
+    sharedBy: state.sharedAlbumBanner && state.sharedAlbumBanner.sharedBy,
+    rating: state.sharedAlbumBanner && state.sharedAlbumBanner.rating,
+    note: state.sharedAlbumBanner && state.sharedAlbumBanner.note,
+    storyLen: ALBUMS["kind-of-blue"].story.length
+  })`);
+  assert.equal(recClassicState.activeTab, "story");
+  assert.equal(recClassicState.selectedAlbumId, "kind-of-blue");
+  assert.equal(recClassicState.sharedBy, "Lena");
+  assert.equal(recClassicState.rating, 5);
+  assert.equal(recClassicState.note, "Desert island record");
+  assert.ok(recClassicState.storyLen >= 1);
+  assert.deepEqual(Array.from(recClassicState.crateIds), ["a-love-supreme"]);
 });

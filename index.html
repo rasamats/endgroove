@@ -398,7 +398,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "889b17f5dc931b51d9d27af4093a4db0c8ac823e";
+    const BUILD_COMMIT_SHA = "ccb5d1063c3e706ec821610b346c826f8dca3019";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -2454,6 +2454,8 @@
       shareAlbumDraftId: "",
       shareNoteDraft: "",
       socialBusy: false,
+      sharedAlbumBanner: null, // { albumId, sharedBy, note, rating, crateName }
+      sharedAlbumLoading: false,
       storySection: "story", // 'story' | 'personnel' | 'pressing' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal'
       themeMode: "auto", // 'day' | 'night' | 'auto'
@@ -3732,6 +3734,31 @@
       }
     }
 
+    function escapeHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function encodeBase64UrlJson(obj) {
+      const json = JSON.stringify(obj);
+      let bin = "";
+      try {
+        if (typeof TextEncoder !== "undefined") {
+          const bytes = new TextEncoder().encode(json);
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        } else {
+          bin = unescape(encodeURIComponent(json));
+        }
+      } catch (e) {
+        bin = json;
+      }
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
     function decodeBase64UrlJson(b64url) {
       const norm = String(b64url || "").replace(/-/g, "+").replace(/_/g, "/");
       const pad = norm.length % 4 ? "=".repeat(4 - (norm.length % 4)) : "";
@@ -3875,6 +3902,8 @@
         let serverProviders = {};
         let serverIdentityGoogle = false;
         let directIdentityGoogle = false;
+        let srvData = {};
+        let idData = {};
 
         try {
           const checks = [
@@ -3891,7 +3920,9 @@
                 .catch(() => ({}))
             );
           }
-          const [srvData, idData] = await Promise.all(checks);
+          const resArr = await Promise.all(checks);
+          srvData = resArr[0] || {};
+          idData = resArr[1] || {};
           serverProviders = (srvData && srvData.providers) || {};
           serverIdentityGoogle = Boolean(srvData && srvData.identity && srvData.identity.google);
           directIdentityGoogle = Boolean(idData && idData.external && idData.external.google);
@@ -3908,6 +3939,16 @@
             return;
           }
           if (directIdentityGoogle || serverIdentityGoogle) {
+            const identityInviteOnly = Boolean(
+              (idData && idData.disable_signup === true) ||
+              (srvData && srvData.identity && srvData.identity.disableSignup === true)
+            );
+            if (identityInviteOnly && state.authPanelMode === "signup") {
+              state.authError = "New signups are currently blocked because Netlify Identity is set to Invite only. In Netlify Dashboard → Identity → Registration, change Registration preferences from Invite only to Open, or invite the user's email first.";
+              state.showAuthModal = true;
+              render();
+              return;
+            }
             window.location.href = "/.netlify/identity/authorize?provider=google";
             return;
           }
@@ -4161,13 +4202,49 @@
       return { ok: false, error: state.authError };
     }
 
+    function formatAuthCallbackError(rawErr) {
+      const msg = String(rawErr || "").replace(/\+/g, " ").trim();
+      if (!msg) return "Sign-in could not be completed. Please try again.";
+      if (/signups?\s+not\s+allowed/i.test(msg) || /invite\s+only/i.test(msg)) {
+        return "New account signups are currently blocked because Netlify Identity is set to Invite only. In Netlify Dashboard → Identity → Registration, switch Registration preferences to Open (or invite the user's email first).";
+      }
+      if (/access_denied/i.test(msg)) {
+        return "Google sign-in was cancelled or blocked by Netlify Identity. If creating a new account, check that Netlify Identity Registration is set to Open.";
+      }
+      return msg;
+    }
+
     function handleAuthOAuthHash() {
       try {
         const searchParams = new URLSearchParams(window.location.search || "");
+        const hash = window.location.hash || "";
+        const hashParams = (hash && hash.length > 1 && !hash.startsWith("#auth=") && !hash.startsWith("#shelf=") && !hash.startsWith("#album=") && !hash.startsWith("#discogs_oauth"))
+          ? new URLSearchParams(hash.slice(1))
+          : new URLSearchParams("");
+
+        // 1. Endgroove custom OAuth callback (#auth=<base64url>)
+        if (hash.startsWith("#auth=")) {
+          const decoded = decodeBase64UrlJson(hash.slice("#auth=".length));
+          if (decoded && decoded.error) {
+            state.authError = formatAuthCallbackError(decoded.error);
+            state.showAuthModal = true;
+            setTimeout(() => showToast(state.authError), 250);
+          } else if (decoded && decoded.user && decoded.token) {
+            applySignedInUser(decoded.user, decoded.token, { carryGuestShelf: true, silent: true, refreshToken: decoded.refreshToken || "" });
+            setTimeout(() => showToast(`Signed in with ${(AUTH_PROVIDER_META[decoded.user.provider]?.label) || "Endgroove"} as ${decoded.user.nickname || decoded.user.name}`), 250);
+          }
+          try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+          return true;
+        }
+
+        // 2. Surface OAuth / Netlify Identity errors from EITHER hash or query string (even if both exist)
         const queryErr = searchParams.get("error_description") || searchParams.get("error");
-        if (queryErr && (!window.location.hash || window.location.hash.length < 2)) {
-          state.authError = queryErr;
+        const hashErr = hashParams.get("error_description") || hashParams.get("error");
+        const combinedErr = hashErr || queryErr;
+        if (combinedErr) {
+          state.authError = formatAuthCallbackError(combinedErr);
           state.showAuthModal = true;
+          setTimeout(() => showToast("Google sign-in blocked — see details"), 250);
           try {
             searchParams.delete("error");
             searchParams.delete("error_description");
@@ -4177,44 +4254,21 @@
           return true;
         }
 
-        const hash = window.location.hash || "";
         if (!hash || hash.length < 2) return false;
 
-        // 1. Endgroove custom OAuth callback (#auth=<base64url>)
-        if (hash.startsWith("#auth=")) {
-          const decoded = decodeBase64UrlJson(hash.slice("#auth=".length));
-          if (decoded && decoded.error) {
-            state.authError = decoded.error;
-            state.showAuthModal = true;
-            setTimeout(() => showToast(decoded.error), 250);
-          } else if (decoded && decoded.user && decoded.token) {
-            applySignedInUser(decoded.user, decoded.token, { carryGuestShelf: true, silent: true, refreshToken: decoded.refreshToken || "" });
-            setTimeout(() => showToast(`Signed in with ${(AUTH_PROVIDER_META[decoded.user.provider]?.label) || "Endgroove"} as ${decoded.user.nickname || decoded.user.name}`), 250);
-          }
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          return true;
-        }
-
-        // 2. Netlify Identity callbacks (#access_token, #confirmation_token, #recovery_token, #invite_token)
-        const params = new URLSearchParams(hash.slice(1));
+        // 3. Netlify Identity callbacks (#access_token, #confirmation_token, #recovery_token, #invite_token)
+        const params = hashParams;
         const accessTok = params.get("access_token");
         const refreshTok = params.get("refresh_token") || "";
         const confirmTok = params.get("confirmation_token");
         const recoveryTok = params.get("recovery_token");
         const inviteTok = params.get("invite_token");
-        const errDesc = params.get("error_description") || params.get("error");
-
-        if (errDesc) {
-          state.authError = errDesc;
-          state.showAuthModal = true;
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          return true;
-        }
 
         if (accessTok) {
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
           if (canCallCloudApi()) {
-            completeNetlifyIdentityAccessToken(accessTok, refreshTok);
+            // Defer to microtask so top-level script const/let declarations finish initializing first
+            Promise.resolve().then(() => completeNetlifyIdentityAccessToken(accessTok, refreshTok));
           } else {
             const jwtUser = decodeIdentityJwtFallback(accessTok);
             if (jwtUser) {
@@ -4641,7 +4695,8 @@
         window.addEventListener("hashchange", () => {
           const authHandled = handleAuthOAuthHash();
           const discogsHandled = handleDiscogsOAuthHash();
-          if (authHandled || discogsHandled) render();
+          const albumHandled = handleSharedAlbumLink();
+          if (authHandled || discogsHandled || albumHandled) render();
         });
       }
       if (!loadedFromHash) {
@@ -5281,7 +5336,20 @@
             const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
             if (r.ok) {
               const d = await r.json();
+              const firstImg = Array.isArray(d.images) && d.images[0] ? (d.images[0].uri || d.images[0].uri150 || "") : "";
+              const relCover = (firstImg && !firstImg.includes("spacer.gif")) ? firstImg : (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+              const relArtists = Array.isArray(d.artists) && d.artists.length ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ") : "";
+              const relFirstLabel = Array.isArray(d.labels) && d.labels[0] ? d.labels[0] : {};
+              const relGenres = [].concat(Array.isArray(d.genres) ? d.genres : []).concat(Array.isArray(d.styles) ? d.styles : []);
               return {
+                title: d.title || "",
+                artist: relArtists,
+                year: d.year ? String(d.year) : "",
+                label: relFirstLabel.name || "",
+                catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
+                genre: relGenres.slice(0, 2).join(" · "),
+                cover: relCover,
+                masterId: d.master_id ? String(d.master_id) : "",
                 tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
                   side: tr.position || String(i + 1),
                   title: tr.title || "Track",
@@ -5304,6 +5372,16 @@
           } catch (e) {}
           return null;
         })();
+
+        const needsDiscogsMetaFirst = Boolean(relId) && (!updated.title || /^Discogs Release #/i.test(updated.title) || !updated.artist || updated.artist === "Unknown Artist");
+        const preRelData = needsDiscogsMetaFirst ? await discogsPromise : null;
+        if (preRelData) {
+          if (preRelData.title) updated.title = preRelData.title;
+          if (preRelData.artist) updated.artist = preRelData.artist;
+          if (preRelData.year) updated.year = String(preRelData.year);
+          if (preRelData.label) updated.label = preRelData.label;
+          if (preRelData.catalogNo) updated.catalogNo = preRelData.catalogNo;
+        }
 
         const storyPromise = (async () => {
           if (!cloudAvailable) {
@@ -5352,6 +5430,24 @@
         let noticeLevel = "info";
 
         if (relData) {
+          if (relData.title && (!updated.title || /^Discogs Release #/i.test(updated.title) || updated.title === "Untitled Release")) {
+            updated.title = relData.title;
+          }
+          if (relData.artist && (!updated.artist || updated.artist === "Unknown Artist")) {
+            updated.artist = relData.artist;
+          }
+          if (relData.year && (!updated.year || updated.year === "Unknown")) updated.year = String(relData.year);
+          if (relData.label && (!updated.label || updated.label === "Independent")) updated.label = relData.label;
+          if (relData.catalogNo && (!updated.catalogNo || updated.catalogNo === "—" || /^r\d+$/.test(updated.catalogNo))) {
+            updated.catalogNo = relData.catalogNo;
+          }
+          if (relData.genre && (!updated.genre || updated.genre === "Vinyl LP")) updated.genre = relData.genre;
+          if (relData.cover && (!updated.cover || updated.cover === VINYL_FALLBACK_SVG || updated.cover.startsWith("data:image/svg+xml"))) {
+            updated.cover = relData.cover;
+          }
+          if (relData.masterId && updated.discogs && !updated.discogs.masterId) {
+            updated.discogs = { ...updated.discogs, masterId: String(relData.masterId), masterUrl: `https://www.discogs.com/master/${relData.masterId}` };
+          }
           if (relData.tracks && relData.tracks.length) updated.tracks = relData.tracks;
           if (relData.personnel && relData.personnel.length) {
             updated.personnel = [
@@ -7112,17 +7208,323 @@
       return post;
     }
 
-    function nativeShareAlbum(albumId, customNote) {
+    function getAppShareBaseUrl() {
+      try {
+        if (typeof window !== "undefined" && window.location && /^https?:/i.test(window.location.protocol)) {
+          return `${window.location.origin}${window.location.pathname || "/"}`;
+        }
+      } catch (e) {}
+      return "https://endgroove.netlify.app/";
+    }
+
+    function buildCompactAlbumSharePayload(albumId, { note = "", rating, crateName = "" } = {}) {
       const alb = ALBUMS[albumId];
-      if (!alb) return;
-      const rating = getAlbumRating(albumId);
-      const text = `${alb.title} — ${alb.artist}${alb.year ? ` (${alb.year})` : ''}${rating ? ` · ${rating}/5` : ''}${customNote ? ` — "${customNote}"` : ''} via Endgroove`;
-      const shareUrl = getPublicProfileUrl() || (typeof window !== "undefined" && window.location ? window.location.href : "https://endgroove.netlify.app/");
-      if (typeof navigator !== "undefined" && navigator.share) {
-        navigator.share({ title: `${alb.title} on Endgroove`, text, url: shareUrl }).catch(() => {});
-      } else {
-        copyText(`${text} ${shareUrl}`, `Copied share link for "${alb.title}"`);
+      if (!alb) return null;
+      const cid = getAlbumCrateId(albumId);
+      const crateObj = cid ? getCrateById(cid) : null;
+      const rVal = rating !== undefined ? Number(rating) : getAlbumRating(albumId);
+      const senderName = state.authUser ? getCurrentDisplayName() : (state.username ? `@${state.username}` : "");
+      const payload = {
+        id: alb.id,
+        t: alb.title,
+        a: alb.artist
+      };
+      if (alb.year && alb.year !== "Unknown") payload.y = String(alb.year);
+      if (alb.label && alb.label !== "Independent") payload.l = alb.label;
+      if (alb.catalogNo && alb.catalogNo !== "—") payload.c = alb.catalogNo;
+      if (alb.genre && alb.genre !== "Vinyl LP") payload.g = alb.genre;
+      if (alb.cover && /^https?:\/\//i.test(alb.cover)) payload.img = alb.cover;
+      if (alb.discogs && alb.discogs.releaseId) payload.rid = String(alb.discogs.releaseId);
+      if (alb.discogs && alb.discogs.masterId) payload.mid = String(alb.discogs.masterId);
+      if (alb.pressing && alb.pressing.format) payload.f = alb.pressing.format;
+      if (senderName) payload.by = senderName;
+      if (Number.isInteger(rVal) && rVal >= 1 && rVal <= 5) payload.r = rVal;
+      const cleanNote = String(note || "").trim().slice(0, 200);
+      if (cleanNote) payload.n = cleanNote;
+      const finalCrate = String(crateName || (crateObj ? crateObj.name : "")).trim().slice(0, 32);
+      if (finalCrate) payload.cr = finalCrate;
+      return payload;
+    }
+
+    function buildAlbumShareUrl(albumId, { shareId = "", note = "", rating, crateName = "" } = {}) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return getAppShareBaseUrl();
+      const base = getAppShareBaseUrl();
+      if (shareId) {
+        return `${base}?share=${encodeURIComponent(shareId)}`;
       }
+      if (CLASSIC_ALBUM_IDS.includes(albumId)) {
+        const qs = new URLSearchParams();
+        qs.set("album", albumId);
+        const senderName = state.authUser ? getCurrentDisplayName() : (state.username ? `@${state.username}` : "");
+        if (senderName) qs.set("by", senderName);
+        const rVal = rating !== undefined ? Number(rating) : getAlbumRating(albumId);
+        if (Number.isInteger(rVal) && rVal >= 1 && rVal <= 5) qs.set("r", String(rVal));
+        const cleanNote = String(note || "").trim().slice(0, 200);
+        if (cleanNote) qs.set("n", cleanNote);
+        return `${base}?${qs.toString()}`;
+      }
+      const compact = buildCompactAlbumSharePayload(albumId, { note, rating, crateName });
+      return `${base}#album=${encodeBase64UrlJson(compact)}`;
+    }
+
+    async function createDirectAlbumShareUrl(albumId, { note = "" } = {}) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return "";
+      const rating = getAlbumRating(albumId);
+      const cid = getAlbumCrateId(albumId);
+      const crateObj = cid ? getCrateById(cid) : null;
+      const crateName = crateObj ? crateObj.name : "";
+      const senderName = state.authUser ? getCurrentDisplayName() : (state.username || "");
+
+      // Curated classics need no cloud snapshot — ultra-clean ?album=<id> loads full story & artwork immediately
+      if (CLASSIC_ALBUM_IDS.includes(albumId)) {
+        return buildAlbumShareUrl(albumId, { note, rating, crateName });
+      }
+
+      // On deployed cloud, store complete album snapshot (story, artwork, tracks, credits, Discogs links) for a short ?share=<id> link
+      if (canCallCloudApi()) {
+        try {
+          const res = await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "createAlbumShare",
+              album: alb,
+              sharedBy: senderName,
+              sharedHandle: state.username || "",
+              note: String(note || "").trim().slice(0, 280),
+              rating,
+              crateName
+            })
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data && data.ok && data.shareId) {
+              return buildAlbumShareUrl(albumId, { shareId: data.shareId });
+            }
+          }
+        } catch (e) {}
+      }
+
+      // Self-contained fallback URL (#album=<base64url>) works everywhere including offline/preview
+      return buildAlbumShareUrl(albumId, { note, rating, crateName });
+    }
+
+    async function shareAlbumDirectLink(albumId, customNote = "") {
+      const alb = ALBUMS[albumId];
+      if (!alb) {
+        showToast("Pick an album to share");
+        return "";
+      }
+      const rating = getAlbumRating(albumId);
+      const shareUrl = await createDirectAlbumShareUrl(albumId, { note: customNote });
+      const text = `${alb.title} — ${alb.artist}${alb.year && alb.year !== "Unknown" ? ` (${alb.year})` : ''}${rating ? ` · ${rating}/5` : ''}${customNote ? ` — "${customNote}"` : ''} on Endgroove`;
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: `${alb.title} — ${alb.artist}`, text, url: shareUrl });
+          return shareUrl;
+        } catch (err) {
+          if (err && err.name === "AbortError") return shareUrl;
+        }
+      }
+      copyText(shareUrl, `Copied album link for "${alb.title}"`);
+      return shareUrl;
+    }
+
+    function nativeShareAlbum(albumId, customNote) {
+      return shareAlbumDirectLink(albumId, customNote);
+    }
+
+    function hydrateSharedAlbumRecord(rawAlb, meta = {}) {
+      if (!rawAlb || typeof rawAlb !== "object") return null;
+      const relId = String((rawAlb.discogs && rawAlb.discogs.releaseId) || rawAlb.rid || "").trim();
+      const masterId = String((rawAlb.discogs && rawAlb.discogs.masterId) || rawAlb.mid || "").trim();
+      const rawId = String(rawAlb.id || "").trim();
+
+      // Match curated classic by ID or Discogs releaseId so full localized story & artwork appear immediately
+      let targetId = "";
+      if (rawId && ALBUMS[rawId] && CLASSIC_ALBUM_IDS.includes(rawId)) {
+        targetId = rawId;
+      } else if (relId) {
+        const matchedClassic = CLASSIC_ALBUM_IDS.find(cid => String(ALBUMS[cid]?.discogs?.releaseId || "") === relId);
+        if (matchedClassic) targetId = matchedClassic;
+      }
+
+      if (targetId && ALBUMS[targetId]) {
+        state.sharedAlbumBanner = {
+          albumId: targetId,
+          sharedBy: String(meta.sharedBy || rawAlb.by || "").trim(),
+          note: String(meta.note || rawAlb.n || "").trim(),
+          rating: Number(meta.rating || rawAlb.r || 0) || 0,
+          crateName: String(meta.crateName || rawAlb.cr || "").trim()
+        };
+        return targetId;
+      }
+
+      const title = String(rawAlb.title || rawAlb.t || (relId ? `Discogs Release #${relId}` : "Shared Vinyl Record")).trim();
+      const artist = String(rawAlb.artist || rawAlb.a || "Unknown Artist").trim();
+      const year = String(rawAlb.year || rawAlb.y || "Unknown").trim();
+      const label = String(rawAlb.label || rawAlb.l || "Independent").trim();
+      const catalogNo = String(rawAlb.catalogNo || rawAlb.c || (relId ? `r${relId}` : "—")).trim();
+      const genre = String(rawAlb.genre || rawAlb.g || "Vinyl LP").trim();
+      const format = String((rawAlb.pressing && rawAlb.pressing.format) || rawAlb.f || "Vinyl, LP, Album").trim();
+      const coverRaw = String(rawAlb.cover || rawAlb.img || "").trim();
+      const cover = (/^https?:\/\//i.test(coverRaw) || coverRaw.startsWith("data:image/")) ? coverRaw : VINYL_FALLBACK_SVG;
+
+      const finalId = rawId && !CLASSIC_ALBUM_IDS.includes(rawId)
+        ? rawId
+        : (relId ? `discogs-${relId}` : `shared-${localHashPassword(artist, title)}`);
+
+      // If recipient already has a loaded version of this album on their shelf, preserve its loaded story if richer
+      const existing = ALBUMS[finalId];
+      const incomingHasStory = Boolean(rawAlb.storyLoaded && Array.isArray(rawAlb.story) && rawAlb.story.length > 0);
+      const merged = normalizeAlbum({
+        ...(existing || {}),
+        ...rawAlb,
+        id: finalId,
+        title,
+        artist,
+        year,
+        label,
+        catalogNo,
+        genre,
+        cover: (cover !== VINYL_FALLBACK_SVG || !existing || !existing.cover) ? cover : existing.cover,
+        tagline: rawAlb.tagline || (existing && existing.tagline) || `${format} · ${label} (${catalogNo})`,
+        pressing: {
+          ...(existing && existing.pressing ? existing.pressing : {}),
+          ...(rawAlb.pressing || {}),
+          format
+        },
+        discogs: {
+          ...(existing && existing.discogs ? existing.discogs : {}),
+          ...(rawAlb.discogs || {}),
+          releaseId: relId || (existing && existing.discogs && existing.discogs.releaseId) || "",
+          masterId: masterId || (existing && existing.discogs && existing.discogs.masterId) || "",
+          releaseUrl: (rawAlb.discogs && rawAlb.discogs.releaseUrl) || (relId ? `https://www.discogs.com/release/${relId}` : `https://www.discogs.com/search/?q=${encodeURIComponent(artist + " " + title)}&type=release`),
+          masterUrl: (rawAlb.discogs && rawAlb.discogs.masterUrl) || (masterId ? `https://www.discogs.com/master/${masterId}` : "")
+        },
+        isDiscogsImport: true,
+        storyLoaded: incomingHasStory || Boolean(existing && existing.storyLoaded),
+        storyLang: incomingHasStory ? (rawAlb.storyLang || "en") : (existing && existing.storyLang ? existing.storyLang : "")
+      });
+
+      ALBUMS[finalId] = merged;
+      state.importedAlbums[finalId] = merged;
+      state.sharedAlbumBanner = {
+        albumId: finalId,
+        sharedBy: String(meta.sharedBy || rawAlb.by || "").trim(),
+        note: String(meta.note || rawAlb.n || "").trim(),
+        rating: Number(meta.rating || rawAlb.r || 0) || 0,
+        crateName: String(meta.crateName || rawAlb.cr || "").trim()
+      };
+      return finalId;
+    }
+
+    async function loadSharedAlbumFromCloud(shareId) {
+      state.sharedAlbumLoading = true;
+      state.activeTab = "story";
+      render();
+      try {
+        const res = await fetch(`/.netlify/functions/social?action=getAlbumShare&id=${encodeURIComponent(shareId)}`);
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok && data.share && data.share.album) {
+          const aid = hydrateSharedAlbumRecord(data.share.album, {
+            sharedBy: data.share.sharedBy || (data.share.sharedHandle ? `@${data.share.sharedHandle}` : ""),
+            note: data.share.note || "",
+            rating: data.share.rating || 0,
+            crateName: data.share.crateName || ""
+          });
+          state.sharedAlbumLoading = false;
+          if (aid) {
+            openAlbumStory(aid);
+            showToast(`Loaded shared album "${ALBUMS[aid].title}"`);
+            return aid;
+          }
+        }
+        state.sharedAlbumLoading = false;
+        showToast("Shared album link could not be found");
+        render();
+        return null;
+      } catch (e) {
+        state.sharedAlbumLoading = false;
+        showToast("Could not load shared album link");
+        render();
+        return null;
+      }
+    }
+
+    function handleSharedAlbumLink() {
+      try {
+        const searchParams = new URLSearchParams(window.location.search || "");
+        const shareId = String(searchParams.get("share") || "").trim();
+        const albumParam = String(searchParams.get("album") || "").trim();
+        const hash = window.location.hash || "";
+
+        if (shareId) {
+          try {
+            searchParams.delete("share");
+            const cleanQs = searchParams.toString();
+            window.history.replaceState(null, "", window.location.pathname + (cleanQs ? `?${cleanQs}` : ""));
+          } catch (e) {}
+          state.activeTab = "story";
+          state.sharedAlbumLoading = true;
+          Promise.resolve().then(() => loadSharedAlbumFromCloud(shareId));
+          return true;
+        }
+
+        if (albumParam) {
+          const by = searchParams.get("by") || "";
+          const note = searchParams.get("n") || "";
+          const rating = Number(searchParams.get("r") || 0) || 0;
+          try {
+            searchParams.delete("album");
+            searchParams.delete("by");
+            searchParams.delete("n");
+            searchParams.delete("r");
+            const cleanQs = searchParams.toString();
+            window.history.replaceState(null, "", window.location.pathname + (cleanQs ? `?${cleanQs}` : ""));
+          } catch (e) {}
+
+          let targetId = "";
+          if (ALBUMS[albumParam]) {
+            targetId = hydrateSharedAlbumRecord(ALBUMS[albumParam], { sharedBy: by, note, rating });
+          } else if (/^discogs-(\d+)$/i.test(albumParam)) {
+            const rid = albumParam.match(/^discogs-(\d+)$/i)[1];
+            targetId = hydrateSharedAlbumRecord({ id: `discogs-${rid}`, rid }, { sharedBy: by, note, rating });
+          }
+          if (targetId) {
+            state.selectedAlbumId = targetId;
+            state.activeTab = "story";
+            state.storySection = "story";
+            Promise.resolve().then(() => openAlbumStory(targetId));
+            return true;
+          }
+        }
+
+        if (hash.startsWith("#album=")) {
+          const decoded = decodeBase64UrlJson(hash.slice("#album=".length));
+          try {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          } catch (e) {}
+          if (decoded && typeof decoded === "object") {
+            const targetId = hydrateSharedAlbumRecord(decoded, {
+              sharedBy: decoded.by || "",
+              note: decoded.n || "",
+              rating: decoded.r || 0,
+              crateName: decoded.cr || ""
+            });
+            if (targetId) {
+              state.selectedAlbumId = targetId;
+              state.activeTab = "story";
+              state.storySection = "story";
+              Promise.resolve().then(() => openAlbumStory(targetId));
+              return true;
+            }
+          }
+        }
+      } catch (e) {}
+      return false;
     }
 
     async function refreshSocialData() {
@@ -8032,6 +8434,17 @@
 
     function renderStoryView() {
       const rawSelected = state.selectedAlbumId ? ALBUMS[state.selectedAlbumId] : null;
+      if (!rawSelected && state.sharedAlbumLoading) {
+        return `
+          <div class="px-5 pt-2 pb-8 min-h-full flex flex-col items-center justify-center text-center">
+            <div class="w-14 h-14 rounded-2xl bg-zinc-900 border border-amber-400/30 flex items-center justify-center mb-3">
+              <i data-lucide="loader-2" class="w-7 h-7 text-amber-400 animate-spin"></i>
+            </div>
+            <h2 class="text-sm font-semibold text-white">Loading shared album…</h2>
+            <p class="text-xs text-zinc-400 mt-1 max-w-[240px]">Pulling artwork, liner notes, credits &amp; pressing details.</p>
+          </div>
+        `;
+      }
       if (!rawSelected) {
         return `
           <div class="px-5 pt-2 pb-8 min-h-full flex flex-col">
@@ -8391,6 +8804,30 @@
 
       return `
         <div class="pb-8">
+          ${state.sharedAlbumBanner && state.sharedAlbumBanner.albumId === album.id ? `
+            <div id="shared-album-banner" class="mx-4 mt-2 mb-1 p-3 rounded-2xl bg-amber-500/12 border border-amber-400/35 flex items-start justify-between gap-2.5">
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <i data-lucide="share-2" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span class="text-[11px] font-bold text-amber-300">
+                    ${state.sharedAlbumBanner.sharedBy ? `Shared by ${escapeHtml(state.sharedAlbumBanner.sharedBy)}` : 'Shared Album'}
+                  </span>
+                  ${state.sharedAlbumBanner.rating ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] font-mono font-semibold text-amber-400">${Number(state.sharedAlbumBanner.rating)}/5</span>` : ''}
+                  ${state.sharedAlbumBanner.crateName ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] text-zinc-300">${escapeHtml(state.sharedAlbumBanner.crateName)}</span>` : ''}
+                </div>
+                ${state.sharedAlbumBanner.note ? `<p class="text-[11.5px] text-zinc-200 italic leading-snug">“${escapeHtml(state.sharedAlbumBanner.note)}”</p>` : ''}
+                ${!inCrate ? `
+                  <button type="button" id="shared-banner-add-shelf-btn" class="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                    <i data-lucide="plus" class="w-3 h-3"></i>
+                    <span>Add to My Shelf</span>
+                  </button>
+                ` : `<span class="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300"><i data-lucide="check" class="w-3 h-3"></i> Saved on your shelf</span>`}
+              </div>
+              <button type="button" id="dismiss-shared-banner-btn" aria-label="Dismiss shared banner" class="p-1 rounded-full text-zinc-400 hover:text-white shrink-0">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          ` : ''}
           <!-- Hero Album Header -->
           <div class="relative px-5 pt-2 pb-5 bg-gradient-to-b from-zinc-900/90 to-[#0c0c0f] border-b border-zinc-800/60">
             <div class="flex items-center justify-between mb-4">
@@ -8458,6 +8895,10 @@
               </div>
               <div class="flex items-center gap-2">
                 ${renderVinylRatingControl(album.id, false)}
+                <button type="button" id="story-copy-link-btn" data-share-link-album="${album.id}" title="Copy direct link to open this album in Endgroove" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-zinc-200 transition shrink-0">
+                  <i data-lucide="link-2" class="w-3 h-3 text-amber-400"></i>
+                  <span>Link</span>
+                </button>
                 <button type="button" id="story-share-social-btn" data-share-story-album="${album.id}" title="Share album to Social tab" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-amber-400 transition shrink-0">
                   <i data-lucide="share-2" class="w-3 h-3"></i>
                   <span>Share</span>
@@ -8545,6 +8986,12 @@
 
       return `
         <div id="auth-providers-panel" class="space-y-2.5">
+          ${state.authError ? `
+            <p id="auth-error-msg" role="alert" class="text-[11px] font-medium text-rose-300 bg-rose-500/15 border border-rose-500/40 rounded-xl px-3 py-2 leading-relaxed">${state.authError}</p>
+          ` : ''}
+          ${state.authInfoNotice ? `
+            <p id="auth-info-msg" class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 leading-relaxed">${state.authInfoNotice}</p>
+          ` : ''}
           <div class="space-y-2">
             <button type="button" data-auth-provider="apple" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-apple w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
@@ -8599,14 +9046,6 @@
             ` : `
               <p class="text-[10.5px] text-zinc-400 leading-snug">Enter your email and Netlify Identity will send a password reset link.</p>
             `}
-
-            ${state.authInfoNotice ? `
-              <p id="auth-info-msg" class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5">${state.authInfoNotice}</p>
-            ` : ''}
-
-            ${state.authError ? `
-              <p id="auth-error-msg" class="text-[11px] font-medium text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5">${state.authError}</p>
-            ` : ''}
 
             <button type="submit" id="email-auth-submit-btn" ${state.authBusy ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition shadow-sm">
               ${state.authBusy ? 'Working…' : (isRecover ? 'Send Password Reset Email' : (isSignUp ? 'Create Account with Email' : 'Sign In with Email'))}
@@ -9098,6 +9537,9 @@
                         </div>
                       </div>
                       <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
+                    </button>
+                    <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+                      <i data-lucide="share-2" class="w-4 h-4"></i>
                     </button>
                     <button type="button" data-remove-crate="${album.id}" aria-label="Remove from shelf" class="remove-crate-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
                       <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -10059,6 +10501,30 @@
         });
       }
 
+      const storyCopyLinkBtn = document.getElementById("story-copy-link-btn");
+      if (storyCopyLinkBtn) {
+        storyCopyLinkBtn.addEventListener("click", () => {
+          shareAlbumDirectLink(storyCopyLinkBtn.dataset.shareLinkAlbum || state.selectedAlbumId);
+        });
+      }
+
+      const sharedBannerAddBtn = document.getElementById("shared-banner-add-shelf-btn");
+      if (sharedBannerAddBtn) {
+        sharedBannerAddBtn.addEventListener("click", () => {
+          if (state.selectedAlbumId && !state.crateIds.includes(state.selectedAlbumId)) {
+            toggleCrate(state.selectedAlbumId);
+          }
+        });
+      }
+
+      const dismissSharedBannerBtn = document.getElementById("dismiss-shared-banner-btn");
+      if (dismissSharedBannerBtn) {
+        dismissSharedBannerBtn.addEventListener("click", () => {
+          state.sharedAlbumBanner = null;
+          render();
+        });
+      }
+
       const storyShareBtn = document.getElementById("story-share-social-btn");
       if (storyShareBtn) {
         storyShareBtn.addEventListener("click", () => {
@@ -10722,6 +11188,12 @@
         });
       }
 
+      document.querySelectorAll(".share-crate-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          shareAlbumDirectLink(btn.dataset.shareCrateAlbum);
+        });
+      });
+
       document.querySelectorAll(".remove-crate-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           toggleCrate(btn.dataset.removeCrate);
@@ -11036,6 +11508,8 @@
       el.textContent = `${h}:${m}`;
     }
     updateClock();
+    // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
+    handleSharedAlbumLink();
     render();
     if (state.username && canCallCloudApi()) {
       pullCloudShelf(state.username, true);

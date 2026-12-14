@@ -345,9 +345,26 @@ export default async (req) => {
       if (!res.ok) {
         return Response.json({ error: d.message || `Discogs release lookup failed (${res.status})` }, { status: res.status });
       }
+      const firstImage = Array.isArray(d.images) && d.images[0] ? (d.images[0].uri || d.images[0].uri150 || "") : "";
+      const relCover = (firstImage && !firstImage.includes("spacer.gif"))
+        ? firstImage
+        : (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+      const relArtists = Array.isArray(d.artists) && d.artists.length
+        ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ")
+        : "";
+      const relFirstLabel = Array.isArray(d.labels) && d.labels[0] ? d.labels[0] : {};
+      const relGenres = [].concat(Array.isArray(d.genres) ? d.genres : []).concat(Array.isArray(d.styles) ? d.styles : []);
       return Response.json({
         ok: true,
         release: {
+          title: d.title || "",
+          artist: relArtists,
+          year: d.year ? String(d.year) : "",
+          label: relFirstLabel.name || "",
+          catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
+          genre: relGenres.slice(0, 2).join(" · "),
+          cover: relCover,
+          masterId: d.master_id ? String(d.master_id) : "",
           tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
             side: tr.position || String(i + 1),
             title: tr.title || "Track",
