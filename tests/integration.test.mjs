@@ -209,14 +209,18 @@ test("Settings offers 10 selectable classic albums; chosen classics appear in My
 // ============================================================================
 // 2. First Page Commit SHA-1 Display & Build-Time Stamper Verification
 // ============================================================================
-test("First page displays build commit SHA-1 and stamp-build-sha.mjs stamps Netlify COMMIT_REF accurately", async () => {
+test("Settings -> About displays build commit SHA-1 (removed from Scan page) and stamp-build-sha.mjs stamps Netlify COMMIT_REF accurately", async () => {
   const { evalInApp } = createClientHarness();
   const initialSha = evalInApp(`BUILD_COMMIT_SHA`);
   assert.match(initialSha, /^[0-9a-f]{40}$/, "BUILD_COMMIT_SHA must be a valid 40-character hex SHA-1");
 
   const scanHtml = evalInApp(`renderScanView()`);
-  assert.ok(scanHtml.includes('id="build-commit-sha"'), "First page must contain #build-commit-sha element");
-  assert.ok(scanHtml.includes(initialSha), "First page must display the stamped commit SHA-1");
+  assert.ok(!scanHtml.includes('id="build-commit-sha"'), "Scan page must stay clean without #build-commit-sha");
+
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes('id="settings-about-section"'), "Settings must contain an About section");
+  assert.ok(settingsHtml.includes('id="build-commit-sha"'), "Settings -> About must contain #build-commit-sha element");
+  assert.ok(settingsHtml.includes(initialSha), "Settings -> About must display the stamped commit SHA-1");
 
   // Test stamp-build-sha.mjs against a temporary copy of index.html using a mocked COMMIT_REF
   const { stampBuildSha } = await import(path.join(ROOT, "scripts/stamp-build-sha.mjs"));
@@ -235,7 +239,7 @@ test("First page displays build commit SHA-1 and stamp-build-sha.mjs stamps Netl
     const stampedHtml = fs.readFileSync(tmpHtml, "utf8");
     const { evalInApp: evalStamped } = createClientHarness({ htmlSource: stampedHtml });
     assert.equal(evalStamped(`BUILD_COMMIT_SHA`), mockSha);
-    assert.ok(evalStamped(`renderScanView()`).includes(mockSha), "Stamped COMMIT_REF SHA-1 must appear on first page");
+    assert.ok(evalStamped(`renderSettingsView()`).includes(mockSha), "Stamped COMMIT_REF SHA-1 must appear in Settings -> About");
   } finally {
     if (origCommitRef === undefined) delete process.env.COMMIT_REF;
     else process.env.COMMIT_REF = origCommitRef;
@@ -885,7 +889,9 @@ test("Scan header omits Point at a Vinyl caption and SHA-1 renders as a clickabl
   const initialScanHtml = evalInApp(`renderScanView()`);
   assert.ok(!initialScanHtml.includes("Point at a Vinyl"), "Scan header must not render Point at a Vinyl caption");
   assert.ok(initialScanHtml.includes(">Endgroove</h1>"), "Scan header must render clean Endgroove heading");
-  assert.ok(initialScanHtml.includes('id="copy-build-sha-btn"'), "Fallback SHA-1 pill must remain clickable to copy SHA-1");
+  assert.ok(!initialScanHtml.includes('id="copy-build-sha-btn"'), "SHA-1 copy button must be moved out of Scan view into Settings -> About");
+  const initialSettingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(initialSettingsHtml.includes('id="copy-build-sha-btn"'), "Settings -> About must include clickable Copy SHA-1 button");
 
   const { stampBuildSha } = await import(path.join(ROOT, "scripts/stamp-build-sha.mjs"));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "endgroove-sha-link-"));
@@ -904,13 +910,13 @@ test("Scan header omits Point at a Vinyl caption and SHA-1 renders as a clickabl
 
     const stampedHtml = fs.readFileSync(tmpHtml, "utf8");
     const { evalInApp: evalStamped } = createClientHarness({ htmlSource: stampedHtml });
-    const linkedScanHtml = evalStamped(`renderScanView()`);
+    const linkedSettingsHtml = evalStamped(`renderSettingsView()`);
     assert.ok(
-      linkedScanHtml.includes(`id="build-commit-link" href="https://github.com/octocat/endgroove/commit/${mockSha}"`),
-      "Stamped SHA-1 must render as a clickable anchor to the GitHub commit"
+      linkedSettingsHtml.includes(`id="build-commit-link" href="https://github.com/octocat/endgroove/commit/${mockSha}"`),
+      "Stamped SHA-1 in Settings -> About must render as a clickable anchor to the GitHub commit"
     );
     assert.ok(
-      linkedScanHtml.includes('target="_blank"'),
+      linkedSettingsHtml.includes('target="_blank"'),
       "Clickable SHA-1 commit link must open in a new tab"
     );
   } finally {
@@ -1273,10 +1279,10 @@ test("SHA-1 link resolves GitHub repo across CI/package.json/Settings and links 
     // Also verify Settings client override setGithubRepoUrl("owner/repo") makes SHA-1 link open that exact commit
     const { evalInApp } = createClientHarness({ htmlSource: stamped });
     evalInApp(`setGithubRepoUrl("lena-vinyl/endgroove-app")`);
-    const scanHtml = evalInApp(`renderScanView()`);
+    const settingsHtml = evalInApp(`renderSettingsView()`);
     assert.ok(
-      scanHtml.includes(`href="https://github.com/lena-vinyl/endgroove-app/commit/${fakeSha}"`),
-      "SHA-1 badge must link directly to the configured GitHub repository commit"
+      settingsHtml.includes(`href="https://github.com/lena-vinyl/endgroove-app/commit/${fakeSha}"`),
+      "SHA-1 link in Settings -> About must link directly to the configured GitHub repository commit"
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

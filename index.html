@@ -423,7 +423,7 @@
   </div>
 
   <script>
-    const BUILD_COMMIT_SHA = "9991d79f625657c6b41d3b023ebad5d1819afbfd";
+    const BUILD_COMMIT_SHA = "336c1d37a9f599bb6d36f76e2bf67e68e07cb120";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
@@ -8441,9 +8441,7 @@
         (state.searchLabel || "").trim() ||
         (state.searchCountry || "").trim()
       );
-      const shaFull = String(BUILD_COMMIT_SHA || "unknown");
-      const shaShort = shaFull.slice(0, 7);
-      const commitUrl = getCommitGithubUrl();
+
 
       return `
         <div class="min-h-full flex flex-col px-5 pt-2 pb-5">
@@ -8854,31 +8852,7 @@
               </button>
             ` : ''}
 
-            <!-- Clickable Build Commit SHA-1 Stamp (Opens GitHub Repo at Exact Commit) -->
-            <div class="mt-3.5 max-w-full inline-flex items-center gap-1.5">
-              ${commitUrl ? `
-                <a id="build-commit-link" href="${commitUrl}" target="_blank" rel="noopener noreferrer" title="View commit ${shaShort} on GitHub" class="max-w-[285px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900/80 border border-zinc-800/80 hover:border-amber-400/60 text-[9.5px] font-mono text-amber-300 transition cursor-pointer">
-                  <i data-lucide="git-commit-horizontal" class="w-3 h-3 text-amber-400 shrink-0"></i>
-                  <span class="text-zinc-500 shrink-0">SHA-1</span>
-                  <span id="build-commit-sha" class="truncate underline decoration-amber-400/50 underline-offset-2 text-amber-300 hover:text-amber-200">${shaFull}</span>
-                  <i data-lucide="external-link" class="w-2.5 h-2.5 text-amber-400/80 shrink-0"></i>
-                </a>
-                <button type="button" id="copy-build-sha-btn" title="Copy full commit SHA-1" aria-label="Copy full commit SHA-1" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-zinc-900/80 border border-zinc-800/80 text-zinc-400 hover:text-amber-300 hover:border-amber-400/50 transition shrink-0">
-                  <i data-lucide="copy" class="w-3 h-3"></i>
-                </button>
-              ` : `
-                <button type="button" id="copy-build-sha-btn" title="Copy SHA-1 (link your GitHub repo in Settings to jump directly to this commit)" class="max-w-[235px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900/80 border border-zinc-800/80 hover:border-amber-400/60 text-[9.5px] font-mono text-amber-300 transition cursor-pointer">
-                  <i data-lucide="git-commit-horizontal" class="w-3 h-3 text-amber-400 shrink-0"></i>
-                  <span class="text-zinc-500 shrink-0">SHA-1</span>
-                  <span id="build-commit-sha" class="truncate underline decoration-amber-400/50 underline-offset-2 text-amber-300 hover:text-amber-200">${shaFull}</span>
-                  <i data-lucide="copy" class="w-2.5 h-2.5 text-amber-400/80 shrink-0"></i>
-                </button>
-                <button type="button" id="open-github-repo-setting-btn" title="Set GitHub repo so SHA-1 opens that commit" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900/80 border border-zinc-800/80 hover:border-amber-400/60 text-[9.5px] font-medium text-zinc-300 hover:text-amber-300 transition shrink-0">
-                  <i data-lucide="external-link" class="w-2.5 h-2.5 text-amber-400"></i>
-                  <span>Link Repo</span>
-                </button>
-              `}
-            </div>
+
           </div>
         </div>
       `;
@@ -10708,30 +10682,6 @@
               })()}
             </div>
 
-            <!-- GitHub Repository Link for Build Commit SHA-1 -->
-            <div id="settings-github-repo-card" class="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="git-commit-horizontal" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">GitHub Commit Link</span>
-                </div>
-                <span class="text-[10px] font-mono text-zinc-500">${String(BUILD_COMMIT_SHA || '').slice(0, 7)}</span>
-              </div>
-              <p class="text-[11px] text-zinc-400 leading-relaxed">
-                Automatically detected on Netlify &amp; GitHub deploys. Set your repo (<span class="font-mono text-zinc-300">owner/repo</span>) so tapping the SHA-1 opens this exact commit on GitHub.
-              </p>
-              <form id="github-repo-form" class="flex items-center gap-2">
-                <input id="github-repo-input" type="text" value="${(state.githubRepoDraft || state.githubRepoUrl || BUILD_REPO_URL || '').replace(/"/g, '&quot;')}" placeholder="owner/endgroove or https://github.com/..." class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                <button type="submit" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">Save</button>
-              </form>
-              ${getCommitGithubUrl() ? `
-                <a href="${getCommitGithubUrl()}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-300 hover:underline break-all">
-                  <span>${getCommitGithubUrl()}</span>
-                  <i data-lucide="external-link" class="w-3 h-3 shrink-0"></i>
-                </a>
-              ` : ''}
-            </div>
-
             <!-- Send Feedback (Bug Reports & Suggestions) -->
             <div id="settings-send-feedback-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -10744,7 +10694,7 @@
                 </button>
               </div>
               <p class="text-[11px] text-zinc-400 leading-snug">
-                Report a bug with commit <span class="font-mono text-zinc-300">${String(BUILD_COMMIT_SHA || '').slice(0, 7)}</span> diagnostics or send a feature suggestion.
+                Report a bug with build diagnostics or send a feature suggestion.
               </p>
               <div class="grid grid-cols-2 gap-2 pt-0.5">
                 <button type="button" id="open-feedback-bug-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
@@ -10757,6 +10707,68 @@
                 </button>
               </div>
             </div>
+          </section>
+
+          <!-- ==================== ABOUT SECTION ==================== -->
+          <section id="settings-about-section" class="space-y-3">
+            <div class="flex items-center gap-2 px-1">
+              <i data-lucide="info" class="w-3.5 h-3.5 text-zinc-400"></i>
+              <h2 class="text-[11px] font-bold uppercase tracking-widest text-zinc-400">About</h2>
+            </div>
+
+            ${(() => {
+              const shaFull = String(BUILD_COMMIT_SHA || "unknown");
+              const shaShort = shaFull.slice(0, 7);
+              const commitUrl = getCommitGithubUrl();
+              return `
+                <div id="settings-about-card" class="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <p class="text-xs font-bold text-white">Endgroove</p>
+                      <p class="text-[11px] text-zinc-400">Vinyl scanner, liner notes &amp; Discogs companion</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300 shrink-0">${shaShort}</span>
+                  </div>
+
+                  <!-- Build Commit SHA-1 -->
+                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Build Commit SHA-1</span>
+                      <button type="button" id="copy-build-sha-btn" title="Copy full commit SHA-1" aria-label="Copy full commit SHA-1" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-zinc-200 transition shrink-0">
+                        <i data-lucide="copy" class="w-3 h-3 text-amber-400"></i>
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                    ${commitUrl ? `
+                      <a id="build-commit-link" href="${commitUrl}" target="_blank" rel="noopener noreferrer" title="View commit ${shaShort} on GitHub" class="flex items-center gap-1.5 text-[11px] font-mono text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 break-all transition">
+                        <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                        <span id="build-commit-sha">${shaFull}</span>
+                        <i data-lucide="external-link" class="w-3 h-3 text-amber-400/80 shrink-0"></i>
+                      </a>
+                    ` : `
+                      <div class="flex items-center gap-1.5 text-[11px] font-mono text-amber-300 break-all">
+                        <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                        <span id="build-commit-sha">${shaFull}</span>
+                      </div>
+                    `}
+                  </div>
+
+                  <!-- GitHub Repository Link for Commit SHA-1 -->
+                  <div id="settings-github-repo-card" class="pt-2 border-t border-zinc-800/80 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">GitHub Repository</span>
+                    </div>
+                    <p class="text-[11px] text-zinc-400 leading-relaxed">
+                      Automatically detected on Netlify &amp; GitHub deploys. Set your repo (<span class="font-mono text-zinc-300">owner/repo</span>) so tapping the SHA-1 opens this exact commit on GitHub.
+                    </p>
+                    <form id="github-repo-form" class="flex items-center gap-2">
+                      <input id="github-repo-input" type="text" value="${(state.githubRepoDraft || state.githubRepoUrl || BUILD_REPO_URL || '').replace(/"/g, '&quot;')}" placeholder="owner/endgroove or https://github.com/..." class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                      <button type="submit" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">Save</button>
+                    </form>
+                  </div>
+                </div>
+              `;
+            })()}
           </section>
         </div>
       `;
