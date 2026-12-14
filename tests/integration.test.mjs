@@ -4806,3 +4806,246 @@ test("Share Album Modal renders X, Facebook, Instagram Story, Copy Link & iPhone
   assert.equal(out.igRes.ok, true);
   assert.equal(out.igRes.url, "https://dev--endgroove.netlify.app/s/DevShare99");
 });
+
+// ============================================================================
+// 66. feedback.mjs: In-App Suggestions -> Email to emil.rasamat@gmail.com (Resend, SendGrid, Webhook, Blobs & mailto Fallback)
+// ============================================================================
+test("feedback.mjs turns user suggestions into emails addressed to emil.rasamat@gmail.com with validation, Resend/SendGrid/Webhook support, branch-scoped Blobs archival, and mailto fallback", async () => {
+  const { createFeedbackHandler, DEFAULT_FEEDBACK_EMAIL, buildFeedbackEmailPayload } = await import("../netlify/functions/feedback.mjs");
+  assert.equal(DEFAULT_FEEDBACK_EMAIL, "emil.rasamat@gmail.com");
+
+  // Validation checks
+  const basicHandler = createFeedbackHandler({ env: {} });
+  const badMethodRes = await basicHandler(new Request("https://dev--endgroove.netlify.app/.netlify/functions/feedback", { method: "GET" }));
+  assert.equal(badMethodRes.status, 405);
+
+  const emptyRes = await basicHandler(new Request("https://dev--endgroove.netlify.app/.netlify/functions/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "suggestion", title: "Short", details: "hi" })
+  }));
+  assert.equal(emptyRes.status, 400);
+
+  const badEmailRes = await basicHandler(new Request("https://dev--endgroove.netlify.app/.netlify/functions/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "suggestion", title: "Idea", details: "Add turntable RPM strobe tool", senderEmail: "not-an-email" })
+  }));
+  assert.equal(badEmailRes.status, 400);
+
+  // Header injection + secret stripping + HTML escaping check
+  const payload = buildFeedbackEmailPayload({
+    type: "suggestion",
+    title: "[Suggestion] Add RPM strobe\r\nBcc: evil@attacker.com",
+    details: "Would love a 33/45 RPM strobe <script>alert(1)</script>",
+    senderName: "Lena\r\nCC: bad@x.com",
+    senderEmail: "lena@example.com",
+    includeDiagnostics: true,
+    diagnostics: {
+      commitSha: "abc1234",
+      theme: "night",
+      language: "en",
+      discogsToken: "SECRET_SHOULD_BE_DROPPED",
+      authToken: "SECRET_JWT_DROPPED"
+    }
+  });
+  assert.equal(payload.to, "emil.rasamat@gmail.com");
+  assert.ok(payload.subject.startsWith("[Endgroove Suggestion] Add RPM strobe"));
+  assert.ok(!payload.subject.includes("\r") && !payload.subject.includes("\n"), "Subject must never contain CRLF");
+  assert.ok(!payload.text.includes("SECRET_SHOULD_BE_DROPPED"), "Diagnostics whitelist must strip tokens");
+  assert.ok(!payload.text.includes("SECRET_JWT_DROPPED"), "Diagnostics whitelist must strip auth tokens");
+  assert.ok(!payload.html.includes("<script>"), "HTML email body must escape script tags");
+  assert.ok(payload.mailtoUrl.startsWith("mailto:emil.rasamat%40gmail.com?subject="));
+
+  // Resend API delivery + branch-scoped Blobs isolation
+  const blobWrites = new Map();
+  let openedStoreName = "";
+  const mockStoreFactory = (name) => {
+    openedStoreName = name;
+    return {
+      async setJSON(key, val) { blobWrites.set(key, val); },
+      async get(key) { return blobWrites.get(key) || null; }
+    };
+  };
+  let resendCall = null;
+  const resendHandler = createFeedbackHandler({
+    env: { RESEND_API_KEY: "re_test_key_123" },
+    storeFactory: mockStoreFactory,
+    fetchImpl: async (url, opts) => {
+      resendCall = { url, opts, body: JSON.parse(opts.body) };
+      return new Response(JSON.stringify({ id: "email_123" }), { status: 200 });
+    }
+  });
+
+  const resendRes = await resendHandler(new Request("https://dev--endgroove.netlify.app/.netlify/functions/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "suggestion",
+      title: "Wantlist price alerts",
+      details: "Notify me when a 1st press drops under $50 on Discogs",
+      senderName: "Alex",
+      senderEmail: "alex@vinyl.io",
+      includeDiagnostics: false
+    })
+  }));
+  const resendData = await resendRes.json();
+  assert.equal(resendRes.status, 200);
+  assert.equal(resendData.ok, true);
+  assert.equal(resendData.delivered, true);
+  assert.equal(resendData.deliveryMethod, "resend");
+  assert.equal(resendData.to, "emil.rasamat@gmail.com");
+  assert.equal(resendData.stored, true);
+  assert.equal(openedStoreName, "endgroove-feedback--branch-dev", "Branch deploy feedback must isolate Blobs store");
+  assert.equal(blobWrites.size, 1);
+  assert.equal(resendCall.url, "https://api.resend.com/emails");
+  assert.deepEqual(resendCall.body.to, ["emil.rasamat@gmail.com"]);
+  assert.equal(resendCall.body.reply_to, "alex@vinyl.io");
+  assert.equal(resendCall.body.subject, "[Endgroove Suggestion] Wantlist price alerts");
+
+  // SendGrid API delivery path
+  let sgCall = null;
+  const sgHandler = createFeedbackHandler({
+    env: { SENDGRID_API_KEY: "SG.test_key" },
+    storeFactory: mockStoreFactory,
+    fetchImpl: async (url, opts) => {
+      sgCall = { url, body: JSON.parse(opts.body) };
+      return new Response(null, { status: 202 });
+    }
+  });
+  const sgRes = await sgHandler(new Request("https://endgroove.netlify.app/.netlify/functions/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "suggestion", title: "Darker amber theme", details: "Add an OLED true-black listening room mode" })
+  }));
+  const sgData = await sgRes.json();
+  assert.equal(sgData.delivered, true);
+  assert.equal(sgData.deliveryMethod, "sendgrid");
+  assert.equal(sgCall.body.personalizations[0].to[0].email, "emil.rasamat@gmail.com");
+
+  // Fallback path when no server email key is set -> archives in Blobs & returns ready mailto URL
+  const fallbackHandler = createFeedbackHandler({ env: {}, storeFactory: mockStoreFactory });
+  const fbRes = await fallbackHandler(new Request("https://endgroove.netlify.app/.netlify/functions/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "suggestion", title: "Offline crate notes", details: "Let me jot listening notes offline" })
+  }));
+  const fbData = await fbRes.json();
+  assert.equal(fbData.ok, true);
+  assert.equal(fbData.delivered, false);
+  assert.equal(fbData.deliveryMethod, "mailto_fallback");
+  assert.equal(fbData.stored, true);
+  assert.equal(fbData.to, "emil.rasamat@gmail.com");
+  assert.ok(fbData.mailtoUrl.startsWith("mailto:emil.rasamat%40gmail.com?subject="));
+});
+
+// ============================================================================
+// 67. Client In-App Suggestions UI: Header Quick Button, Email Composer to emil.rasamat@gmail.com & Async Submission States
+// ============================================================================
+test("Client exposes 1-tap Suggest button on Scan header, composes emails to emil.rasamat@gmail.com, and handles both direct delivery and mailto fallback", async () => {
+  const { evalInApp, ctx } = createClientHarness();
+  evalInApp(`
+    state.discogsToken = "TOP_SECRET_PAT";
+    state.authToken = "TOP_SECRET_AUTH";
+    state.authUser = { id: "u1", name: "Kenji", nickname: "Kenji", email: "kenji@tokyo.jp" };
+  `);
+
+  // Scan screen exposes quick Suggest launcher
+  const scanHtml = evalInApp(`renderScanView()`);
+  assert.ok(scanHtml.includes('id="header-suggest-btn"'), "Scan header must expose 1-tap Suggest button");
+
+  // Settings card mentions emil.rasamat@gmail.com
+  const settingsHtml = evalInApp(`renderSettingsView()`);
+  assert.ok(settingsHtml.includes("emil.rasamat@gmail.com"), "Settings feedback card must show destination email");
+
+  // Modal renders email form addressed to emil.rasamat@gmail.com
+  const modalHtml = evalInApp(`
+    state.showFeedbackModal = true;
+    state.feedbackType = "suggestion";
+    state.feedbackTitleDraft = "Add cartridge alignment guide";
+    state.feedbackDetailsDraft = "Printable protractor or camera alignment check would be awesome.";
+    state.feedbackSenderNameDraft = "Kenji";
+    state.feedbackSenderEmailDraft = "kenji@tokyo.jp";
+    renderFeedbackModalHtml();
+  `);
+  assert.ok(modalHtml.includes("emil.rasamat@gmail.com"), "Modal must display emil.rasamat@gmail.com");
+  assert.ok(modalHtml.includes('id="feedback-send-email-btn"'), "Modal must include primary Send Suggestion submit button");
+  assert.ok(modalHtml.includes('id="feedback-mailto-btn"'), "Modal must include direct Mail App link");
+  assert.ok(modalHtml.includes("mailto:emil.rasamat%40gmail.com?subject="), "Mail App link must target emil.rasamat@gmail.com");
+
+  // Email body helper never leaks tokens
+  const emailBody = evalInApp(`buildFeedbackEmailBody("suggestion", "Add cartridge alignment guide", "Details here", true, "Kenji", "kenji@tokyo.jp")`);
+  assert.ok(emailBody.includes("From: Kenji"));
+  assert.ok(emailBody.includes("Reply-To: kenji@tokyo.jp"));
+  assert.ok(!emailBody.includes("TOP_SECRET_PAT"), "Email body must never leak Discogs token");
+  assert.ok(!emailBody.includes("TOP_SECRET_AUTH"), "Email body must never leak auth token");
+
+  // Validation error on empty details
+  const emptySubmit = await evalInApp(`(async () => { state.feedbackDetailsDraft = " "; return await submitFeedbackInApp(); })()`);
+  assert.equal(emptySubmit.ok, false);
+  const errModal = evalInApp(`renderFeedbackModalHtml()`);
+  assert.ok(errModal.includes('id="feedback-error-banner"'), "Empty submission must show inline error banner");
+
+  // Direct delivery path (server returns delivered: true)
+  let postedBody = null;
+  ctx.fetch = async (url, opts) => {
+    if (String(url).includes("/.netlify/functions/feedback")) {
+      postedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            ok: true,
+            delivered: true,
+            deliveryMethod: "resend",
+            to: "emil.rasamat@gmail.com",
+            subject: "[Endgroove Suggestion] Add cartridge alignment guide",
+            message: "Sent by email to emil.rasamat@gmail.com."
+          };
+        }
+      };
+    }
+    return { ok: false, status: 404, async json() { return {}; } };
+  };
+
+  const deliveredRes = await evalInApp(`(async () => {
+    state.feedbackDetailsDraft = "Printable protractor or camera alignment check would be awesome.";
+    return await submitFeedbackInApp();
+  })()`);
+  assert.equal(deliveredRes.delivered, true);
+  assert.equal(deliveredRes.to, "emil.rasamat@gmail.com");
+  assert.equal(postedBody.senderEmail, "kenji@tokyo.jp");
+  const sentHtml = evalInApp(`renderFeedbackModalHtml()`);
+  assert.ok(sentHtml.includes("Suggestion Sent!"), "Delivered state must show Sent confirmation");
+  assert.ok(sentHtml.includes("emil.rasamat@gmail.com"));
+  assert.equal(evalInApp(`state.feedbackDetailsDraft`), "", "Delivered state should clear suggestion draft");
+
+  // Fallback path (delivered: false -> shows 1-tap Open Email App button addressed to emil.rasamat@gmail.com)
+  ctx.fetch = async () => ({
+    ok: true,
+    status: 200,
+    async json() {
+      return {
+        ok: true,
+        delivered: false,
+        deliveryMethod: "mailto_fallback",
+        stored: true,
+        to: "emil.rasamat@gmail.com",
+        subject: "[Endgroove Suggestion] Vinyl cleaning log",
+        mailtoUrl: "mailto:emil.rasamat%40gmail.com?subject=Test&body=Hello",
+        message: "Saved and ready to email emil.rasamat@gmail.com."
+      };
+    }
+  });
+  const fallbackRes = await evalInApp(`(async () => {
+    state.feedbackSubmitResult = null;
+    state.feedbackTitleDraft = "Vinyl cleaning log";
+    state.feedbackDetailsDraft = "Track ultrasonic cleaning dates per LP";
+    return await submitFeedbackInApp();
+  })()`);
+  assert.equal(fallbackRes.delivered, false);
+  const fallbackHtml = evalInApp(`renderFeedbackModalHtml()`);
+  assert.ok(fallbackHtml.includes('id="feedback-launch-mailto-btn"'), "Fallback confirmation must expose 1-tap Open Email App link");
+  assert.ok(fallbackHtml.includes("mailto:emil.rasamat%40gmail.com?subject="));
+});

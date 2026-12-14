@@ -427,6 +427,7 @@
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
     const BUILD_REPO_URL = "";
+    const FEEDBACK_EMAIL_TO = "emil.rasamat@gmail.com";
 
     const ALBUMS = {
       "kind-of-blue": {
@@ -2514,10 +2515,15 @@
       githubRepoDraft: "",
       showDiscogsKeyValue: false,
       showFeedbackModal: false,
-      feedbackType: "bug", // 'bug' | 'suggestion'
+      feedbackType: "suggestion", // 'bug' | 'suggestion'
       feedbackTitleDraft: "",
       feedbackDetailsDraft: "",
+      feedbackSenderNameDraft: "",
+      feedbackSenderEmailDraft: "",
       feedbackIncludeDiagnostics: true,
+      feedbackSubmitting: false,
+      feedbackSubmitError: "",
+      feedbackSubmitResult: null,
       albumPricesCache: {}, // { [albumId]: { checkedAt, discogs, ebay, amazon, retailers } }
       albumPricesBusyId: null,
       syncStatus: "local", // 'local' | 'syncing' | 'synced'
@@ -3056,6 +3062,171 @@
 
     function buildBugReportGithubUrl(titleRaw, detailsRaw) {
       return buildFeedbackGithubUrl("bug", titleRaw, detailsRaw, true);
+    }
+
+    function getFeedbackDiagnostics() {
+      const sha = String(BUILD_COMMIT_SHA || "unknown");
+      const ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "Unknown";
+      let appUrl = "";
+      try {
+        if (typeof window !== "undefined" && window.location && /^https?:/i.test(window.location.href)) {
+          appUrl = `${window.location.origin}${window.location.pathname}`;
+        }
+      } catch {}
+      return {
+        commitSha: sha,
+        theme: String(state.themeMode || "night"),
+        language: String(getEffectiveLanguage() || "en"),
+        scanMode: String(state.scanMode || "cover"),
+        shelfCount: String(Array.isArray(state.crateIds) ? state.crateIds.length : 0),
+        appUrl,
+        userAgent: ua
+      };
+    }
+
+    function buildFeedbackEmailSubject(typeRaw, titleRaw) {
+      const ftype = (typeRaw || state.feedbackType) === "bug" ? "bug" : "suggestion";
+      const isBug = ftype === "bug";
+      const fallback = isBug ? "Bug report" : "Feature suggestion";
+      const rawTitle = String(titleRaw !== undefined ? titleRaw : state.feedbackTitleDraft || "")
+        .replace(/[\r\n]+/g, " ")
+        .trim() || fallback;
+      const cleanTitle = rawTitle.replace(/^\[(endgroove\s+)?(bug|suggestion)\]\s*/i, "").trim() || fallback;
+      return `[Endgroove ${isBug ? "Bug" : "Suggestion"}] ${cleanTitle}`;
+    }
+
+    function buildFeedbackEmailBody(typeRaw, titleRaw, detailsRaw, includeDiagRaw, senderNameRaw, senderEmailRaw) {
+      const ftype = (typeRaw || state.feedbackType) === "bug" ? "bug" : "suggestion";
+      const isBug = ftype === "bug";
+      const defaultTitle = isBug ? "Bug report" : "Feature suggestion";
+      const rawTitle = String(titleRaw !== undefined ? titleRaw : state.feedbackTitleDraft || "")
+        .replace(/[\r\n]+/g, " ")
+        .trim() || defaultTitle;
+      const cleanTitle = rawTitle.replace(/^\[(endgroove\s+)?(bug|suggestion)\]\s*/i, "").trim() || defaultTitle;
+      const defaultDetails = isBug
+        ? "(Describe what happened and steps to reproduce)"
+        : "(Describe your suggestion and how it would improve Endgroove)";
+      const details = String(detailsRaw !== undefined ? detailsRaw : state.feedbackDetailsDraft || "").trim() || defaultDetails;
+      const includeDiag = includeDiagRaw !== undefined ? Boolean(includeDiagRaw) : Boolean(state.feedbackIncludeDiagnostics);
+      const senderName = String(senderNameRaw !== undefined ? senderNameRaw : state.feedbackSenderNameDraft || "").replace(/[\r\n]+/g, " ").trim();
+      const senderEmail = String(senderEmailRaw !== undefined ? senderEmailRaw : state.feedbackSenderEmailDraft || "").replace(/[\r\n]+/g, " ").trim();
+
+      const lines = [
+        `Endgroove ${isBug ? "Bug Report" : "User Suggestion"}`,
+        "========================================",
+        `Category: ${isBug ? "Bug Report" : "Suggestion"}`,
+        `Title: ${cleanTitle}`
+      ];
+      if (senderName) lines.push(`From: ${senderName}`);
+      if (senderEmail) lines.push(`Reply-To: ${senderEmail}`);
+      lines.push("", details);
+
+      if (includeDiag) {
+        const d = getFeedbackDiagnostics();
+        lines.push(
+          "",
+          "---",
+          "Diagnostics (auto-attached, no personal tokens included):",
+          `- Commit SHA-1: ${d.commitSha}`,
+          `- Theme: ${d.theme} | Language: ${d.language}`,
+          `- Active Scan Mode: ${d.scanMode} | Shelf records: ${d.shelfCount}`
+        );
+        if (d.appUrl) lines.push(`- Page: ${d.appUrl}`);
+        lines.push(`- User Agent: ${d.userAgent}`);
+      }
+      return lines.join("\n");
+    }
+
+    function buildFeedbackMailtoUrl(typeRaw, titleRaw, detailsRaw, includeDiagRaw, senderNameRaw, senderEmailRaw) {
+      const subject = buildFeedbackEmailSubject(typeRaw, titleRaw);
+      const body = buildFeedbackEmailBody(typeRaw, titleRaw, detailsRaw, includeDiagRaw, senderNameRaw, senderEmailRaw);
+      return `mailto:${encodeURIComponent(FEEDBACK_EMAIL_TO)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+
+    async function submitFeedbackInApp() {
+      const details = String(state.feedbackDetailsDraft || "").trim();
+      if (details.length < 3) {
+        state.feedbackSubmitError = state.feedbackType === "bug"
+          ? "Please describe what happened (at least 3 characters)."
+          : "Please enter your suggestion (at least 3 characters).";
+        render();
+        return { ok: false, error: state.feedbackSubmitError };
+      }
+      const senderEmail = String(state.feedbackSenderEmailDraft || "").trim();
+      if (senderEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(senderEmail)) {
+        state.feedbackSubmitError = "Please enter a valid email address for a reply, or leave it blank.";
+        render();
+        return { ok: false, error: state.feedbackSubmitError };
+      }
+
+      const ftype = state.feedbackType === "bug" ? "bug" : "suggestion";
+      const title = String(state.feedbackTitleDraft || "").trim();
+      const senderName = String(state.feedbackSenderNameDraft || "").trim();
+      const includeDiagnostics = Boolean(state.feedbackIncludeDiagnostics);
+      const fallbackMailto = buildFeedbackMailtoUrl(ftype, title, details, includeDiagnostics, senderName, senderEmail);
+      const fallbackSubject = buildFeedbackEmailSubject(ftype, title);
+      const fallbackBody = buildFeedbackEmailBody(ftype, title, details, includeDiagnostics, senderName, senderEmail);
+
+      state.feedbackSubmitting = true;
+      state.feedbackSubmitError = "";
+      render();
+
+      try {
+        const res = await fetch("/.netlify/functions/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: ftype,
+            title,
+            details,
+            senderName,
+            senderEmail,
+            includeDiagnostics,
+            diagnostics: includeDiagnostics ? getFeedbackDiagnostics() : null
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `Request failed (${res.status})`);
+        }
+        state.feedbackSubmitting = false;
+        state.feedbackSubmitResult = {
+          delivered: Boolean(data.delivered),
+          deliveryMethod: data.deliveryMethod || "mailto_fallback",
+          stored: Boolean(data.stored),
+          to: data.to || FEEDBACK_EMAIL_TO,
+          subject: data.subject || fallbackSubject,
+          body: fallbackBody,
+          mailtoUrl: data.mailtoUrl || fallbackMailto,
+          message: data.message || (data.delivered
+            ? `Email sent to ${FEEDBACK_EMAIL_TO}.`
+            : `Saved & ready to send via email to ${FEEDBACK_EMAIL_TO}.`)
+        };
+        if (data.delivered) {
+          state.feedbackTitleDraft = "";
+          state.feedbackDetailsDraft = "";
+          showToast(`Sent to ${state.feedbackSubmitResult.to}`);
+        } else {
+          showToast(`Email ready for ${state.feedbackSubmitResult.to}`);
+        }
+        render();
+        return state.feedbackSubmitResult;
+      } catch (err) {
+        // Offline / local HTML file preview fallback: present ready-to-send pre-addressed email to emil.rasamat@gmail.com
+        state.feedbackSubmitting = false;
+        state.feedbackSubmitResult = {
+          delivered: false,
+          deliveryMethod: "mailto_fallback",
+          stored: false,
+          to: FEEDBACK_EMAIL_TO,
+          subject: fallbackSubject,
+          body: fallbackBody,
+          mailtoUrl: fallbackMailto,
+          message: `Ready to email ${FEEDBACK_EMAIL_TO}. Tap Open Email App below to send.`
+        };
+        render();
+        return state.feedbackSubmitResult;
+      }
     }
 
     function getDefaultAlbumPrices(album) {
@@ -8453,6 +8624,10 @@
                 <h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>
               </div>
             </div>
+            <button type="button" id="header-suggest-btn" title="Send a suggestion to Endgroove" aria-label="Send a suggestion" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-300 hover:text-amber-300 transition shrink-0">
+              <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>Suggest</span>
+            </button>
           </div>
 
           <!-- Scan Mode 4-Option Segmented Pill: Cover Art | Label & Deadwax | Barcode | Search -->
@@ -9725,18 +9900,72 @@
 
     function renderFeedbackModalHtml() {
       if (!state.showFeedbackModal) return "";
-      const isBug = state.feedbackType !== "suggestion";
+      const isBug = state.feedbackType === "bug";
       const ghUrl = buildFeedbackGithubUrl();
+      const mailtoUrl = buildFeedbackMailtoUrl();
       const shortSha = String(BUILD_COMMIT_SHA || "").slice(0, 7) || "local";
-      const titleVal = (state.feedbackTitleDraft || "").replace(/"/g, "&quot;");
-      const detailsVal = (state.feedbackDetailsDraft || "").replace(/</g, "&lt;");
+      const titleVal = escapeHtml(state.feedbackTitleDraft || "");
+      const detailsVal = escapeHtml(state.feedbackDetailsDraft || "");
+      const senderNameVal = escapeHtml(state.feedbackSenderNameDraft || "");
+      const senderEmailVal = escapeHtml(state.feedbackSenderEmailDraft || "");
+      const submitRes = state.feedbackSubmitResult;
+
+      if (submitRes) {
+        const isDelivered = Boolean(submitRes.delivered);
+        return `
+          <div id="feedback-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
+            <div id="feedback-modal" class="w-full max-w-[390px] rounded-3xl bg-zinc-900 border border-zinc-800 p-5 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 id="feedback-modal-title" class="text-base font-bold text-white">${isDelivered ? "Suggestion Sent!" : "Ready to Email"}</h2>
+                  <p class="text-[11px] text-zinc-400">Addressed to <span class="text-amber-300 font-medium">${escapeHtml(submitRes.to || FEEDBACK_EMAIL_TO)}</span></p>
+                </div>
+                <button type="button" id="close-feedback-modal-btn" aria-label="Close Send Feedback dialog" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition">
+                  <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <div id="feedback-confirmation-card" class="p-4 rounded-2xl ${isDelivered ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-amber-500/10 border border-amber-400/30"} space-y-2">
+                <div class="flex items-center gap-2 ${isDelivered ? "text-emerald-300" : "text-amber-300"} text-xs font-bold">
+                  <i data-lucide="${isDelivered ? "check-circle-2" : "mail"}" class="w-4 h-4 shrink-0"></i>
+                  <span>${escapeHtml(submitRes.message)}</span>
+                </div>
+                <div class="text-[11px] text-zinc-300 font-medium truncate">
+                  Subject: ${escapeHtml(submitRes.subject || "")}
+                </div>
+              </div>
+
+              ${!isDelivered ? `
+                <a id="feedback-launch-mailto-btn" href="${escapeHtml(submitRes.mailtoUrl || mailtoUrl)}" class="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition shadow-md">
+                  <i data-lucide="mail" class="w-4 h-4"></i>
+                  <span>Open Email App to Send</span>
+                </a>
+                <button type="button" id="feedback-copy-email-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">
+                  <i data-lucide="copy" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>Copy Email Text</span>
+                </button>
+              ` : ""}
+
+              <div class="flex items-center gap-2">
+                <button type="button" id="feedback-send-another-btn" class="flex-1 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">
+                  Send Another
+                </button>
+                <button type="button" id="feedback-done-btn" class="flex-1 py-2.5 px-3 rounded-xl ${isDelivered ? "bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold" : "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold"} text-xs transition">
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       return `
         <div id="feedback-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
           <div id="feedback-modal" class="w-full max-w-[390px] rounded-3xl bg-zinc-900 border border-zinc-800 p-5 shadow-2xl space-y-3.5 max-h-[88vh] overflow-y-auto">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h2 id="feedback-modal-title" class="text-base font-bold text-white">Send Feedback</h2>
-                <p class="text-[11px] text-zinc-400">Report a bug or suggest a feature for Endgroove</p>
+                <h2 id="feedback-modal-title" class="text-base font-bold text-white">${isBug ? "Report a Bug" : "Send a Suggestion"}</h2>
+                <p class="text-[11px] text-zinc-400">Emailed directly to <span class="text-amber-300 font-medium">${FEEDBACK_EMAIL_TO}</span></p>
               </div>
               <button type="button" id="close-feedback-modal-btn" aria-label="Close Send Feedback dialog" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition">
                 <i data-lucide="x" class="w-4 h-4"></i>
@@ -9745,17 +9974,23 @@
 
             <!-- Feedback Type Switcher -->
             <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/60 border border-zinc-800" role="tablist" aria-label="Feedback category">
-              <button type="button" data-feedback-type="bug" role="tab" aria-selected="${isBug ? "true" : "false"}" class="feedback-type-btn inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${isBug ? "bg-amber-400 text-zinc-950 shadow-sm" : "text-zinc-400 hover:text-zinc-200"}">
-                <i data-lucide="bug" class="w-3.5 h-3.5"></i>
-                <span>Report a Bug</span>
-              </button>
               <button type="button" data-feedback-type="suggestion" role="tab" aria-selected="${!isBug ? "true" : "false"}" class="feedback-type-btn inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${!isBug ? "bg-amber-400 text-zinc-950 shadow-sm" : "text-zinc-400 hover:text-zinc-200"}">
                 <i data-lucide="lightbulb" class="w-3.5 h-3.5"></i>
                 <span>Suggestion</span>
               </button>
+              <button type="button" data-feedback-type="bug" role="tab" aria-selected="${isBug ? "true" : "false"}" class="feedback-type-btn inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${isBug ? "bg-amber-400 text-zinc-950 shadow-sm" : "text-zinc-400 hover:text-zinc-200"}">
+                <i data-lucide="bug" class="w-3.5 h-3.5"></i>
+                <span>Report a Bug</span>
+              </button>
             </div>
 
             <form id="feedback-form" class="space-y-3">
+              ${state.feedbackSubmitError ? `
+                <div id="feedback-error-banner" role="alert" class="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-[11px] font-medium">
+                  ${escapeHtml(state.feedbackSubmitError)}
+                </div>
+              ` : ""}
+
               <div>
                 <label for="feedback-title-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">${isBug ? "Bug Summary" : "Suggestion Title"}</label>
                 <input id="feedback-title-input" type="text" maxlength="120" value="${titleVal}" placeholder="${isBug ? "e.g. Barcode scan didn&apos;t match reissue" : "e.g. Add Discogs wantlist price alerts"}" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
@@ -9766,6 +10001,17 @@
                 <textarea id="feedback-details-input" rows="4" maxlength="1500" placeholder="${isBug ? "Steps to reproduce, expected behavior, and device details..." : "Describe the feature or improvement and how you&apos;d use it..."}" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 resize-none">${detailsVal}</textarea>
               </div>
 
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label for="feedback-sender-name-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Your Name <span class="normal-case text-zinc-500">(opt.)</span></label>
+                  <input id="feedback-sender-name-input" type="text" maxlength="80" value="${senderNameVal}" placeholder="Collector name" class="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                </div>
+                <div>
+                  <label for="feedback-sender-email-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Reply Email <span class="normal-case text-zinc-500">(opt.)</span></label>
+                  <input id="feedback-sender-email-input" type="email" maxlength="160" value="${senderEmailVal}" placeholder="you@email.com" class="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                </div>
+              </div>
+
               <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 cursor-pointer">
                 <input id="feedback-include-diag-toggle" type="checkbox" ${state.feedbackIncludeDiagnostics ? "checked" : ""} class="mt-0.5 accent-amber-400 rounded" />
                 <span class="text-[11px] text-zinc-400 leading-snug">
@@ -9773,19 +10019,28 @@
                 </span>
               </label>
 
-              <div class="flex items-center gap-2 pt-0.5">
+              <button type="submit" id="feedback-send-email-btn" ${state.feedbackSubmitting ? "disabled" : ""} class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-zinc-950 text-xs font-bold transition shadow-md">
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                <span>${state.feedbackSubmitting ? "Sending…" : (isBug ? "Send Bug Report" : "Send Suggestion")}</span>
+              </button>
+
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <a id="feedback-mailto-btn" href="${escapeHtml(mailtoUrl)}" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                  <i data-lucide="mail" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>Mail App</span>
+                </a>
                 ${ghUrl ? `
-                  <a id="feedback-open-github-btn" href="${ghUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
-                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                    <span>Open GitHub Issue</span>
+                  <a id="feedback-open-github-btn" href="${ghUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5 text-zinc-400"></i>
+                    <span>GitHub</span>
                   </a>
                 ` : `
-                  <button type="button" id="feedback-open-github-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
-                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                    <span>Open GitHub Issue</span>
+                  <button type="button" id="feedback-open-github-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5 text-zinc-400"></i>
+                    <span>GitHub</span>
                   </button>
                 `}
-                <button type="button" id="feedback-copy-btn" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition shrink-0">
+                <button type="button" id="feedback-copy-btn" class="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition shrink-0">
                   <i data-lucide="copy" class="w-3.5 h-3.5 text-amber-400"></i>
                   <span>Copy</span>
                 </button>
@@ -10694,7 +10949,7 @@
                 </button>
               </div>
               <p class="text-[11px] text-zinc-400 leading-snug">
-                Report a bug with build diagnostics or send a feature suggestion.
+                Send a feature suggestion or bug report directly inside the app — delivered by email to <span class="text-zinc-200 font-medium">${FEEDBACK_EMAIL_TO}</span>.
               </p>
               <div class="grid grid-cols-2 gap-2 pt-0.5">
                 <button type="button" id="open-feedback-bug-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
@@ -11977,16 +12232,34 @@
         });
       }
 
-      // Send Feedback dialog bindings (Report a Bug + Send Suggestion)
+      // Send Feedback & Suggestions dialog bindings (Email to emil.rasamat@gmail.com + GitHub/Copy)
+      function syncFeedbackActionLinks() {
+        const ghBtn = document.getElementById("feedback-open-github-btn");
+        if (ghBtn && ghBtn.tagName === "A") ghBtn.href = buildFeedbackGithubUrl();
+        const mailBtn = document.getElementById("feedback-mailto-btn");
+        if (mailBtn && mailBtn.tagName === "A") mailBtn.href = buildFeedbackMailtoUrl();
+      }
       function openFeedbackDialog(initialType) {
-        state.feedbackType = initialType === "suggestion" ? "suggestion" : "bug";
+        state.feedbackType = initialType === "bug" ? "bug" : "suggestion";
         state.feedbackIncludeDiagnostics = state.feedbackType === "bug";
+        state.feedbackSubmitError = "";
+        state.feedbackSubmitResult = null;
+        if (!state.feedbackSenderNameDraft && state.authUser) {
+          state.feedbackSenderNameDraft = state.authUser.nickname || state.authUser.name || "";
+        }
+        if (!state.feedbackSenderEmailDraft && state.authUser && state.authUser.email) {
+          state.feedbackSenderEmailDraft = state.authUser.email;
+        }
         state.showFeedbackModal = true;
         render();
       }
+      const headerSuggestBtn = document.getElementById("header-suggest-btn");
+      if (headerSuggestBtn) {
+        headerSuggestBtn.addEventListener("click", () => openFeedbackDialog("suggestion"));
+      }
       const openFeedbackBtn = document.getElementById("open-feedback-dialog-btn");
       if (openFeedbackBtn) {
-        openFeedbackBtn.addEventListener("click", () => openFeedbackDialog(state.feedbackType || "bug"));
+        openFeedbackBtn.addEventListener("click", () => openFeedbackDialog("suggestion"));
       }
       const openFeedbackBugBtn = document.getElementById("open-feedback-bug-btn");
       if (openFeedbackBugBtn) {
@@ -12000,6 +12273,8 @@
       if (closeFeedbackBtn) {
         closeFeedbackBtn.addEventListener("click", () => {
           state.showFeedbackModal = false;
+          state.feedbackSubmitResult = null;
+          state.feedbackSubmitError = "";
           render();
         });
       }
@@ -12008,42 +12283,64 @@
         feedbackBackdrop.addEventListener("click", (e) => {
           if (e.target === feedbackBackdrop) {
             state.showFeedbackModal = false;
+            state.feedbackSubmitResult = null;
+            state.feedbackSubmitError = "";
             render();
           }
         });
       }
       document.querySelectorAll(".feedback-type-btn").forEach(btn => {
         btn.addEventListener("click", () => {
-          const nextType = btn.dataset.feedbackType === "suggestion" ? "suggestion" : "bug";
+          const nextType = btn.dataset.feedbackType === "bug" ? "bug" : "suggestion";
           if (state.feedbackType !== nextType) {
             state.feedbackType = nextType;
             state.feedbackIncludeDiagnostics = nextType === "bug";
+            state.feedbackSubmitError = "";
             render();
           }
         });
       });
+      const fbForm = document.getElementById("feedback-form");
+      if (fbForm) {
+        fbForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          submitFeedbackInApp();
+        });
+      }
       const fbTitleInp = document.getElementById("feedback-title-input");
       if (fbTitleInp) {
         fbTitleInp.addEventListener("input", (e) => {
           state.feedbackTitleDraft = e.target.value;
-          const ghBtn = document.getElementById("feedback-open-github-btn");
-          if (ghBtn && ghBtn.tagName === "A") ghBtn.href = buildFeedbackGithubUrl();
+          syncFeedbackActionLinks();
         });
       }
       const fbDetailsInp = document.getElementById("feedback-details-input");
       if (fbDetailsInp) {
         fbDetailsInp.addEventListener("input", (e) => {
           state.feedbackDetailsDraft = e.target.value;
-          const ghBtn = document.getElementById("feedback-open-github-btn");
-          if (ghBtn && ghBtn.tagName === "A") ghBtn.href = buildFeedbackGithubUrl();
+          if (state.feedbackSubmitError) state.feedbackSubmitError = "";
+          syncFeedbackActionLinks();
+        });
+      }
+      const fbSenderNameInp = document.getElementById("feedback-sender-name-input");
+      if (fbSenderNameInp) {
+        fbSenderNameInp.addEventListener("input", (e) => {
+          state.feedbackSenderNameDraft = e.target.value;
+          syncFeedbackActionLinks();
+        });
+      }
+      const fbSenderEmailInp = document.getElementById("feedback-sender-email-input");
+      if (fbSenderEmailInp) {
+        fbSenderEmailInp.addEventListener("input", (e) => {
+          state.feedbackSenderEmailDraft = e.target.value;
+          syncFeedbackActionLinks();
         });
       }
       const fbDiagToggle = document.getElementById("feedback-include-diag-toggle");
       if (fbDiagToggle) {
         fbDiagToggle.addEventListener("change", (e) => {
           state.feedbackIncludeDiagnostics = Boolean(e.target.checked);
-          const ghBtn = document.getElementById("feedback-open-github-btn");
-          if (ghBtn && ghBtn.tagName === "A") ghBtn.href = buildFeedbackGithubUrl();
+          syncFeedbackActionLinks();
         });
       }
       const fbOpenGhBtn = document.getElementById("feedback-open-github-btn");
@@ -12062,7 +12359,33 @@
       if (fbCopyBtn) {
         fbCopyBtn.addEventListener("click", () => {
           const label = state.feedbackType === "suggestion" ? "suggestion" : "bug report";
-          copyText(buildFeedbackMarkdown(), `Copied ${label} to clipboard`);
+          copyText(buildFeedbackEmailBody(), `Copied ${label} to clipboard`);
+        });
+      }
+      const fbCopyEmailBtn = document.getElementById("feedback-copy-email-btn");
+      if (fbCopyEmailBtn) {
+        fbCopyEmailBtn.addEventListener("click", () => {
+          const text = (state.feedbackSubmitResult && state.feedbackSubmitResult.body) || buildFeedbackEmailBody();
+          copyText(`To: ${FEEDBACK_EMAIL_TO}\nSubject: ${(state.feedbackSubmitResult && state.feedbackSubmitResult.subject) || buildFeedbackEmailSubject()}\n\n${text}`, "Copied full email to clipboard");
+        });
+      }
+      const fbSendAnotherBtn = document.getElementById("feedback-send-another-btn");
+      if (fbSendAnotherBtn) {
+        fbSendAnotherBtn.addEventListener("click", () => {
+          state.feedbackSubmitResult = null;
+          state.feedbackSubmitError = "";
+          state.feedbackTitleDraft = "";
+          state.feedbackDetailsDraft = "";
+          render();
+        });
+      }
+      const fbDoneBtn = document.getElementById("feedback-done-btn");
+      if (fbDoneBtn) {
+        fbDoneBtn.addEventListener("click", () => {
+          state.showFeedbackModal = false;
+          state.feedbackSubmitResult = null;
+          state.feedbackSubmitError = "";
+          render();
         });
       }
 

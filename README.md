@@ -48,6 +48,18 @@ Endgroove integrates directly with **Netlify Identity** (free on all Netlify pla
 | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | Optional eBay Browse API credentials for live lowest eBay vinyl prices (Active & Sold search links always work without keys) |
 | `ENDGROOVE_GITHUB_REPO` | Optional `owner/repo` fallback for the GitHub commit SHA-1 & feedback issue links (auto-detected on Netlify via `REPOSITORY_URL`) |
 
+### In-App Suggestions & Feedback Emails (`feedback.mjs`)
+
+Users can send suggestions or bug reports right inside Endgroove (from the **Suggest** button on the Scan header or **Settings → Send Feedback**), addressed to `emil.rasamat@gmail.com`. Every submission is archived in branch-scoped Netlify Blobs (`endgroove-feedback`) and includes a pre-addressed `mailto:` fallback if no email API key is configured. To deliver emails automatically server-side without opening the user's Mail app, set **one** of the options below in Netlify Environment Variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `RESEND_API_KEY` | Recommended (free tier): sends suggestions directly via Resend REST API to `emil.rasamat@gmail.com` |
+| `FEEDBACK_FROM_EMAIL` | Optional sender header (defaults to `Endgroove <onboarding@resend.dev>`) |
+| `FEEDBACK_TO_EMAIL` | Optional recipient override (defaults to `emil.rasamat@gmail.com`) |
+| `SENDGRID_API_KEY` | Alternative: sends suggestions via SendGrid v3 Mail API |
+| `FEEDBACK_WEBHOOK_URL` | Alternative: posts formatted email JSON to a custom webhook (e.g., Apps Script, Zapier, Make, Formspree) |
+
 ## Non-Production Branch Deploys (Isolated Data, 0 Deploy Credits)
 
 Enable **Branch deploys** in **Netlify → Site configuration → Build & deploy → Branches and deploy contexts** (for example, `dev` or `staging`) to get a free HTTPS URL like `https://dev--<your-site>.netlify.app` that installs alongside prod on your iPhone.
