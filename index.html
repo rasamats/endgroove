@@ -454,7 +454,7 @@
     <nav class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="scan-line" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Scan</span>
+        <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
       </button>
       <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="disc-3" class="w-5 h-5"></i>
@@ -734,7 +734,7 @@
 
     const I18N = {
       en: {
-        tabScan: "Scan", tabStory: "Record", tabCrate: "My Shelf", tabSocial: "Network", tabSettings: "Settings",
+        tabScan: "Lookup", tabStory: "Record", tabCrate: "My Shelf", tabSocial: "Network", tabSettings: "Settings",
         pointVinyl: "Point at a Vinyl", photo: "Photo", coverArt: "Cover Art", labelDeadwax: "Label & Deadwax", barcodeMode: "Barcode", searchMode: "Search",
         visionReady: "Vision Ready • Align Jacket", testClassic: "Test with a Classic LP", resetPhoto: "Reset photo",
         tapShutter: "Tap shutter to scan & uncover the vinyl story", shelfBtn: "Shelf", onShelf: "On Shelf",
@@ -7533,22 +7533,26 @@
             </div>
           </div>
 
-          <!-- Scan Mode 5-Option Segmented Pill: Cover Art | Label & Deadwax | Barcode | Sound | Search -->
-          <div id="scan-mode-bar" class="grid grid-cols-5 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
-            <button type="button" data-scan-mode="cover" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isCoverMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              ${t("coverArt")}
+          <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
+          <input id="photo-library-input" type="file" accept="image/*" class="hidden" />
+
+          <!-- Lookup Top Mode Bar: Scan | Library | Sound | Search -->
+          <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
+            <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="camera" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Scan</span>
             </button>
-            <button type="button" data-scan-mode="pressing" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isPressingMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              ${t("labelDeadwax")}
-            </button>
-            <button type="button" data-scan-mode="barcode" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isBarcodeMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              ${t("barcodeMode")}
-            </button>
-            <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-0.5 text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Choose vinyl photo from library" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+              <i data-lucide="image" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Library</span>
+            </label>
+            <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
               <span>Sound</span>
             </button>
-            <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              ${t("searchMode")}
+            <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${t("searchMode")}</span>
             </button>
           </div>
 
@@ -7655,6 +7659,15 @@
                 </div>
               </form>
 
+              <!-- Direct UPC / EAN Barcode Lookup -->
+              <div class="pt-2.5 border-t border-zinc-800/80 space-y-1.5">
+                <label for="barcode-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">UPC / EAN Barcode Lookup</label>
+                <form id="barcode-lookup-form" class="flex gap-2">
+                  <input id="barcode-lookup-input" type="text" inputmode="numeric" value="${(state.barcodeQuery || '').replace(/"/g, '&quot;')}" placeholder="Type UPC / EAN barcode (e.g. 074640816314)" class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <button type="submit" ${state.manualLookupBusy ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${state.manualLookupBusy ? '…' : 'Lookup'}</button>
+                </form>
+              </div>
+
               ${state.manualLookupResults.length > 0 ? `
                 <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
                   <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} vinyl pressings found — tap any record to open its Story</p>
@@ -7685,7 +7698,7 @@
               ` : (hasPreview ? `
                 <img id="scan-photo-preview-img" src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover" />
               ` : `
-                <div class="w-full h-full flex flex-col items-center justify-end pb-3.5 px-5 text-center">
+                <div class="w-full h-full flex flex-col items-center justify-end pb-14 px-5 text-center">
                   ${state.cameraStarting ? `
                     <div class="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300">
                       <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>
@@ -7693,7 +7706,7 @@
                     </div>
                   ` : ''}
                   <p id="vf-framing-hint" class="vf-overlay-sub text-[11px] font-medium text-zinc-400">
-                    ${escapeStoryText(getViewfinderHintForMode(state.scanMode, false))}
+                    Tap viewfinder to start camera
                   </p>
                 </div>
               `)}
@@ -7757,14 +7770,30 @@
                 ` : ''}
               </div>
 
-              <!-- Bottom Viewfinder Live Hint or Captured Photo Caption -->
-              ${state.cameraLive ? `
-                <div class="absolute bottom-3 inset-x-3 pointer-events-none flex justify-center">
-                  <div id="live-camera-hint-pill" class="vf-pill px-3 py-1.5 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 text-[11px] font-medium text-zinc-100 text-center leading-snug max-w-full">
-                    ${escapeStoryText(getViewfinderHintForMode(state.scanMode, true))}
+              <!-- Tappable Scan Sub-Modes Inside Viewfinder: Cover Art | Label & Deadwax | Barcode -->
+              ${!hasPreview ? `
+                <div class="absolute bottom-2.5 inset-x-3 z-20 flex flex-col items-center gap-1.5">
+                  ${state.cameraLive ? `
+                    <div id="live-camera-hint-pill" class="vf-pill pointer-events-none px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-100 text-center leading-snug max-w-full">
+                      ${escapeStoryText(getViewfinderHintForMode(state.scanMode, true))} · Tap to capture
+                    </div>
+                  ` : ''}
+                  <div id="vf-scan-submodes" class="grid grid-cols-3 gap-0.5 p-0.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 w-full max-w-[290px]">
+                    <button type="button" data-scan-mode="cover" class="scan-mode-btn vf-submode-btn py-1 px-2 rounded-full text-[10px] font-semibold transition ${isCoverMode ? 'bg-amber-400 text-zinc-950' : 'text-zinc-200 hover:text-white'}">
+                      ${t("coverArt")}
+                    </button>
+                    <button type="button" data-scan-mode="pressing" class="scan-mode-btn vf-submode-btn py-1 px-2 rounded-full text-[10px] font-semibold transition truncate ${isPressingMode ? 'bg-amber-400 text-zinc-950' : 'text-zinc-200 hover:text-white'}">
+                      ${t("labelDeadwax")}
+                    </button>
+                    <button type="button" data-scan-mode="barcode" class="scan-mode-btn vf-submode-btn py-1 px-2 rounded-full text-[10px] font-semibold transition ${isBarcodeMode ? 'bg-amber-400 text-zinc-950' : 'text-zinc-200 hover:text-white'}">
+                      ${t("barcodeMode")}
+                    </button>
                   </div>
                 </div>
-              ` : (hasPreview ? `
+              ` : ''}
+
+              <!-- Bottom Viewfinder Captured Photo Caption -->
+              ${!state.cameraLive && hasPreview ? `
                 <div class="absolute bottom-3.5 inset-x-4 flex items-center justify-between gap-2 text-xs">
                   <div class="min-w-0">
                     <p class="vf-overlay-text text-white font-semibold truncate">${state.customPhotoUrl ? t("customPhotoLoaded") : album.title}</p>
@@ -7786,7 +7815,7 @@
                     `}
                   </div>
                 </div>
-              ` : '')}
+              ` : ''}
             </div>
             ${state.cameraError ? `
               <div id="camera-error-banner" class="mb-3 px-3 py-2 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-300 flex items-start gap-2 leading-snug">
@@ -7825,57 +7854,9 @@
               </div>
             ` : ''}
 
-            ${isBarcodeMode ? `
-              <!-- Direct UPC / EAN Barcode Lookup -->
-              <div class="mb-3 p-2.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2">
-                <form id="barcode-lookup-form" class="flex gap-2">
-                  <input id="barcode-lookup-input" type="text" inputmode="numeric" value="${(state.barcodeQuery || '').replace(/"/g, '&quot;')}" placeholder="Or type UPC / EAN barcode (e.g. 074640816314)" class="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <button type="submit" ${state.manualLookupBusy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${state.manualLookupBusy ? '…' : 'Lookup'}</button>
-                </form>
-                ${state.manualLookupResults.length > 0 ? `
-                  <div class="max-h-36 overflow-y-auto space-y-1.5 pt-0.5">
-                    ${state.manualLookupResults.map((hit, idx) => `
-                      <button type="button" data-search-hit-idx="${idx}" class="manual-hit-btn w-full flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
-                        <img src="${hit.cover || VINYL_FALLBACK_SVG}" alt="" class="w-9 h-9 rounded-lg object-cover shrink-0 bg-zinc-800" />
-                        <div class="min-w-0 flex-1">
-                          <p class="text-xs font-semibold text-white truncate">${hit.title}</p>
-                          <p class="text-[10.5px] text-zinc-400 truncate">${hit.artist}${hit.year && hit.year !== 'Unknown' ? ' · ' + hit.year : ''}${hit.catno ? ' · ' + hit.catno : ''}</p>
-                        </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
-                      </button>
-                    `).join('')}
-                  </div>
-                ` : ''}
-              </div>
-            ` : ''}
           `}
 
-          <!-- iOS Camera Shutter Control (Hidden in Search Mode) -->
-          <div class="mt-auto flex flex-col items-center justify-center pt-1">
-            ${!isSearchMode ? `
-              <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
-              <input id="photo-library-input" type="file" accept="image/*" class="hidden" />
-              <div class="flex items-center justify-center gap-6">
-                <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Choose vinyl photo from library" class="cursor-pointer flex flex-col items-center gap-1 text-zinc-400 hover:text-white transition">
-                  <span class="w-10 h-10 rounded-full bg-zinc-900/90 border border-zinc-800 flex items-center justify-center">
-                    <i data-lucide="image" class="w-4 h-4"></i>
-                  </span>
-                  <span class="text-[10px] font-medium">Library</span>
-                </label>
-
-                <label id="shutter-btn" for="photo-upload-input" role="button" tabindex="0" aria-label="${state.cameraLive ? 'Capture frame from live viewfinder' : 'Start live camera viewfinder or take vinyl photo'}" class="cursor-pointer relative w-16 h-16 rounded-full border-[3px] ${state.cameraLive ? 'border-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.35)]' : 'border-white/90 shadow-[0_0_25px_rgba(255,255,255,0.14)]'} p-1 flex items-center justify-center active:scale-95 transition-transform">
-                  <span class="w-full h-full rounded-full ${state.cameraLive ? 'bg-amber-400 hover:bg-amber-300' : 'bg-white hover:bg-amber-300'} transition-colors flex items-center justify-center">
-                    <i data-lucide="camera" class="w-5 h-5 text-zinc-950"></i>
-                  </span>
-                </label>
-
-                <span class="w-10 shrink-0" aria-hidden="true"></span>
-              </div>
-              <p class="text-center text-[11px] text-zinc-500 mt-1.5">${state.cameraLive
-                ? (isBarcodeMode ? 'Line up barcode & tap shutter to snap' : (isPressingMode ? 'Center label in ring & tap shutter to snap' : 'Frame cover in guides & tap shutter to snap'))
-                : (isBarcodeMode ? 'Tap camera for live barcode viewfinder' : (isPressingMode ? 'Tap camera for live label & deadwax viewfinder' : 'Tap camera for live cover art viewfinder'))}</p>
-            ` : ''}
-
+          <div class="mt-auto pt-1">
             ${identifiedAlbum && !state.scanError ? `
               <!-- Identified Album Card (Bottom of First Screen — Clickable to Story) -->
               <button type="button" id="identified-album-card" data-open-identified-story="${identifiedAlbum.id}" class="mt-3 w-full flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-900/90 border border-amber-400/40 hover:border-amber-400 text-left shadow-lg active:scale-[0.99] transition cursor-pointer">
@@ -10503,7 +10484,8 @@
     function bindEvents() {
       // Scan mode toggle (keeps live camera stream active across Cover / Label / Barcode; stops it in Search)
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
           state.scanMode = btn.dataset.scanMode;
           if (state.scanMode === "search" || state.scanMode === "sound") {
             stopLiveCamera(true);
@@ -10554,11 +10536,18 @@
 
       // Live Camera-in-Viewfinder Controls
       const liveVfStage = document.getElementById("live-vf-stage");
-      if (liveVfStage && !state.cameraLive && !state.customPhotoUrl && !state.selectedAlbumId) {
+      if (liveVfStage && !state.customPhotoUrl) {
         liveVfStage.style.cursor = "pointer";
         liveVfStage.addEventListener("click", () => {
-          if (!state.cameraLive && !state.cameraStarting && isLiveCameraSupported()) {
-            startLiveCamera();
+          if (state.cameraLive) {
+            captureLiveCameraFrame();
+          } else if (!state.cameraStarting) {
+            if (isLiveCameraSupported() && !state.cameraError) {
+              startLiveCamera();
+            } else {
+              const inp = document.getElementById("photo-upload-input");
+              if (inp && typeof inp.click === "function") inp.click();
+            }
           }
         });
       }

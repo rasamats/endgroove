@@ -156,7 +156,10 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
 
   const scanHtml = evalInApp(`renderScanView()`);
   assert.ok(scanHtml.includes('id="cover-vf-guide"'), "Scan viewfinder should show Cover Art LP sleeve guide");
-  assert.ok(scanHtml.includes("Frame the square album jacket"), "Cover Art viewfinder should show mode-specific guidance");
+  assert.ok(scanHtml.includes("Tap viewfinder to start camera"), "Idle viewfinder should show tap-to-start hint");
+  assert.equal(evalInApp(`I18N.en.tabScan`), "Lookup", "Main Scan tab must be renamed to Lookup");
+  assert.ok(scanHtml.includes('id="vf-scan-submodes"'), "Cover Art, Label & Deadwax, and Barcode must live inside viewfinder");
+  assert.ok(!scanHtml.includes('id="shutter-btn"'), "Camera shutter button must be removed");
   assert.ok(!scanHtml.includes('alt="Endgroove scanner ready"'), "Viewfinder must not display the generic Endgroove app icon");
   assert.ok(!scanHtml.includes("Test with a Classic LP"), "Default Scan view must not show bottom demo LP strip");
   assert.ok(!scanHtml.includes("Kind of Blue"), "Default Scan view must not preload Kind of Blue");
@@ -698,9 +701,10 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
   const scanHtml = evalInApp(`renderScanView()`);
   assert.ok(!scanHtml.includes("Take LP Photo"), "Redundant yellow Take LP Photo button must be removed");
   assert.ok(!scanHtml.includes('<span>Photo</span>'), "Yellow top-right Photo button must be removed");
+  assert.ok(!scanHtml.includes('id="shutter-btn"'), 'Camera shutter button must be removed in favor of tapping the viewfinder');
   assert.ok(
-    scanHtml.includes('<label id="shutter-btn" for="photo-upload-input"'),
-    'Round camera shutter must be a native <label for="photo-upload-input"> so iOS opens camera on first tap'
+    scanHtml.includes('<label id="photo-library-btn" for="photo-library-input"'),
+    'Library button must sit in the top Lookup bar next to Scan'
   );
   assert.ok(
     scanHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'),
@@ -965,24 +969,34 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   // Standalone top-right Search button removed
   assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
 
-  // 4-option segmented bar in exact order: Cover Art, Label & Deadwax, Barcode, Search
-  const iCover = coverHtml.indexOf('data-scan-mode="cover"');
-  const iPressing = coverHtml.indexOf('data-scan-mode="pressing"');
-  const iBarcode = coverHtml.indexOf('data-scan-mode="barcode"');
-  const iSearch = coverHtml.indexOf('data-scan-mode="search"');
-  assert.ok(iCover > 0 && iPressing > iCover && iBarcode > iPressing && iSearch > iBarcode,
-    "Mode bar must render Cover Art, Label & Deadwax, Barcode, Search in exact order");
+  // Top Lookup bar: Scan, Library, Sound, Search in exact order
+  const iTopScan = coverHtml.indexOf('<span>Scan</span>');
+  const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
+  const iTopSound = coverHtml.indexOf('data-scan-mode="sound"');
+  const iTopSearch = coverHtml.indexOf('data-scan-mode="search"');
+  assert.ok(iTopScan > 0 && iTopLib > iTopScan && iTopSound > iTopLib && iTopSearch > iTopSound,
+    "Top Lookup bar must render Scan, Library, Sound, Search in exact order");
+
+  // Viewfinder sub-modes: Cover Art, Label & Deadwax, Barcode in exact order
+  const subStart = coverHtml.indexOf('id="vf-scan-submodes"');
+  const subHtml = coverHtml.slice(subStart);
+  const iCover = subHtml.indexOf('data-scan-mode="cover"');
+  const iPressing = subHtml.indexOf('data-scan-mode="pressing"');
+  const iBarcode = subHtml.indexOf('data-scan-mode="barcode"');
+  assert.ok(subStart > 0 && iCover > 0 && iPressing > iCover && iBarcode > iPressing,
+    "Viewfinder sub-modes must render Cover Art, Label & Deadwax, Barcode in exact order");
 
   // Barcode mode renders barcode reticle, UPC/EAN input, and camera shutter
   const barcodeHtml = evalInApp(`state.scanMode = "barcode"; renderScanView();`);
   assert.ok(barcodeHtml.includes('id="barcode-reticle"'), "Barcode mode must render barcode reticle");
-  assert.ok(barcodeHtml.includes('id="barcode-lookup-form"'), "Barcode mode must include direct UPC/EAN lookup form");
-  assert.ok(barcodeHtml.includes('id="shutter-btn"'), "Barcode mode must keep round camera shutter");
+  assert.ok(!barcodeHtml.includes('id="barcode-lookup-form"'), "UPC/EAN lookup form moved from Barcode camera mode to Search tab");
+  assert.ok(!barcodeHtml.includes('id="shutter-btn"'), "Barcode mode must not render removed shutter button");
 
   // Search mode renders rich multi-field search dialog with ZERO camera controls
   const searchHtml = evalInApp(`state.scanMode = "search"; renderScanView();`);
   assert.ok(searchHtml.includes('id="scan-search-panel"'), "Search mode must render rich search dialog");
   assert.ok(searchHtml.includes('id="manual-lookup-form"'), "Search mode must include search form");
+  assert.ok(searchHtml.includes('id="barcode-lookup-form"'), "Search mode must include UPC/EAN barcode lookup form");
   assert.ok(searchHtml.includes('id="search-artist-input"'), "Search dialog must include Artist field");
   assert.ok(searchHtml.includes('id="search-genre-input"'), "Search dialog must include Genre/Style field");
   assert.ok(searchHtml.includes('id="search-year-input"'), "Search dialog must include Year field");
@@ -990,7 +1004,7 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   assert.ok(searchHtml.includes('id="search-country-input"'), "Search dialog must include Country field");
   assert.ok(searchHtml.includes('data-quick-genre="Jazz"'), "Search dialog must include quick genre chips");
   assert.ok(!searchHtml.includes('id="shutter-btn"'), "Search mode must hide camera shutter");
-  assert.ok(!searchHtml.includes('id="photo-upload-input"'), "Search mode must hide camera file input");
+  assert.ok(!searchHtml.includes('id="vf-scan-submodes"'), "Search mode must hide viewfinder submodes");
   assert.ok(!searchHtml.includes('scan-empty-vf'), "Search mode must hide camera viewfinder");
 
   // Verify Netlify discogs.mjs handles barcode search via ?barcode= parameter (mocked fetch, zero real calls)
@@ -1653,7 +1667,7 @@ test("All 4 scan modes render distinct mode-specific UI with zero generic app ic
 
   const coverHtml = evalInApp(`state.scanMode = "cover"; renderScanView();`);
   assert.ok(coverHtml.includes('id="cover-vf-guide"'));
-  assert.ok(coverHtml.includes("Frame the square album jacket"));
+  assert.ok(coverHtml.includes("Tap viewfinder to start camera"));
   assert.ok(!coverHtml.includes('id="pressing-circle-reticle"'));
   assert.ok(!coverHtml.includes('id="barcode-reticle"'));
   assert.ok(!coverHtml.includes('alt="Endgroove scanner ready"'));
