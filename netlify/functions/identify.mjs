@@ -2,13 +2,13 @@ import crypto from "node:crypto";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
-// Latest Google Gemini multimodal vision AI (Dec 2026 GA: Gemini Helium + Gemini 4 Neon/Carbon)
+// Cost-first Google Gemini vision chain: try fast/low-cost model first, escalate only on fallback
 const DEFAULT_VISION_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
   "gemini-helium",
   "gemini-4-neon",
-  "gemini-4-carbon",
-  "gemini-3.8-flash",
-  "gemini-3.5-flash-lite"
+  "gemini-4-carbon"
 ];
 
 // Fast, low-cost text generation chain for liner-notes story mode

@@ -4653,6 +4653,31 @@
       }
     }
 
+    async function detectBarcodeOnDevice(dataUrl) {
+      if (!dataUrl || typeof BarcodeDetector === "undefined" || typeof Image === "undefined") return "";
+      try {
+        const supported = typeof BarcodeDetector.getSupportedFormats === "function"
+          ? await BarcodeDetector.getSupportedFormats()
+          : ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+        const wanted = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+        const formats = wanted.filter(f => supported.includes(f));
+        if (!formats.length) return "";
+        const detector = new BarcodeDetector({ formats });
+        const imgEl = new Image();
+        imgEl.decoding = "async";
+        await new Promise((resolve, reject) => {
+          imgEl.onload = () => resolve();
+          imgEl.onerror = () => reject(new Error("img_load_failed"));
+          imgEl.src = dataUrl;
+        });
+        const hits = await detector.detect(imgEl);
+        const raw = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).trim() : "";
+        return raw.replace(/[^0-9A-Za-z-]/g, "");
+      } catch (e) {
+        return "";
+      }
+    }
+
     async function triggerScan(modeOverride) {
       if (state.isScanning) return;
       const mode = modeOverride || state.scanMode;
@@ -4699,6 +4724,22 @@
       if (overlay) overlay.classList.remove("hidden");
 
       try {
+        // 1. Try free on-device barcode decoding -> Discogs before calling server AI
+        if (mode === "barcode" && state.customPhotoUrl) {
+          if (sub) sub.textContent = "Checking barcode on-device first…";
+          const localBarcode = await detectBarcodeOnDevice(state.customPhotoUrl);
+          if (localBarcode) {
+            state.isScanning = false;
+            if (overlay) overlay.classList.add("hidden");
+            state.barcodeQuery = localBarcode;
+            state.scanMode = "search";
+            showToast(`Barcode ${localBarcode} read on-device — searching Discogs…`);
+            render();
+            await searchCatalogManual(localBarcode, { barcode: true });
+            return;
+          }
+        }
+
         if (!canCallCloudApi()) {
           throw new Error("PREVIEW_MODE");
         }

@@ -5645,7 +5645,7 @@ test("75. identify.mjs photo scan uses latest Google Gemini Helium vision AI wit
     if (urlStr.includes("generativelanguage.googleapis.com")) {
       const m = urlStr.match(/\/models\/([^:]+):generateContent/);
       if (m) calledModels.push(m[1]);
-      if (m && m[1] === "gemini-helium") {
+      if (m && m[1] === "gemini-3.5-flash-lite") {
         // Simulate transient rate limit on first vision model to verify Gemini 4 Neon fallback
         return new Response(JSON.stringify({ error: { message: "Rate limited" } }), { status: 429 });
       }
@@ -5696,8 +5696,8 @@ test("75. identify.mjs photo scan uses latest Google Gemini Helium vision AI wit
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.ok, true);
-    assert.deepEqual(calledModels, ["gemini-helium", "gemini-4-neon"], "Photo scan must try gemini-helium first and auto-fallback to gemini-4-neon");
-    assert.equal(data.model, "gemini-4-neon");
+    assert.deepEqual(calledModels, ["gemini-3.5-flash-lite", "gemini-3.8-flash"], "Photo scan must try gemini-3.5-flash-lite first and auto-fallback to gemini-3.8-flash");
+    assert.equal(data.model, "gemini-3.8-flash");
     assert.equal(data.album.artist, "Bill Evans Trio");
     assert.equal(data.album.title, "Sunday at the Village Vanguard");
   } finally {
@@ -6389,4 +6389,42 @@ test("89. My Shelf supports iTunes-style Crate view with swipable 3D record slee
   assert.equal(evalInApp(`document.getElementById("shelf-crate-title").textContent`), "Time Out");
   assert.equal(evalInApp(`document.getElementById("shelf-crate-counter").textContent`), "3 / 3");
   assert.equal(evalInApp(`document.getElementById("shelf-crate-open-btn").dataset.openRecord`), "cv3");
+});
+
+test("90. On-device BarcodeDetector runs before server AI in barcode mode and avoids Gemini call when decoded", async () => {
+  const { evalInApp } = createClientHarness();
+  const res = await evalInApp(`
+    (async () => {
+      let calledIdentify = false;
+      let calledSearch = "";
+      window.fetch = async (url) => {
+        if (String(url).includes("/.netlify/functions/identify")) {
+          calledIdentify = true;
+        }
+        if (String(url).includes("/.netlify/functions/discogs")) {
+          calledSearch = String(url);
+          return new Response(JSON.stringify({ ok: true, results: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+      window.BarcodeDetector = class MockBarcodeDetector {
+        static async getSupportedFormats() { return ["ean_13", "upc_a"]; }
+        constructor() {}
+        async detect() { return [{ rawValue: "074640816322" }]; }
+      };
+      globalThis.BarcodeDetector = window.BarcodeDetector;
+      globalThis.Image = class MockImage {
+        set src(v) { if (this.onload) this.onload(); }
+      };
+      state.activeTab = "scan";
+      state.scanMode = "barcode";
+      state.customPhotoUrl = "data:image/jpeg;base64,abc";
+      state.customPhotoBase64 = "abc";
+      await triggerScan("barcode");
+      return { calledIdentify, calledSearch, barcodeQuery: state.barcodeQuery, scanMode: state.scanMode, localTest: await detectBarcodeOnDevice("data:image/jpeg;base64,abc") };
+    })()
+  `);
+  assert.equal(res.calledIdentify, false, "Must not call server Gemini identify when on-device barcode succeeds");
+  assert.equal(res.barcodeQuery, "074640816322", "Must save decoded barcode");
+  assert.equal(res.scanMode, "search", "Must show Discogs barcode results in Search");
 });
