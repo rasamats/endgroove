@@ -298,6 +298,31 @@
     body.font-size-xlarge {
       font-size: 1.15rem;
     }
+    body.font-size-large .eg-title,
+    body.font-size-xlarge .eg-title,
+    html[data-font-size="large"] .eg-title,
+    html[data-font-size="xlarge"] .eg-title,
+    body.font-size-large h1,
+    body.font-size-large h2,
+    body.font-size-large h3,
+    body.font-size-xlarge h1,
+    body.font-size-xlarge h2,
+    body.font-size-xlarge h3,
+    body.font-size-large [data-shelf-album-card] .truncate,
+    body.font-size-xlarge [data-shelf-album-card] .truncate,
+    body.font-size-large #public-profile-drawer .truncate,
+    body.font-size-xlarge #public-profile-drawer .truncate,
+    body.font-size-large #social-feed-list .truncate,
+    body.font-size-xlarge #social-feed-list .truncate,
+    body.font-size-large #story-view .truncate,
+    body.font-size-xlarge #story-view .truncate {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: clip !important;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.3;
+    }
     .ac-dropdown {
       background-color: #141418;
       border-color: #2c2c35;
@@ -2498,7 +2523,14 @@
       following: [], // array of lowercase handles
       sharedFeed: [], // shared album posts
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
-      viewingPublicProfile: null, // { username, bio, crateNames, albumIds, albumRatings, importedAlbums }
+      viewingPublicProfile: null, // { username, bio, crateNames, crates, albumIds, albumRatings, albumCrateMap, importedAlbums }
+      friendShelfQuery: "",
+      friendShelfSortBy: "added", // 'added' | 'artist' | 'title' | 'genre' | 'crate' | 'label' | 'year' | 'rating' | 'country' | 'catalog'
+      friendShelfSortDir: "asc", // 'asc' | 'desc'
+      friendShelfCrateFilter: "all", // 'all' | 'uncrated' | crate name
+      friendShelfGenreFilter: "all",
+      friendShelfLabelFilter: "all",
+      friendShelfGroupBy: "none", // 'none' | 'artist' | 'genre' | 'crate' | 'label' | 'year'
       shareAlbumDraftId: "",
       shareNoteDraft: "",
       socialBusy: false,
@@ -7497,11 +7529,13 @@
                 if (!ALBUMS[k]) ALBUMS[k] = p.importedAlbums[k];
               });
             }
+            resetFriendShelfFilters();
             state.viewingPublicProfile = {
               username: p.username,
               displayName: `@${p.username}`,
               bio: "Public Endgroove shelf",
               crateNames: (p.crates || []).map(c => c.name),
+              crates: Array.isArray(p.crates) ? p.crates : [],
               albumIds: Array.isArray(p.crateIds) ? p.crateIds : [],
               albumRatings: p.albumRatings || {},
               albumCrateMap: p.albumCrateMap || {}
@@ -7525,13 +7559,16 @@
       const found = getSocialDirectoryUsers().find(u => u.username === handle)
         || COMMUNITY_COLLECTORS.find(c => c.username === handle);
       if (found) {
+        resetFriendShelfFilters();
         state.viewingPublicProfile = {
           username: found.username,
           displayName: found.displayName || `@${found.username}`,
           bio: found.bio || "Public Endgroove collector",
           crateNames: found.crateNames || [],
+          crates: found.crates || [],
           albumIds: found.albumIds || [],
-          albumRatings: found.albumRatings || {}
+          albumRatings: found.albumRatings || {},
+          albumCrateMap: found.albumCrateMap || {}
         };
         render();
       } else {
@@ -9285,7 +9322,94 @@
                 </div>
               ` : ''}
             ` : '')}
-            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+            <!-- Value of the Issue: Pressing Overview, Collector Range, Live Prices & Best Pressings -->
+            <div id="story-issue-value-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-amber-400/35 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <i data-lucide="gem" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                  <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">Issue Value &amp; Pressing</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${verified ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}">
+                  ${verified ? 'Verified Pressing' : 'Pressing Snapshot'}
+                </span>
+              </div>
+              ${album.pressing && album.pressing.marketRange ? `
+                <div class="p-3 rounded-xl bg-black/50 border border-zinc-800/90">
+                  <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-0.5">${t("marketSnapshot")}</p>
+                  <p class="text-xs font-semibold text-emerald-300 leading-relaxed">${album.pressing.marketRange}</p>
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                ${album.pressing && album.pressing.editionName ? `
+                  <div class="col-span-2 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Edition / Pressing</p>
+                    <p class="text-xs text-white font-medium mt-0.5 leading-snug">${album.pressing.editionName}</p>
+                  </div>
+                ` : ''}
+                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Catalog #</p>
+                  <p class="text-xs text-zinc-100 font-mono mt-0.5">${(album.pressing && album.pressing.catalog) || album.catalogNo || '—'}</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Origin</p>
+                  <p class="text-xs text-zinc-100 mt-0.5">${(album.pressing && album.pressing.country) || album.country || '—'}</p>
+                </div>
+                ${album.pressing && album.pressing.plants ? `
+                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Pressing Plant</p>
+                    <p class="text-xs text-zinc-100 mt-0.5 leading-snug">${album.pressing.plants}</p>
+                  </div>
+                ` : ''}
+                ${album.pressing && (album.pressing.runoutSample || album.pressing.matrixRunout) ? `
+                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Matrix / Runout</p>
+                    <p class="text-[11px] text-amber-200 font-mono mt-0.5 break-all">${album.pressing.runoutSample || album.pressing.matrixRunout}</p>
+                  </div>
+                ` : ''}
+              </div>
+              ${album.ratings && (album.ratings.historic || album.ratings.audiophile) ? `
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                  <div class="px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("historicValue")}</span>
+                    <span class="text-sm font-bold text-amber-400">${album.ratings.historic && album.ratings.historic.score != null ? album.ratings.historic.score.toFixed(1) + '<span class="text-[10px] text-zinc-500 font-normal">/10</span>' : '—'}</span>
+                  </div>
+                  <div class="px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("audiophile")}</span>
+                    <span class="text-sm font-bold text-emerald-400">${album.ratings.audiophile && album.ratings.audiophile.score != null ? album.ratings.audiophile.score.toFixed(1) + '<span class="text-[10px] text-zinc-500 font-normal">/10</span>' : '—'}</span>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Latest Vinyl Prices: Discogs Offerings, eBay, Amazon & Major Retailers -->
+            ${renderAlbumLatestPricesCard(album)}
+
+            <!-- Best Pressings to Hunt (Clickable Discogs Links) -->
+            ${album.bestPressings && album.bestPressings.length ? `
+              <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                <div class="flex items-center justify-between mb-2.5">
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">${t("bestPressings")}</p>
+                  <span class="text-[10px] text-zinc-500">${t("opensDiscogs")}</span>
+                </div>
+                <div class="space-y-2.5">
+                  ${album.bestPressings.map(bp => `
+                    <a href="${bp.discogsUrl || discogsSearchUrl(album.artist + ' ' + album.title + ' ' + bp.name)}" target="_blank" rel="noopener noreferrer" class="group block p-3 rounded-xl bg-black/45 hover:bg-zinc-800/80 border border-zinc-800/80 hover:border-amber-400/50 transition">
+                      <div class="flex items-start justify-between gap-2">
+                        <p class="eg-title text-xs font-semibold text-white group-hover:text-amber-300 transition">${bp.name}</p>
+                        <span class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 group-hover:bg-amber-400/20 text-[10px] font-medium text-amber-400">
+                          <span>Discogs</span>
+                          <i data-lucide="external-link" class="w-3 h-3"></i>
+                        </span>
+                      </div>
+                      <p class="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">${bp.note}</p>
+                    </a>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- The Liner Story -->
+            <div id="story-liner-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <p class="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-2">${t("howCameTogether")}</p>
               <div class="space-y-3 text-[13.5px] leading-relaxed text-zinc-200">
                 ${album.story.length ? album.story.map(p => `<p>${p}</p>`).join('') : `<p class="text-zinc-400">Tap Load Full Story above to pull the liner history and credits for this pressing.</p>`}
@@ -9317,31 +9441,6 @@
               </div>
             </div>
 
-            <!-- Best Pressings to Hunt (Clickable Discogs Links) -->
-            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-              <div class="flex items-center justify-between mb-2.5">
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">${t("bestPressings")}</p>
-                <span class="text-[10px] text-zinc-500">${t("opensDiscogs")}</span>
-              </div>
-              <div class="space-y-2.5">
-                ${album.bestPressings.map(bp => `
-                  <a href="${bp.discogsUrl || discogsSearchUrl(album.artist + ' ' + album.title + ' ' + bp.name)}" target="_blank" rel="noopener noreferrer" class="group block p-3 rounded-xl bg-black/45 hover:bg-zinc-800/80 border border-zinc-800/80 hover:border-amber-400/50 transition">
-                    <div class="flex items-start justify-between gap-2">
-                      <p class="text-xs font-semibold text-white group-hover:text-amber-300 transition">${bp.name}</p>
-                      <span class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 group-hover:bg-amber-400/20 text-[10px] font-medium text-amber-400">
-                        <span>Discogs</span>
-                        <i data-lucide="external-link" class="w-3 h-3"></i>
-                      </span>
-                    </div>
-                    <p class="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">${bp.note}</p>
-                  </a>
-                `).join('')}
-              </div>
-            </div>
-
-            <!-- Latest Vinyl Prices: Discogs Offerings, eBay, Amazon & Major Retailers -->
-            ${renderAlbumLatestPricesCard(album)}
-
             <div class="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/70">
               <div class="flex items-center justify-between mb-2.5">
                 <div class="flex items-center gap-1.5">
@@ -9355,7 +9454,7 @@
                   <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" class="group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span class="font-mono text-[11px] text-amber-400/90 w-6 shrink-0">${t.side}</span>
-                      <span class="text-zinc-100 ${svc.groupHoverText} truncate transition">${t.title}</span>
+                      <span class="eg-title text-zinc-100 ${svc.groupHoverText} truncate transition">${t.title}</span>
                     </div>
                     <div class="flex items-center gap-2 ml-2 shrink-0">
                       <span class="font-mono text-[11px] text-zinc-500">${t.length}</span>
@@ -9583,7 +9682,7 @@
       }
 
       return `
-        <div class="pb-8">
+        <div id="story-view" class="pb-8">
           ${state.sharedAlbumBanner && state.sharedAlbumBanner.albumId === album.id ? `
             <div id="shared-album-banner" class="mx-4 mt-2 mb-1 p-3 rounded-2xl bg-amber-500/12 border border-amber-400/35 flex items-start justify-between gap-2.5">
               <div class="min-w-0 flex-1 space-y-1">
@@ -9643,7 +9742,7 @@
                   <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-[10px] font-semibold text-zinc-300">${album.year}</span>
                   <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-[10px] font-medium text-zinc-400">${album.genre}</span>
                 </div>
-                <a href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="group inline-flex items-center gap-1.5 text-xl font-bold text-white ${svc.hoverText} leading-tight tracking-tight transition">
+                <a href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="eg-title group inline-flex items-center gap-1.5 text-xl font-bold text-white ${svc.hoverText} leading-tight tracking-tight transition">
                   <span>${album.title}</span>
                   <i data-lucide="external-link" class="w-3.5 h-3.5 ${svc.iconClass} shrink-0"></i>
                 </a>
@@ -10362,8 +10461,8 @@
             <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
               <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
               <div class="min-w-0 flex-1">
-                <p class="text-sm font-semibold text-white truncate">${album.title}</p>
-                <p class="text-xs text-amber-400 truncate">${album.artist}</p>
+                <p class="eg-title text-sm font-semibold text-white truncate">${album.title}</p>
+                <p class="eg-title text-xs text-amber-400 truncate">${album.artist}</p>
                 ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
                 <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                   ${album.catalogNo ? `<span class="font-mono text-[10px] text-zinc-400">${album.catalogNo}</span>` : ''}
@@ -10773,6 +10872,343 @@
       `;
     }
 
+    function resetFriendShelfFilters() {
+      state.friendShelfQuery = "";
+      state.friendShelfSortBy = "added";
+      state.friendShelfSortDir = "asc";
+      state.friendShelfCrateFilter = "all";
+      state.friendShelfGenreFilter = "all";
+      state.friendShelfLabelFilter = "all";
+      state.friendShelfGroupBy = "none";
+    }
+
+    function getFriendAlbumCrateName(viewing, albumId) {
+      if (!viewing || !viewing.albumCrateMap) return "";
+      const cid = viewing.albumCrateMap[albumId];
+      if (!cid) return "";
+      const crates = Array.isArray(viewing.crates) ? viewing.crates : [];
+      const found = crates.find(c => c && (c.id === cid || c.name === cid));
+      return found ? found.name : String(cid);
+    }
+
+    function getFilteredAndSortedFriendShelfAlbums(viewing) {
+      if (!viewing) return [];
+      const rawIds = Array.isArray(viewing.albumIds) ? viewing.albumIds : [];
+      const q = (state.friendShelfQuery || "").trim().toLowerCase();
+      const crateFilter = state.friendShelfCrateFilter || "all";
+      const genreFilter = (state.friendShelfGenreFilter || "all").toLowerCase();
+      const labelFilter = (state.friendShelfLabelFilter || "all").toLowerCase();
+
+      const addedIndexMap = {};
+      rawIds.forEach((id, idx) => { addedIndexMap[id] = idx; });
+
+      const filtered = rawIds
+        .map(id => ALBUMS[id])
+        .filter(Boolean)
+        .filter(a => {
+          const crateName = getFriendAlbumCrateName(viewing, a.id);
+          if (crateFilter === "uncrated" && crateName) return false;
+          if (crateFilter !== "all" && crateFilter !== "uncrated" && crateName.toLowerCase() !== crateFilter.toLowerCase()) return false;
+
+          if (genreFilter !== "all" && String(a.genre || "").trim().toLowerCase() !== genreFilter) return false;
+          if (labelFilter !== "all" && String(a.label || "").trim().toLowerCase() !== labelFilter) return false;
+
+          if (!q) return true;
+          const relId = a.discogs && a.discogs.releaseId ? String(a.discogs.releaseId).toLowerCase() : "";
+          const matrix = a.pressing && (a.pressing.matrixRunout || a.pressing.runoutSample)
+            ? String(a.pressing.matrixRunout || a.pressing.runoutSample).toLowerCase()
+            : "";
+          return (
+            String(a.title || "").toLowerCase().includes(q) ||
+            String(a.artist || "").toLowerCase().includes(q) ||
+            String(a.label || "").toLowerCase().includes(q) ||
+            String(a.catalogNo || "").toLowerCase().includes(q) ||
+            String(a.genre || "").toLowerCase().includes(q) ||
+            String(a.year || "").toLowerCase().includes(q) ||
+            String(a.country || "").toLowerCase().includes(q) ||
+            String(a.format || "").toLowerCase().includes(q) ||
+            crateName.toLowerCase().includes(q) ||
+            relId.includes(q) ||
+            matrix.includes(q)
+          );
+        });
+
+      const sortBy = state.friendShelfSortBy || "added";
+      const dir = state.friendShelfSortDir === "desc" ? -1 : 1;
+      const cmpStr = (x, y) => String(x || "").localeCompare(String(y || ""), undefined, { sensitivity: "base", numeric: true });
+      const cmpNum = (x, y) => (Number(x) || 0) - (Number(y) || 0);
+      const ratings = viewing.albumRatings || {};
+
+      filtered.sort((a, b) => {
+        let diff = 0;
+        switch (sortBy) {
+          case "artist":
+            diff = cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "title":
+            diff = cmpStr(a.title, b.title) || cmpStr(a.artist, b.artist);
+            break;
+          case "genre":
+            diff = cmpStr(a.genre || "zzz", b.genre || "zzz") || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "crate": {
+            const ca = getFriendAlbumCrateName(viewing, a.id) || "zzz_Uncrated";
+            const cb = getFriendAlbumCrateName(viewing, b.id) || "zzz_Uncrated";
+            diff = cmpStr(ca, cb) || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          }
+          case "label":
+            diff = cmpStr(a.label || "zzz", b.label || "zzz") || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "year":
+            diff = cmpNum(parseInt(a.year, 10) || 0, parseInt(b.year, 10) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "rating":
+            diff = cmpNum(Number(ratings[a.id]) || 0, Number(ratings[b.id]) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "country":
+            diff = cmpStr(a.country || "zzz", b.country || "zzz") || cmpStr(a.artist, b.artist);
+            break;
+          case "catalog":
+            diff = cmpStr(a.catalogNo || "zzz", b.catalogNo || "zzz") || cmpStr(a.artist, b.artist);
+            break;
+          case "added":
+          default:
+            diff = cmpNum(addedIndexMap[a.id], addedIndexMap[b.id]);
+            break;
+        }
+        return diff * dir;
+      });
+
+      return filtered;
+    }
+
+    function getFriendShelfGroupLabel(viewing, album, groupBy) {
+      switch (groupBy) {
+        case "artist": return album.artist || "Unknown Artist";
+        case "genre": return album.genre || "Uncategorized Genre";
+        case "crate": return getFriendAlbumCrateName(viewing, album.id) || "Uncrated";
+        case "label": return album.label || "Unknown Label";
+        case "year": return album.year ? String(album.year) : "Unknown Year";
+        default: return "";
+      }
+    }
+
+    function renderFriendShelfAlbumCard(viewing, a) {
+      const r = Number((viewing.albumRatings && viewing.albumRatings[a.id]) || 0);
+      const onMyShelf = state.crateIds.includes(a.id);
+      const crateName = getFriendAlbumCrateName(viewing, a.id);
+      const metaBits = [a.label, a.genre, crateName, a.catalogNo].filter(Boolean).slice(0, 3).join(" · ");
+      return `
+        <div data-friend-album-card="${a.id}" class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+          <button type="button" data-social-open-album="${a.id}" class="social-open-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
+            <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${a.title}" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-zinc-800" />
+            <div class="min-w-0 flex-1">
+              <p class="eg-title text-xs font-semibold text-white truncate">${a.title}</p>
+              <p class="eg-title text-[10.5px] text-amber-400 truncate">${a.artist}${a.year ? ' · ' + a.year : ''}${r > 0 ? ` · ${r}/5` : ''}</p>
+              ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
+            </div>
+          </button>
+          <button type="button" data-social-save-album="${a.id}" class="social-save-album-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'}">
+            ${onMyShelf ? 'Saved' : '+ Shelf'}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderFriendShelfDrawer(viewing) {
+      const allIds = (viewing.albumIds || []).filter(id => ALBUMS[id]);
+      const genreSet = new Set();
+      const labelSet = new Set();
+      const crateCounts = {};
+      let uncratedCount = 0;
+      let hasCrateMapping = false;
+
+      allIds.forEach(id => {
+        const alb = ALBUMS[id];
+        if (!alb) return;
+        if (alb.genre && String(alb.genre).trim()) genreSet.add(String(alb.genre).trim());
+        if (alb.label && String(alb.label).trim()) labelSet.add(String(alb.label).trim());
+        const cname = getFriendAlbumCrateName(viewing, id);
+        if (cname) {
+          hasCrateMapping = true;
+          crateCounts[cname] = (crateCounts[cname] || 0) + 1;
+        } else {
+          uncratedCount += 1;
+        }
+      });
+
+      const availableGenres = Array.from(genreSet).sort((a, b) => a.localeCompare(b));
+      const availableLabels = Array.from(labelSet).sort((a, b) => a.localeCompare(b));
+      const availableCrates = Array.from(new Set([
+        ...(Array.isArray(viewing.crateNames) ? viewing.crateNames : []),
+        ...Object.keys(crateCounts)
+      ])).filter(Boolean);
+
+      if (state.friendShelfGenreFilter !== "all" && !availableGenres.some(g => g.toLowerCase() === state.friendShelfGenreFilter.toLowerCase())) {
+        state.friendShelfGenreFilter = "all";
+      }
+      if (state.friendShelfLabelFilter !== "all" && !availableLabels.some(l => l.toLowerCase() === state.friendShelfLabelFilter.toLowerCase())) {
+        state.friendShelfLabelFilter = "all";
+      }
+      if (state.friendShelfCrateFilter !== "all" && state.friendShelfCrateFilter !== "uncrated" && !availableCrates.some(c => c.toLowerCase() === state.friendShelfCrateFilter.toLowerCase())) {
+        state.friendShelfCrateFilter = "all";
+      }
+
+      const filteredAlbums = getFilteredAndSortedFriendShelfAlbums(viewing);
+      const hasActiveFilters = Boolean(
+        (state.friendShelfQuery && state.friendShelfQuery.trim()) ||
+        state.friendShelfCrateFilter !== "all" ||
+        state.friendShelfGenreFilter !== "all" ||
+        state.friendShelfLabelFilter !== "all" ||
+        state.friendShelfGroupBy !== "none" ||
+        state.friendShelfSortBy !== "added" ||
+        state.friendShelfSortDir !== "asc"
+      );
+
+      let listHtml = "";
+      if (filteredAlbums.length === 0) {
+        listHtml = `<p class="text-xs text-zinc-400 py-2 text-center">${allIds.length ? 'No records match these filters.' : 'No public records listed yet.'}</p>`;
+      } else if (state.friendShelfGroupBy && state.friendShelfGroupBy !== "none") {
+        const groups = [];
+        const groupMap = new Map();
+        filteredAlbums.forEach(alb => {
+          const gLabel = getFriendShelfGroupLabel(viewing, alb, state.friendShelfGroupBy);
+          if (!groupMap.has(gLabel)) {
+            const entry = { label: gLabel, items: [] };
+            groupMap.set(gLabel, entry);
+            groups.push(entry);
+          }
+          groupMap.get(gLabel).items.push(alb);
+        });
+        listHtml = `
+          <div class="space-y-3">
+            ${groups.map(g => `
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between px-1">
+                  <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-400">${g.label}</span>
+                  <span class="text-[10px] text-zinc-400">${g.items.length} ${g.items.length === 1 ? 'record' : 'records'}</span>
+                </div>
+                <div class="space-y-2">
+                  ${g.items.map(a => renderFriendShelfAlbumCard(viewing, a)).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else {
+        listHtml = `
+          <div class="space-y-2">
+            ${filteredAlbums.map(a => renderFriendShelfAlbumCard(viewing, a)).join('')}
+          </div>
+        `;
+      }
+
+      return `
+        <div id="public-profile-drawer" class="p-4 rounded-2xl bg-zinc-900/90 border border-amber-400/40 space-y-3 shadow-lg">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="eg-title text-sm font-bold text-white truncate">@${viewing.username}</span>
+                <span class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9.5px] font-semibold">Public Shelf</span>
+              </div>
+              <p class="text-[11px] text-zinc-400 mt-0.5">${viewing.bio || 'Public Endgroove collector'}</p>
+            </div>
+            <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">Close</button>
+          </div>
+
+          <!-- Friend Shelf Search, Sort, Filter & Group Controls -->
+          <div id="friend-shelf-controls" class="space-y-2">
+            <div class="relative">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input
+                id="friend-shelf-search-input"
+                type="text"
+                value="${(state.friendShelfQuery || '').replace(/"/g, '&quot;')}"
+                placeholder="Search artist, album, label, genre, year, crate, cat #…"
+                class="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
+              />
+              ${state.friendShelfQuery ? `
+                <button type="button" id="friend-shelf-search-clear-btn" aria-label="Clear friend shelf search" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-400 hover:text-white">
+                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+              ` : ''}
+            </div>
+
+            ${availableCrates.length > 0 ? `
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                ${hasCrateMapping ? `
+                  <button type="button" data-friend-crate-filter="all" class="friend-crate-filter-pill shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-medium transition ${state.friendShelfCrateFilter === 'all' ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/70 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
+                    <span>All</span>
+                    <span class="text-[9.5px] opacity-80">${allIds.length}</span>
+                  </button>
+                  ${availableCrates.map(cn => {
+                    const active = state.friendShelfCrateFilter.toLowerCase() === cn.toLowerCase();
+                    return `
+                      <button type="button" data-friend-crate-filter="${cn.replace(/"/g, '&quot;')}" class="friend-crate-filter-pill shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-medium transition ${active ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/70 border-zinc-800 text-amber-300 hover:border-zinc-700'}">
+                        <span>${cn}</span>
+                        <span class="text-[9.5px] opacity-80">${crateCounts[cn] || 0}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                  <button type="button" data-friend-crate-filter="uncrated" class="friend-crate-filter-pill shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-medium transition ${state.friendShelfCrateFilter === 'uncrated' ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/70 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
+                    <span>Uncrated</span>
+                    <span class="text-[9.5px] opacity-80">${uncratedCount}</span>
+                  </button>
+                ` : availableCrates.map(cn => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${cn}</span>`).join('')}
+              </div>
+            ` : ''}
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <div class="col-span-2 flex items-center gap-1.5">
+                <select id="friend-shelf-sort-select" aria-label="Sort friend's shelf by" class="flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                  <option value="added" ${state.friendShelfSortBy === 'added' ? 'selected' : ''}>Sort: Recently Added</option>
+                  <option value="artist" ${state.friendShelfSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                  <option value="title" ${state.friendShelfSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                  <option value="genre" ${state.friendShelfSortBy === 'genre' ? 'selected' : ''}>Sort: Genre</option>
+                  <option value="crate" ${state.friendShelfSortBy === 'crate' ? 'selected' : ''}>Sort: Crate</option>
+                  <option value="label" ${state.friendShelfSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
+                  <option value="year" ${state.friendShelfSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
+                  <option value="rating" ${state.friendShelfSortBy === 'rating' ? 'selected' : ''}>Sort: Friend's Rating</option>
+                  <option value="country" ${state.friendShelfSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
+                  <option value="catalog" ${state.friendShelfSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
+                </select>
+                <button type="button" id="friend-shelf-sort-dir-btn" aria-label="Toggle friend shelf sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                  <i data-lucide="${state.friendShelfSortDir === 'desc' ? 'arrow-down-wide-narrow' : 'arrow-up-narrow-wide'}" class="w-3.5 h-3.5"></i>
+                  <span>${state.friendShelfSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                </button>
+              </div>
+              <select id="friend-shelf-genre-select" aria-label="Filter friend's shelf by genre" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                <option value="all" ${state.friendShelfGenreFilter === 'all' ? 'selected' : ''}>Genre: All</option>
+                ${availableGenres.map(g => `<option value="${g.replace(/"/g, '&quot;')}" ${state.friendShelfGenreFilter.toLowerCase() === g.toLowerCase() ? 'selected' : ''}>${g}</option>`).join('')}
+              </select>
+              <select id="friend-shelf-label-select" aria-label="Filter friend's shelf by recording company" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                <option value="all" ${state.friendShelfLabelFilter === 'all' ? 'selected' : ''}>Label: All</option>
+                ${availableLabels.map(l => `<option value="${l.replace(/"/g, '&quot;')}" ${state.friendShelfLabelFilter.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('')}
+              </select>
+              <select id="friend-shelf-groupby-select" aria-label="Group friend's shelf by" class="col-span-2 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                <option value="none" ${state.friendShelfGroupBy === 'none' ? 'selected' : ''}>Browse / Group: Flat List</option>
+                <option value="artist" ${state.friendShelfGroupBy === 'artist' ? 'selected' : ''}>Group by Author / Artist</option>
+                <option value="genre" ${state.friendShelfGroupBy === 'genre' ? 'selected' : ''}>Group by Genre</option>
+                <option value="crate" ${state.friendShelfGroupBy === 'crate' ? 'selected' : ''}>Group by Crate</option>
+                <option value="label" ${state.friendShelfGroupBy === 'label' ? 'selected' : ''}>Group by Recording Company</option>
+                <option value="year" ${state.friendShelfGroupBy === 'year' ? 'selected' : ''}>Group by Release Year</option>
+              </select>
+            </div>
+
+            <div class="flex items-center justify-between text-[10.5px] text-zinc-400 px-0.5">
+              <span>Showing <strong class="text-zinc-200">${filteredAlbums.length}</strong> of ${allIds.length} ${allIds.length === 1 ? 'record' : 'records'}</span>
+              ${hasActiveFilters ? `
+                <button type="button" id="friend-shelf-reset-btn" class="text-amber-400 hover:text-amber-300 font-semibold">Reset</button>
+              ` : ''}
+            </div>
+          </div>
+
+          ${listHtml}
+        </div>
+      `;
+    }
+
     function renderSocialView() {
       const isFeed = state.socialSection !== "people";
       const shareableIds = Array.from(new Set([
@@ -10810,47 +11246,7 @@
             </button>
           </div>
 
-          ${viewing ? `
-            <!-- Public Collector Shelf Drawer -->
-            <div id="public-profile-drawer" class="p-4 rounded-2xl bg-zinc-900/90 border border-amber-400/40 space-y-3 shadow-lg">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-sm font-bold text-white truncate">@${viewing.username}</span>
-                    <span class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9.5px] font-semibold">Public Shelf</span>
-                  </div>
-                  <p class="text-[11px] text-zinc-400 mt-0.5">${viewing.bio || 'Public Endgroove collector'}</p>
-                </div>
-                <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">Close</button>
-              </div>
-              ${(viewing.crateNames || []).length > 0 ? `
-                <div class="flex flex-wrap gap-1.5">
-                  ${viewing.crateNames.map(cn => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300">${cn}</span>`).join('')}
-                </div>
-              ` : ''}
-              <div class="space-y-2">
-                ${(viewing.albumIds || []).filter(id => ALBUMS[id]).map(id => {
-                  const a = ALBUMS[id];
-                  const r = Number((viewing.albumRatings && viewing.albumRatings[id]) || 0);
-                  const onMyShelf = state.crateIds.includes(id);
-                  return `
-                    <div class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                      <button type="button" data-social-open-album="${a.id}" class="social-open-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
-                        <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${a.title}" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-zinc-800" />
-                        <div class="min-w-0 flex-1">
-                          <p class="text-xs font-semibold text-white truncate">${a.title}</p>
-                          <p class="text-[10.5px] text-zinc-400 truncate">${a.artist}${a.year ? ' · ' + a.year : ''}${r > 0 ? ` · ${r}/5` : ''}</p>
-                        </div>
-                      </button>
-                      <button type="button" data-social-save-album="${a.id}" class="social-save-album-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'}">
-                        ${onMyShelf ? 'Saved' : '+ Shelf'}
-                      </button>
-                    </div>
-                  `;
-                }).join('') || `<p class="text-xs text-zinc-400">No public records listed yet.</p>`}
-              </div>
-            </div>
-          ` : ''}
+          ${viewing ? renderFriendShelfDrawer(viewing) : ''}
 
           ${isFeed ? `
             <!-- Share an Album Composer -->
@@ -11985,6 +12381,78 @@
       if (closePublicDrawer) {
         closePublicDrawer.addEventListener("click", () => {
           state.viewingPublicProfile = null;
+          resetFriendShelfFilters();
+          render();
+        });
+      }
+
+      const friendShelfSearch = document.getElementById("friend-shelf-search-input");
+      if (friendShelfSearch) {
+        friendShelfSearch.addEventListener("input", e => {
+          const pos = e.target.selectionStart;
+          state.friendShelfQuery = e.target.value;
+          render();
+          const re = document.getElementById("friend-shelf-search-input");
+          if (re) {
+            re.focus();
+            if (typeof pos === "number" && typeof re.setSelectionRange === "function") {
+              re.setSelectionRange(pos, pos);
+            }
+          }
+        });
+      }
+      const friendShelfSearchClear = document.getElementById("friend-shelf-search-clear-btn");
+      if (friendShelfSearchClear) {
+        friendShelfSearchClear.addEventListener("click", () => {
+          state.friendShelfQuery = "";
+          render();
+        });
+      }
+      document.querySelectorAll(".friend-crate-filter-pill").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.friendShelfCrateFilter = btn.dataset.friendCrateFilter || "all";
+          render();
+        });
+      });
+      const friendShelfSortSelect = document.getElementById("friend-shelf-sort-select");
+      if (friendShelfSortSelect) {
+        friendShelfSortSelect.addEventListener("change", e => {
+          state.friendShelfSortBy = e.target.value || "added";
+          render();
+        });
+      }
+      const friendShelfSortDirBtn = document.getElementById("friend-shelf-sort-dir-btn");
+      if (friendShelfSortDirBtn) {
+        friendShelfSortDirBtn.addEventListener("click", () => {
+          state.friendShelfSortDir = state.friendShelfSortDir === "desc" ? "asc" : "desc";
+          render();
+        });
+      }
+      const friendShelfGenreSelect = document.getElementById("friend-shelf-genre-select");
+      if (friendShelfGenreSelect) {
+        friendShelfGenreSelect.addEventListener("change", e => {
+          state.friendShelfGenreFilter = e.target.value || "all";
+          render();
+        });
+      }
+      const friendShelfLabelSelect = document.getElementById("friend-shelf-label-select");
+      if (friendShelfLabelSelect) {
+        friendShelfLabelSelect.addEventListener("change", e => {
+          state.friendShelfLabelFilter = e.target.value || "all";
+          render();
+        });
+      }
+      const friendShelfGroupBySelect = document.getElementById("friend-shelf-groupby-select");
+      if (friendShelfGroupBySelect) {
+        friendShelfGroupBySelect.addEventListener("change", e => {
+          state.friendShelfGroupBy = e.target.value || "none";
+          render();
+        });
+      }
+      const friendShelfResetBtn = document.getElementById("friend-shelf-reset-btn");
+      if (friendShelfResetBtn) {
+        friendShelfResetBtn.addEventListener("click", () => {
+          resetFriendShelfFilters();
           render();
         });
       }

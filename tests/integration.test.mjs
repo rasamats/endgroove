@@ -5651,3 +5651,136 @@ test("75. identify.mjs photo scan uses latest Google Gemini Helium vision AI wit
     else process.env.GEMINI_VISION_MODEL = origVisionModel;
   }
 });
+
+// ============================================================================
+// 76. Large & XL Font Sizes Do Not Truncate Titles
+// ============================================================================
+test("76. Large and XL font sizes disable title truncation across Shelf, Friend's Shelf, Social, and Story views", () => {
+  const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(htmlSrc.includes("body.font-size-large .eg-title"), "CSS includes Large font no-truncate rule for .eg-title");
+  assert.ok(htmlSrc.includes("body.font-size-xlarge .eg-title"), "CSS includes XL font no-truncate rule for .eg-title");
+  assert.ok(htmlSrc.includes("body.font-size-large [data-shelf-album-card] .truncate"), "CSS un-truncates Shelf card titles in Large font");
+  assert.ok(htmlSrc.includes("body.font-size-xlarge #public-profile-drawer .truncate"), "CSS un-truncates Friend's Shelf titles in XL font");
+  assert.ok(htmlSrc.includes("white-space: normal !important;"), "Large/XL rule wraps text onto multiple lines");
+  assert.ok(htmlSrc.includes("overflow: visible !important;"), "Large/XL rule prevents clipped overflow");
+  assert.ok(htmlSrc.includes("text-overflow: clip !important;"), "Large/XL rule disables ellipsis truncation");
+
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    applyFontSize("xlarge");
+    state.activeTab = "crate";
+    state.crateIds = ["kind-of-blue"];
+    render();
+  `);
+  const shelfHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(shelfHtml.includes("eg-title"), "Shelf card titles carry eg-title class for Large/XL wrapping");
+});
+
+// ============================================================================
+// 77. Friend's Shelf View Supports Full Search, Sort, Filter & Group By Controls
+// ============================================================================
+test("77. Friend's Shelf drawer supports search, sort by all metadata fields, Asc/Desc, crate/genre/label filters, and Group By", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "social";
+    state.viewingPublicProfile = {
+      username: "cratefriend",
+      displayName: "@cratefriend",
+      bio: "Jazz & Classic Rock collector",
+      crateNames: ["Late Night Jazz", "Classic Rock"],
+      crates: [
+        { id: "fc-jazz", name: "Late Night Jazz" },
+        { id: "fc-rock", name: "Classic Rock" }
+      ],
+      albumIds: ["rumours", "kind-of-blue", "dark-side"],
+      albumRatings: { "rumours": 4, "kind-of-blue": 5, "dark-side": 3 },
+      albumCrateMap: { "kind-of-blue": "fc-jazz", "rumours": "fc-rock" }
+    };
+    resetFriendShelfFilters();
+    render();
+  `);
+
+  const drawerHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(drawerHtml.includes('id="friend-shelf-controls"'), "Renders friend shelf controls container");
+  assert.ok(drawerHtml.includes('id="friend-shelf-search-input"'), "Renders friend shelf search input");
+  assert.ok(drawerHtml.includes('id="friend-shelf-sort-select"'), "Renders friend shelf sort dropdown");
+  assert.ok(drawerHtml.includes('id="friend-shelf-sort-dir-btn"'), "Renders friend shelf Asc/Desc toggle");
+  assert.ok(drawerHtml.includes('id="friend-shelf-genre-select"'), "Renders friend shelf genre filter");
+  assert.ok(drawerHtml.includes('id="friend-shelf-label-select"'), "Renders friend shelf recording company filter");
+  assert.ok(drawerHtml.includes('id="friend-shelf-groupby-select"'), "Renders friend shelf Group By selector");
+
+  // Sort by Artist (Asc)
+  const byArtist = JSON.parse(evalInApp(`
+    state.friendShelfSortBy = "artist";
+    state.friendShelfSortDir = "asc";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(byArtist, ["rumours", "kind-of-blue", "dark-side"], "Sorts friend's shelf by Artist ascending (Fleetwood Mac -> Miles Davis -> Pink Floyd)");
+
+  // Sort by Friend's Rating (Desc)
+  const byRatingDesc = JSON.parse(evalInApp(`
+    state.friendShelfSortBy = "rating";
+    state.friendShelfSortDir = "desc";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(byRatingDesc, ["kind-of-blue", "rumours", "dark-side"], "Sorts friend's shelf by Rating descending (5 -> 4 -> 3)");
+
+  // Sort by Release Year (Asc)
+  const byYearAsc = JSON.parse(evalInApp(`
+    state.friendShelfSortBy = "year";
+    state.friendShelfSortDir = "asc";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(byYearAsc, ["kind-of-blue", "dark-side", "rumours"], "Sorts friend's shelf by Year ascending (1959 -> 1973 -> 1977)");
+
+  // Filter by Friend Crate
+  const jazzCrateOnly = JSON.parse(evalInApp(`
+    state.friendShelfCrateFilter = "Late Night Jazz";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(jazzCrateOnly, ["kind-of-blue"], "Filters friend's shelf by friend's crate");
+
+  // Search by Recording Company / Label
+  const columbiaSearch = JSON.parse(evalInApp(`
+    resetFriendShelfFilters();
+    state.friendShelfQuery = "columbia";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(columbiaSearch, ["kind-of-blue"], "Searches friend's shelf by recording company/label");
+
+  // Group By Genre renders group headers
+  const groupedHtml = evalInApp(`
+    resetFriendShelfFilters();
+    state.friendShelfGroupBy = "genre";
+    render();
+    document.getElementById("app-viewport").innerHTML;
+  `);
+  assert.ok(groupedHtml.includes("1 record") || groupedHtml.includes("records"), "Group By renders grouped counts in friend's shelf");
+});
+
+// ============================================================================
+// 78. Story View Displays Issue Value, Pressing & Prices BEFORE the Actual Story
+// ============================================================================
+test("78. Story view displays Issue Value, Pressing details, Latest Vinyl Prices, and Best Pressings before the actual liner story", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "story";
+    state.selectedAlbumId = "kind-of-blue";
+    state.storySection = "story";
+    render();
+  `);
+
+  const storyHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const issueValueIdx = storyHtml.indexOf('id="story-issue-value-section"');
+  const latestPricesIdx = storyHtml.indexOf('id="album-latest-prices-card"');
+  const linerStoryIdx = storyHtml.indexOf('id="story-liner-section"');
+
+  assert.ok(issueValueIdx > -1, "Story view renders #story-issue-value-section");
+  assert.ok(latestPricesIdx > -1, "Story view renders #album-latest-prices-card");
+  assert.ok(linerStoryIdx > -1, "Story view renders #story-liner-section");
+  assert.ok(issueValueIdx < linerStoryIdx, "Issue Value & Pressing section must appear BEFORE the actual liner story");
+  assert.ok(latestPricesIdx < linerStoryIdx, "Latest Vinyl Prices card must appear BEFORE the actual liner story");
+  assert.ok(storyHtml.includes("Issue Value &amp; Pressing"), "Displays Issue Value & Pressing heading");
+  assert.ok(storyHtml.includes("Catalog #"), "Displays pressing Catalog # in value overview");
+  assert.ok(storyHtml.includes("Matrix / Runout"), "Displays pressing Matrix / Runout in value overview");
+});
