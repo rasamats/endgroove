@@ -54,15 +54,22 @@ jobs:
           echo "Building Endgroove Play Release v${VN} (versionCode ${VC}, track=${TRACK})"
 
       - name: Verify upload keystore secrets are configured
+        id: secrets_check
         env:
           KS_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_SA_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
             echo "::error::Missing Android signing secrets. Configure ANDROID_UPLOAD_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Repo Secrets (see android/play-store/PLAY_STORE_GUIDE.md)."
             exit 1
+          fi
+          if [ -n "$PLAY_SA_JSON" ]; then
+            echo "has_play_sa=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_play_sa=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Set up JDK 17
@@ -124,7 +131,7 @@ jobs:
           retention-days: 90
 
       - name: Upload AAB to Google Play Console (optional)
-        if: steps.ver.outputs.play_track != 'none' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+        if: steps.ver.outputs.play_track != 'none' && steps.secrets_check.outputs.has_play_sa == 'true'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}

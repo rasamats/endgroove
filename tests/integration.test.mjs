@@ -5164,6 +5164,7 @@ test("69. Google Play Store release signing config, ProGuard rules, AAB workflow
   assert.ok(playWorkflow.includes("bundleProdRelease"));
   assert.ok(playWorkflow.includes("jarsigner -verify"));
   assert.ok(playWorkflow.includes("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"));
+  assert.ok(!/^\s*if\s*:.*secrets\./m.test(playWorkflow), "GitHub Actions step if: must not reference secrets directly");
 
   const privacyHtml = fs.readFileSync(path.join(ROOT, "privacy.html"), "utf8");
   assert.ok(privacyHtml.includes("Endgroove Privacy Policy"));
