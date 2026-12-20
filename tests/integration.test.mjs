@@ -169,6 +169,14 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
   assert.ok(!scanHtml.includes("toggle-live-camera-btn"), "Scan view must not render duplicate Live button next to shutter");
   assert.ok(!scanHtml.includes("start-live-camera-btn"), "Scan view must not render yellow Start Live Viewfinder button");
 
+  // Opening an album from My Shelf must NOT populate the Scan viewfinder or Identified card
+  evalInApp(`ALBUMS["shelf-only-lp"] = { id: "shelf-only-lp", title: "Shelf Only LP", artist: "Test Artist", year: "1970", cover: "https://example.com/cover.jpg" }; state.selectedAlbumId = "shelf-only-lp"; state.lastIdentifiedAlbumId = null; state.customPhotoUrl = null;`);
+  const scanAfterShelf = evalInApp(`renderScanView()`);
+  assert.ok(!scanAfterShelf.includes('id="scan-photo-preview-img"'), "Scan viewfinder must stay empty when an album is only selected from Shelf");
+  assert.ok(!scanAfterShelf.includes('id="identified-album-card"'), "Identified card must stay empty when an album is only selected from Shelf");
+  assert.ok(!scanAfterShelf.includes("Shelf Only LP"), "Scan view must not display shelf-selected album details");
+  evalInApp(`state.selectedAlbumId = null; delete ALBUMS["shelf-only-lp"];`);
+
   const storyHtml = evalInApp(`renderStoryView()`);
   assert.ok(storyHtml.includes("No record selected yet"), "Story tab should render a clean empty state when nothing is selected");
   assert.ok(!storyHtml.includes(">undefined<"), "Empty Story state must not leak undefined");

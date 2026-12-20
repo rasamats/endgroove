@@ -7465,13 +7465,13 @@
     const QUICK_SEARCH_GENRES = ["Jazz", "Funk / Soul", "Rock", "Reggae", "Electronic", "Hip Hop", "Classical", "Blues"];
 
     function renderScanView() {
-      const album = state.selectedAlbumId ? ALBUMS[state.selectedAlbumId] : null;
-      const identifiedAlbum = (state.lastIdentifiedAlbumId && ALBUMS[state.lastIdentifiedAlbumId]) || album || null;
+      const album = state.lastIdentifiedAlbumId ? ALBUMS[state.lastIdentifiedAlbumId] : null;
+      const identifiedAlbum = album || null;
       const identifiedIdLabel = identifiedAlbum
         ? (identifiedAlbum.discogsReleaseId ? `#${identifiedAlbum.discogsReleaseId} · ${identifiedAlbum.id}` : identifiedAlbum.id)
         : "";
-      const hasPreview = Boolean(state.customPhotoUrl || album);
-      const previewSrc = state.customPhotoUrl || (album ? album.cover : "");
+      const hasPreview = Boolean(state.customPhotoUrl);
+      const previewSrc = state.customPhotoUrl || "";
       const isPressingMode = state.scanMode === "pressing";
       const isBarcodeMode = state.scanMode === "barcode";
       const isSoundMode = state.scanMode === "sound";
