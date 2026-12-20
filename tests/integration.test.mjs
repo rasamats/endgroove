@@ -355,15 +355,16 @@ test("Crate click on Discogs-imported record opens Story tab cleanly across all 
 
   await new Promise((r) => setTimeout(r, 25));
 
-  for (const sec of ["story", "personnel", "pressing", "discogs"]) {
+  for (const sec of ["story", "personnel", "tracks", "pressing", "discogs"]) {
     const html = evalInApp(`state.storySection = "${sec}"; renderStoryView();`);
     assert.ok(html.includes("In Rainbows"), `Section '${sec}' must render album title`);
     assert.ok(!html.includes(">undefined<"), `Section '${sec}' must not leak 'undefined'`);
     assert.ok(!html.includes(">NaN<"), `Section '${sec}' must not leak 'NaN'`);
   }
 
+  const tracksHtml = evalInApp(`state.storySection = "tracks"; renderStoryView();`);
+  assert.ok(tracksHtml.includes("15 Step"), "Hydrated Discogs tracklist must appear in Tracks tab");
   const storyHtml = evalInApp(`state.storySection = "story"; renderStoryView();`);
-  assert.ok(storyHtml.includes("15 Step"), "Hydrated Discogs tracklist must appear in Story tab");
   assert.ok(storyHtml.includes("Tottenham House"), "Hydrated AI liner story must appear in Story tab");
 
   const pressHtml = evalInApp(`state.storySection = "pressing"; renderStoryView();`);
@@ -1535,7 +1536,7 @@ test("Settings groups user accounts, shows Discogs key guide, and opens Send Fee
 // ============================================================================
 test("Album Story displays Latest Vinyl Prices card and prices.mjs fetches live Discogs/retailer data (mocked)", async () => {
   const { evalInApp } = createClientHarness();
-  evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story";`);
+  evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story"; state.storySection = "pressing";`);
 
   const storyHtml = evalInApp(`renderStoryView()`);
   assert.ok(storyHtml.includes('id="album-latest-prices-card"'), "Album view must render Latest Vinyl Prices card");
@@ -2153,7 +2154,7 @@ test("prices.mjs supports live eBay Browse API, Discogs search fallback, gracefu
       }
     });
 
-    evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story";`);
+    evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story"; state.storySection = "pressing";`);
     await evalInApp(`loadAlbumPrices("kind-of-blue")`);
     assert.equal(priceCalls, 1, "First loadAlbumPrices should fetch from prices function");
 
@@ -4508,7 +4509,8 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   assert.ok(!recCloudState.viewportHtml.includes("<script>x</script>"), "Raw script tags must never be injected into banner HTML");
   assert.ok(recCloudState.viewportHtml.includes("https://i.discogs.com/black-focus.jpg"), "Artwork must render in Story view");
   assert.ok(recCloudState.viewportHtml.includes("Yussef Dayes and Kamaal Williams"), "Full story must render immediately");
-  assert.ok(recCloudState.viewportHtml.includes("https://www.discogs.com/release/773311"), "Discogs release link must be enabled");
+  const recPressingHtml = recipientCloud.evalInApp(`state.storySection = "pressing"; renderStoryView();`);
+  assert.ok(recPressingHtml.includes("https://www.discogs.com/release/773311"), "Discogs release link must be enabled in Pressing tab");
   assert.equal(priceFetchCalled, true, "Opening shared album must trigger marketplace price lookup");
 
   // --- Part C: Recipient opens self-contained UTF-8 #album=<base64url> fallback (no cloud story preloaded) ---
@@ -5759,30 +5761,24 @@ test("77. Friend's Shelf drawer supports search, sort by all metadata fields, As
 });
 
 // ============================================================================
-// 78. Story View Displays Issue Value, Pressing & Prices BEFORE the Actual Story
+// 78. Pressing Tab Displays Issue Value, Latest Vinyl Prices & Best Pressings to Hunt
 // ============================================================================
-test("78. Story view displays Issue Value, Pressing details, Latest Vinyl Prices, and Best Pressings before the actual liner story", () => {
+test("78. Record Pressing tab displays Issue Value, Latest Vinyl Prices, and Best Pressings to Hunt", () => {
   const { evalInApp } = createClientHarness();
   evalInApp(`
     state.activeTab = "story";
     state.selectedAlbumId = "kind-of-blue";
-    state.storySection = "story";
+    state.storySection = "pressing";
     render();
   `);
 
-  const storyHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  const issueValueIdx = storyHtml.indexOf('id="story-issue-value-section"');
-  const latestPricesIdx = storyHtml.indexOf('id="album-latest-prices-card"');
-  const linerStoryIdx = storyHtml.indexOf('id="story-liner-section"');
-
-  assert.ok(issueValueIdx > -1, "Story view renders #story-issue-value-section");
-  assert.ok(latestPricesIdx > -1, "Story view renders #album-latest-prices-card");
-  assert.ok(linerStoryIdx > -1, "Story view renders #story-liner-section");
-  assert.ok(issueValueIdx < linerStoryIdx, "Issue Value & Pressing section must appear BEFORE the actual liner story");
-  assert.ok(latestPricesIdx < linerStoryIdx, "Latest Vinyl Prices card must appear BEFORE the actual liner story");
-  assert.ok(storyHtml.includes("Issue Value &amp; Pressing"), "Displays Issue Value & Pressing heading");
-  assert.ok(storyHtml.includes("Catalog #"), "Displays pressing Catalog # in value overview");
-  assert.ok(storyHtml.includes("Matrix / Runout"), "Displays pressing Matrix / Runout in value overview");
+  const pressingHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(pressingHtml.includes('id="story-issue-value-section"'), "Pressing tab renders #story-issue-value-section");
+  assert.ok(pressingHtml.includes('id="album-latest-prices-card"'), "Pressing tab renders #album-latest-prices-card");
+  assert.ok(pressingHtml.includes('id="pressing-issues-to-hunt"'), "Pressing tab renders Best Pressings to Hunt");
+  assert.ok(pressingHtml.includes("Issue Value &amp; Pressing"), "Displays Issue Value & Pressing heading");
+  assert.ok(pressingHtml.includes("Catalog #"), "Displays pressing Catalog # in value overview");
+  assert.ok(pressingHtml.includes("Matrix / Runout"), "Displays pressing Matrix / Runout in value overview");
 });
 
 // ============================================================================
@@ -6058,4 +6054,71 @@ test("84. identify.mjs uses fast low-latency thinkingBudget:0 config for scans a
     if (origKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = origKey;
   }
+});
+
+// ============================================================================
+// 85. Square Viewfinder, Record Main Tab, Tracks Sub-Tab, and Assigned vs Candidate Crates
+// ============================================================================
+test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays, and Crates hides empty candidates until +New Crate", () => {
+  const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(htmlSrc.includes('data-i18n="tabStory">Record</span>'), "Main bottom nav tab is labeled Record");
+
+  const { evalInApp } = createClientHarness();
+
+  // 1. Square viewfinder both idle and live
+  evalInApp(`state.activeTab = "scan"; state.scanMode = "cover"; state.cameraLive = false; render();`);
+  const vfIdle = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(/id="live-vf-stage"[^>]*aspect-square/.test(vfIdle), "Viewfinder window uses aspect-square when idle");
+  evalInApp(`state.cameraLive = true; render();`);
+  const vfLive = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(/id="live-vf-stage"[^>]*aspect-square/.test(vfLive), "Viewfinder window stays aspect-square when camera is live");
+  evalInApp(`state.cameraLive = false;`);
+
+  // 2. Record section tab order: Story | Who Plays | Tracks | Pressing | Discogs
+  evalInApp(`
+    state.activeTab = "story";
+    state.selectedAlbumId = "kind-of-blue";
+    state.storySection = "story";
+    render();
+  `);
+  const storyViewHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const idxPersonnel = storyViewHtml.indexOf('data-story-section="personnel"');
+  const idxTracks = storyViewHtml.indexOf('data-story-section="tracks"');
+  const idxPressing = storyViewHtml.indexOf('data-story-section="pressing"');
+  assert.ok(idxPersonnel > -1 && idxTracks > -1 && idxPressing > -1, "Record section renders Who Plays, Tracks, and Pressing tabs");
+  assert.ok(idxPersonnel < idxTracks && idxTracks < idxPressing, "Tracks tab appears directly next to Who Plays (before Pressing)");
+  assert.ok(!storyViewHtml.includes('id="album-latest-prices-card"'), "Latest prices moved out of Story tab");
+  assert.ok(!storyViewHtml.includes('id="record-tracklist-section"'), "Tracklist moved out of Story tab");
+
+  // Tracks tab renders LP Tracklist
+  evalInApp(`state.storySection = "tracks"; render();`);
+  const tracksViewHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(tracksViewHtml.includes('id="record-tracklist-section"'), "Tracks tab renders LP Tracklist");
+  assert.ok(tracksViewHtml.includes("So What"), "Tracks tab lists album tracks");
+
+  // 3. Crates: show only assigned crates by default; show empty candidate crates ONLY when +New Crate is pressed
+  evalInApp(`
+    state.activeTab = "crate";
+    state.crates = [
+      { id: "c-jazz", name: "Jazz" },
+      { id: "c-empty-soul", name: "Soul Candidate" }
+    ];
+    state.crateIds = ["kind-of-blue"];
+    state.albumCrateMap = { "kind-of-blue": "c-jazz" };
+    state.activeCrateFilter = "all";
+    state.showNewCrateForm = false;
+    render();
+  `);
+  const cratesClosedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const assignedBarMatch = cratesClosedHtml.match(/id="assigned-crates-bar"[\s\S]*?<\/div>/);
+  assert.ok(assignedBarMatch, "Renders #assigned-crates-bar");
+  assert.ok(assignedBarMatch[0].includes("Jazz"), "Assigned crate appears in Crates bar");
+  assert.ok(!assignedBarMatch[0].includes("Soul Candidate"), "Empty candidate crate is hidden when +New Crate is not pressed");
+  assert.ok(!cratesClosedHtml.includes('id="empty-candidate-crates"'), "Empty candidate crates section hidden when +New Crate is closed");
+
+  // Press +New Crate -> empty candidate crates appear
+  evalInApp(`state.showNewCrateForm = true; render();`);
+  const cratesOpenHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(cratesOpenHtml.includes('id="empty-candidate-crates"'), "Pressing +New Crate reveals #empty-candidate-crates");
+  assert.ok(cratesOpenHtml.includes("Soul Candidate"), "Empty candidate crate appears once +New Crate is pressed");
 });

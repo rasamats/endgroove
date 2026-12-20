@@ -458,7 +458,7 @@
       </button>
       <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="disc-3" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabStory">Story</span>
+        <span class="text-[10.5px] font-medium truncate" data-i18n="tabStory">Record</span>
       </button>
       <button type="button" data-tab="crate" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <div class="relative">
@@ -2351,14 +2351,14 @@
 
     const I18N = {
       en: {
-        tabScan: "Scan", tabStory: "Story", tabCrate: "My Shelf", tabSocial: "Social", tabSettings: "Settings",
+        tabScan: "Scan", tabStory: "Record", tabCrate: "My Shelf", tabSocial: "Social", tabSettings: "Settings",
         pointVinyl: "Point at a Vinyl", photo: "Photo", coverArt: "Cover Art", labelDeadwax: "Label & Deadwax", barcodeMode: "Barcode", searchMode: "Search",
         visionReady: "Vision Ready • Align Jacket", testClassic: "Test with a Classic LP", resetPhoto: "Reset photo",
         tapShutter: "Tap shutter to scan & uncover the vinyl story", shelfBtn: "Shelf", onShelf: "On Shelf",
         addToShelf: "Add to Shelf", storyArrow: "Story →", customPhotoLoaded: "Custom Photo Loaded",
         matchesCatalog: "Matches against Discogs catalog",
         scanAnother: "Scan Another", streamVia: "Stream via",
-        segStory: "Story", segWhoPlays: "Who Plays", segPressing: "Pressing", segDiscogs: "Discogs",
+        segStory: "Story", segWhoPlays: "Who Plays", segTracks: "Tracks", segPressing: "Pressing", segDiscogs: "Discogs",
         howCameTogether: "How It Came Together", historicImportance: "Why It's Historically Important",
         whyCalled: "Why It's Called", genreInfluence: "Influence on the Genre",
         bestPressings: "Best Pressings to Hunt", opensDiscogs: "Opens on Discogs",
@@ -2392,7 +2392,7 @@
         addToShelf: "На полку", storyArrow: "История →", customPhotoLoaded: "Фото загружено",
         matchesCatalog: "Поиск по каталогу Discogs",
         scanAnother: "Новый скан", streamVia: "Слушать в",
-        segStory: "История", segWhoPlays: "Состав", segPressing: "Пресс", segDiscogs: "Discogs",
+        segStory: "История", segWhoPlays: "Состав", segTracks: "Треки", segPressing: "Пресс", segDiscogs: "Discogs",
         howCameTogether: "Как создавался альбом", historicImportance: "Историческое значение",
         whyCalled: "Почему так называется", genreInfluence: "Влияние на жанр",
         bestPressings: "Лучшие прессы для коллекции", opensDiscogs: "Открыть на Discogs",
@@ -2426,7 +2426,7 @@
         addToShelf: "Añadir al estante", storyArrow: "Historia →", customPhotoLoaded: "Foto cargada",
         matchesCatalog: "Coincidencia en Discogs",
         scanAnother: "Escanear otro", streamVia: "Escuchar en",
-        segStory: "Historia", segWhoPlays: "Créditos", segPressing: "Prensado", segDiscogs: "Discogs",
+        segStory: "Historia", segWhoPlays: "Créditos", segTracks: "Pistas", segPressing: "Prensado", segDiscogs: "Discogs",
         howCameTogether: "Cómo se creó", historicImportance: "Importancia histórica",
         whyCalled: "Por qué se llama así", genreInfluence: "Influencia en el género",
         bestPressings: "Mejores prensados para buscar", opensDiscogs: "Abre en Discogs",
@@ -2460,7 +2460,7 @@
         addToShelf: "Ajouter au bac", storyArrow: "Histoire →", customPhotoLoaded: "Photo chargée",
         matchesCatalog: "Recherche sur Discogs",
         scanAnother: "Autre disque", streamVia: "Écouter sur",
-        segStory: "Histoire", segWhoPlays: "Crédits", segPressing: "Pressage", segDiscogs: "Discogs",
+        segStory: "Histoire", segWhoPlays: "Crédits", segTracks: "Titres", segPressing: "Pressage", segDiscogs: "Discogs",
         howCameTogether: "La genèse de l'album", historicImportance: "Importance historique",
         whyCalled: "Origine du titre", genreInfluence: "Influence sur le genre",
         bestPressings: "Meilleurs pressages à chercher", opensDiscogs: "Ouvre sur Discogs",
@@ -9389,7 +9389,7 @@
             </div>
           ` : `
             <!-- Live Camera Viewfinder -->
-            <div id="live-vf-stage" class="scan-empty-vf relative w-full ${state.cameraLive ? 'aspect-[3/4] max-h-[370px]' : 'aspect-[4/3]'} rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
+            <div id="live-vf-stage" class="scan-empty-vf relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
               ${state.cameraLive ? `
                 <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
                 <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/40 pointer-events-none"></div>
@@ -9713,92 +9713,6 @@
                 </div>
               ` : ''}
             ` : '')}
-            <!-- Value of the Issue: Pressing Overview, Collector Range, Live Prices & Best Pressings -->
-            <div id="story-issue-value-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-amber-400/35 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5">
-                  <i data-lucide="gem" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                  <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">Issue Value &amp; Pressing</p>
-                </div>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${verified ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}">
-                  ${verified ? 'Verified Pressing' : 'Pressing Snapshot'}
-                </span>
-              </div>
-              ${album.pressing && album.pressing.marketRange ? `
-                <div class="p-3 rounded-xl bg-black/50 border border-zinc-800/90">
-                  <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-0.5">${t("marketSnapshot")}</p>
-                  <p class="text-xs font-semibold text-emerald-300 leading-relaxed">${album.pressing.marketRange}</p>
-                </div>
-              ` : ''}
-              <div class="grid grid-cols-2 gap-2 text-xs">
-                ${album.pressing && album.pressing.editionName ? `
-                  <div class="col-span-2 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Edition / Pressing</p>
-                    <p class="text-xs text-white font-medium mt-0.5 leading-snug">${album.pressing.editionName}</p>
-                  </div>
-                ` : ''}
-                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Catalog #</p>
-                  <p class="text-xs text-zinc-100 font-mono mt-0.5">${(album.pressing && album.pressing.catalog) || album.catalogNo || '—'}</p>
-                </div>
-                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Origin</p>
-                  <p class="text-xs text-zinc-100 mt-0.5">${(album.pressing && album.pressing.country) || album.country || '—'}</p>
-                </div>
-                ${album.pressing && album.pressing.plants ? `
-                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Pressing Plant</p>
-                    <p class="text-xs text-zinc-100 mt-0.5 leading-snug">${album.pressing.plants}</p>
-                  </div>
-                ` : ''}
-                ${album.pressing && (album.pressing.runoutSample || album.pressing.matrixRunout) ? `
-                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Matrix / Runout</p>
-                    <p class="text-[11px] text-amber-200 font-mono mt-0.5 break-all">${album.pressing.runoutSample || album.pressing.matrixRunout}</p>
-                  </div>
-                ` : ''}
-              </div>
-              ${album.ratings && (album.ratings.historic || album.ratings.audiophile) ? `
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                  <div class="px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex items-center justify-between gap-2">
-                    <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("historicValue")}</span>
-                    <span class="text-sm font-bold text-amber-400">${album.ratings.historic && album.ratings.historic.score != null ? album.ratings.historic.score.toFixed(1) + '<span class="text-[10px] text-zinc-500 font-normal">/10</span>' : '—'}</span>
-                  </div>
-                  <div class="px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800/80 flex items-center justify-between gap-2">
-                    <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("audiophile")}</span>
-                    <span class="text-sm font-bold text-emerald-400">${album.ratings.audiophile && album.ratings.audiophile.score != null ? album.ratings.audiophile.score.toFixed(1) + '<span class="text-[10px] text-zinc-500 font-normal">/10</span>' : '—'}</span>
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-
-            <!-- Latest Vinyl Prices: Discogs Offerings, eBay, Amazon & Major Retailers -->
-            ${renderAlbumLatestPricesCard(album)}
-
-            <!-- Best Pressings to Hunt (Clickable Discogs Links) -->
-            ${album.bestPressings && album.bestPressings.length ? `
-              <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-                <div class="flex items-center justify-between mb-2.5">
-                  <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">${t("bestPressings")}</p>
-                  <span class="text-[10px] text-zinc-500">${t("opensDiscogs")}</span>
-                </div>
-                <div class="space-y-2.5">
-                  ${album.bestPressings.map(bp => `
-                    <a href="${bp.discogsUrl || discogsSearchUrl(album.artist + ' ' + album.title + ' ' + bp.name)}" target="_blank" rel="noopener noreferrer" class="group block p-3 rounded-xl bg-black/45 hover:bg-zinc-800/80 border border-zinc-800/80 hover:border-amber-400/50 transition">
-                      <div class="flex items-start justify-between gap-2">
-                        <p class="eg-title text-xs font-semibold text-white group-hover:text-amber-300 transition">${bp.name}</p>
-                        <span class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 group-hover:bg-amber-400/20 text-[10px] font-medium text-amber-400">
-                          <span>Discogs</span>
-                          <i data-lucide="external-link" class="w-3 h-3"></i>
-                        </span>
-                      </div>
-                      <p class="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">${bp.note}</p>
-                    </a>
-                  `).join('')}
-                </div>
-              </div>
-            ` : ''}
-
             <!-- The Liner Story -->
             <div id="story-liner-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <p class="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-2">${t("howCameTogether")}</p>
@@ -9829,30 +9743,6 @@
               <div class="pt-3 border-t border-zinc-800/70">
                 <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400 mb-1">${t("genreInfluence")}</p>
                 <p class="text-[13px] leading-relaxed text-zinc-200">${album.genreInfluence}</p>
-              </div>
-            </div>
-
-            <div class="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/70">
-              <div class="flex items-center justify-between mb-2.5">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">${t("lpTracklist")}</span>
-                  <span class="px-1.5 py-0.5 rounded ${svc.badgeClass} text-[10px] font-medium">${svc.name}</span>
-                </div>
-                <span class="text-[11px] text-zinc-500">${album.runtime}</span>
-              </div>
-              <div class="divide-y divide-zinc-800/70">
-                ${album.tracks.length ? album.tracks.map(t => `
-                  <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" class="group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                      <span class="font-mono text-[11px] text-amber-400/90 w-6 shrink-0">${t.side}</span>
-                      <span class="eg-title text-zinc-100 ${svc.groupHoverText} truncate transition">${t.title}</span>
-                    </div>
-                    <div class="flex items-center gap-2 ml-2 shrink-0">
-                      <span class="font-mono text-[11px] text-zinc-500">${t.length}</span>
-                      <i data-lucide="play-circle" class="w-3.5 h-3.5 ${svc.iconClass} opacity-80 group-hover:opacity-100"></i>
-                    </div>
-                  </a>
-                `).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
               </div>
             </div>
 
@@ -9902,9 +9792,110 @@
             `).join('')}
           </div>
         `;
+      } else if (state.storySection === "tracks") {
+        sectionHtml = `
+          <div id="record-tracklist-section" class="space-y-4">
+            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+              <div class="flex items-center justify-between mb-2.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-400">${t("lpTracklist")}</span>
+                  <span class="px-1.5 py-0.5 rounded ${svc.badgeClass} text-[10px] font-medium">${svc.name}</span>
+                </div>
+                <span class="text-[11px] text-zinc-500">${album.runtime || ''}</span>
+              </div>
+              <div class="divide-y divide-zinc-800/70">
+                ${album.tracks.length ? album.tracks.map(t => `
+                  <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" class="group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="font-mono text-[11px] text-amber-400/90 w-6 shrink-0">${t.side}</span>
+                      <span class="eg-title text-zinc-100 ${svc.groupHoverText} truncate transition">${t.title}</span>
+                    </div>
+                    <div class="flex items-center gap-2 ml-2 shrink-0">
+                      <span class="font-mono text-[11px] text-zinc-500">${t.length}</span>
+                      <i data-lucide="play-circle" class="w-3.5 h-3.5 ${svc.iconClass} opacity-80 group-hover:opacity-100"></i>
+                    </div>
+                  </a>
+                `).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
+              </div>
+            </div>
+          </div>
+        `;
       } else if (state.storySection === "pressing") {
         sectionHtml = `
           <div class="space-y-4">
+            <!-- Value of the Issue: Pressing Overview, Collector Range, Live Prices & Best Pressings -->
+            <div id="story-issue-value-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-amber-400/35 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <i data-lucide="gem" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                  <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">Issue Value &amp; Pressing</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${verified ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}">
+                  ${verified ? 'Verified Pressing' : 'Pressing Snapshot'}
+                </span>
+              </div>
+              ${album.pressing && album.pressing.marketRange ? `
+                <div class="p-3 rounded-xl bg-black/50 border border-zinc-800/90">
+                  <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-0.5">${t("marketSnapshot")}</p>
+                  <p class="text-xs font-semibold text-emerald-300 leading-relaxed">${album.pressing.marketRange}</p>
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                ${album.pressing && album.pressing.editionName ? `
+                  <div class="col-span-2 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Edition / Pressing</p>
+                    <p class="text-xs text-white font-medium mt-0.5 leading-snug">${album.pressing.editionName}</p>
+                  </div>
+                ` : ''}
+                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Catalog #</p>
+                  <p class="text-xs text-zinc-100 font-mono mt-0.5">${(album.pressing && album.pressing.catalog) || album.catalogNo || '—'}</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Origin</p>
+                  <p class="text-xs text-zinc-100 mt-0.5">${(album.pressing && album.pressing.country) || album.country || '—'}</p>
+                </div>
+                ${album.pressing && album.pressing.plants ? `
+                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Pressing Plant</p>
+                    <p class="text-xs text-zinc-100 mt-0.5 leading-snug">${album.pressing.plants}</p>
+                  </div>
+                ` : ''}
+                ${album.pressing && (album.pressing.runoutSample || album.pressing.matrixRunout) ? `
+                  <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Matrix / Runout</p>
+                    <p class="text-[11px] text-amber-200 font-mono mt-0.5 break-all">${album.pressing.runoutSample || album.pressing.matrixRunout}</p>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Latest Vinyl Prices: Discogs Offerings, eBay, Amazon & Major Retailers -->
+            ${renderAlbumLatestPricesCard(album)}
+
+            <!-- Best Pressings to Hunt (Clickable Discogs Links) -->
+            ${album.bestPressings && album.bestPressings.length ? `
+              <div id="pressing-issues-to-hunt" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                <div class="flex items-center justify-between mb-2.5">
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">${t("bestPressings")}</p>
+                  <span class="text-[10px] text-zinc-500">${t("opensDiscogs")}</span>
+                </div>
+                <div class="space-y-2.5">
+                  ${album.bestPressings.map(bp => `
+                    <a href="${bp.discogsUrl || discogsSearchUrl(album.artist + ' ' + album.title + ' ' + bp.name)}" target="_blank" rel="noopener noreferrer" class="group block p-3 rounded-xl bg-black/45 hover:bg-zinc-800/80 border border-zinc-800/80 hover:border-amber-400/50 transition">
+                      <div class="flex items-start justify-between gap-2">
+                        <p class="eg-title text-xs font-semibold text-white group-hover:text-amber-300 transition">${bp.name}</p>
+                        <span class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 group-hover:bg-amber-400/20 text-[10px] font-medium text-amber-400">
+                          <span>Discogs</span>
+                          <i data-lucide="external-link" class="w-3 h-3"></i>
+                        </span>
+                      </div>
+                      <p class="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">${bp.note}</p>
+                    </a>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
             ${!verified ? `
               <div class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -10194,16 +10185,17 @@
             </div>
           </div>
 
-          <!-- iOS 4-Way Segmented Control -->
+          <!-- iOS 5-Way Segmented Control: Story | Who Plays | Tracks | Pressing | Discogs -->
           <div class="sticky top-0 z-20 px-5 py-3 bg-[#0c0c0f]/95 backdrop-blur-md">
-            <div class="grid grid-cols-4 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[11px] font-medium">
+            <div class="grid grid-cols-5 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[10.5px] font-medium gap-0.5">
               ${[
                 { id: "story", label: t("segStory") },
                 { id: "personnel", label: t("segWhoPlays") },
+                { id: "tracks", label: t("segTracks") || "Tracks" },
                 { id: "pressing", label: t("segPressing") },
                 { id: "discogs", label: t("segDiscogs") }
               ].map(seg => `
-                <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 rounded-lg transition ${state.storySection === seg.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 px-1 rounded-lg truncate transition ${state.storySection === seg.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
                   ${seg.label}
                 </button>
               `).join('')}
@@ -11096,14 +11088,34 @@
                 />
                 <button type="submit" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">Create</button>
               </form>
+              ${(() => {
+                const emptyCandidateCrates = state.crates.filter(c => (crateCounts[c.id] || 0) === 0);
+                if (!emptyCandidateCrates.length) return '';
+                return `
+                  <div id="empty-candidate-crates" class="pt-1.5 space-y-1.5">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Empty Candidate Crates</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${emptyCandidateCrates.map(c => {
+                        const active = state.activeCrateFilter === c.id;
+                        return `
+                          <button type="button" data-crate-filter="${c.id}" class="crate-filter-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${active ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
+                            <span>${c.name}</span>
+                            <span class="text-[10px] opacity-70">0</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              })()}
             ` : ''}
 
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div id="assigned-crates-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button type="button" data-crate-filter="all" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${state.activeCrateFilter === 'all' ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
                 <span>All</span>
                 <span class="text-[10px] opacity-80">${state.crateIds.length}</span>
               </button>
-              ${state.crates.map(c => {
+              ${state.crates.filter(c => (crateCounts[c.id] || 0) > 0 || state.activeCrateFilter === c.id).map(c => {
                 const active = state.activeCrateFilter === c.id;
                 return `
                   <button type="button" data-crate-filter="${c.id}" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${active ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
@@ -11112,10 +11124,12 @@
                   </button>
                 `;
               }).join('')}
-              <button type="button" data-crate-filter="uncrated" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${state.activeCrateFilter === 'uncrated' ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                <span>Uncrated</span>
-                <span class="text-[10px] opacity-80">${uncratedCount}</span>
-              </button>
+              ${(uncratedCount > 0 || state.activeCrateFilter === 'uncrated') ? `
+                <button type="button" data-crate-filter="uncrated" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${state.activeCrateFilter === 'uncrated' ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
+                  <span>Uncrated</span>
+                  <span class="text-[10px] opacity-80">${uncratedCount}</span>
+                </button>
+              ` : ''}
             </div>
 
             ${activeCrateObj ? `
