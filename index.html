@@ -7645,7 +7645,7 @@
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
           <input id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/webm,audio/flac,audio/aac,audio/m4a,audio/x-m4a,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
-          <!-- Lookup Top Mode Bar: Scan | Upload | Sound | Search -->
+          <!-- Lookup Top Mode Bar: Scan | Upload | Listen | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
@@ -7657,7 +7657,7 @@
             </label>
             <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Sound</span>
+              <span>Listen</span>
             </button>
             <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>

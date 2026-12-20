@@ -973,13 +973,13 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   // Standalone top-right Search button removed
   assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
 
-  // Top Lookup bar: Scan, Upload, Sound, Search in exact order
+  // Top Lookup bar: Scan, Upload, Listen, Search in exact order
   const iTopScan = coverHtml.indexOf('<span>Scan</span>');
   const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
   const iTopSound = coverHtml.indexOf('data-scan-mode="sound"');
   const iTopSearch = coverHtml.indexOf('data-scan-mode="search"');
   assert.ok(iTopScan > 0 && iTopLib > iTopScan && iTopSound > iTopLib && iTopSearch > iTopSound,
-    "Top Lookup bar must render Scan, Upload, Sound, Search in exact order");
+    "Top Lookup bar must render Scan, Upload, Listen, Search in exact order");
 
   // Viewfinder sub-modes: Cover Art, Label & Deadwax, Barcode in exact order
   const subStart = coverHtml.indexOf('id="vf-scan-submodes"');
@@ -5898,7 +5898,7 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
     render();
   `);
   const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(scanHtml.includes('data-scan-mode="sound"'), "Scan mode bar includes Sound mode button");
+  assert.ok(scanHtml.includes('data-scan-mode="sound"') && scanHtml.includes('<span>Listen</span>') && !scanHtml.includes('<span>Sound</span>'), "Scan mode bar includes Listen mode button");
   assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
   assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
   assert.ok(!scanHtml.includes('id="sound-file-input"'), "Sound panel must not render a separate upload option");
