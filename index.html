@@ -277,6 +277,27 @@
     body.theme-day .scan-empty-vf {
       background: linear-gradient(160deg, #18181b 0%, #09090b 100%) !important;
     }
+    html[data-font-size="small"] {
+      font-size: 14px;
+    }
+    html[data-font-size="medium"] {
+      font-size: 16px;
+    }
+    html[data-font-size="large"] {
+      font-size: 18px;
+    }
+    html[data-font-size="xlarge"] {
+      font-size: 20px;
+    }
+    body.font-size-small {
+      font-size: 0.875rem;
+    }
+    body.font-size-large {
+      font-size: 1.0625rem;
+    }
+    body.font-size-xlarge {
+      font-size: 1.15rem;
+    }
     .ac-dropdown {
       background-color: #141418;
       border-color: #2c2c35;
@@ -2544,7 +2565,15 @@
       discogsImportBusy: false,
       showDiscogsConnect: false,
       importedAlbums: {},
+      fontSize: "medium", // 'small' | 'medium' | 'large' | 'xlarge'
       crateQuery: "",
+      crateSortBy: "added", // 'added' | 'artist' | 'title' | 'genre' | 'crate' | 'label' | 'year' | 'rating' | 'country' | 'catalog' | 'discogs'
+      crateSortDir: "asc", // 'asc' | 'desc'
+      crateGenreFilter: "all",
+      crateLabelFilter: "all",
+      crateDiscogsFilter: "all", // 'all' | 'synced' | 'unsynced'
+      crateGroupBy: "none", // 'none' | 'artist' | 'genre' | 'crate' | 'label' | 'year' | 'discogs'
+      discogsSyncBusyId: null,
       customPhotoUrl: null,
       customPhotoBase64: null,
       showManualLookup: false,
@@ -3433,27 +3462,36 @@
             </div>
 
             <!-- Amazon Vinyl -->
-            <a href="${amazon.url}" target="_blank" rel="noopener noreferrer" class="price-store-link flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800/90 border border-zinc-800/80 transition">
+            <a href="${amazon.url}" target="_blank" rel="noopener noreferrer" class="price-store-link flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800/90 border ${amazon.live && amazon.lowestPrice ? 'border-emerald-500/35' : 'border-zinc-800/80'} transition">
               <div class="min-w-0">
-                <span class="text-xs font-semibold text-white">Amazon Vinyl</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-semibold text-white">Amazon Vinyl</span>
+                  ${amazon.live && amazon.lowestPrice ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-semibold uppercase">Live</span>' : ''}
+                </div>
                 <p class="text-[10.5px] text-zinc-400 truncate mt-0.5">${amazon.statusText || 'Check new & third-party vinyl'}</p>
               </div>
-              <div class="flex items-center gap-1 shrink-0 text-[10.5px] font-semibold text-amber-400">
-                <span>Check</span>
-                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${amazon.lowestPrice ? `<span class="text-xs font-bold font-mono text-amber-300">${amazon.lowestPrice}</span>` : '<span class="text-[10.5px] font-semibold text-amber-400">Check</span>'}
+                <i data-lucide="external-link" class="w-3.5 h-3.5 text-amber-400"></i>
               </div>
             </a>
           </div>
 
           <!-- Major Vinyl Online Retailers -->
           <div class="pt-1">
-            <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Major Vinyl Online Retailers</p>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Major Vinyl Online Retailers</p>
+              ${state.albumPricesCache[album.id] ? `<span id="prices-live-summary" class="text-[9.5px] font-medium text-emerald-300">${[discogs, ebay, amazon, ...retailers].filter(s => s && (s.lowestPrice || s.price)).length} of ${3 + retailers.length} stores priced</span>` : ''}
+            </div>
             <div class="grid grid-cols-2 gap-1.5">
               ${retailers.map(r => `
-                <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800/80 transition min-w-0">
+                <a href="${r.url}" target="_blank" rel="noopener noreferrer" data-retailer-id="${r.id || ''}" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border ${r.live && r.price ? 'border-emerald-500/35' : 'border-zinc-800/80'} transition min-w-0">
                   <div class="min-w-0">
-                    <p class="text-[11px] font-semibold text-white truncate">${r.name}</p>
-                    <p class="text-[9.5px] ${r.live ? 'text-emerald-300 font-mono font-semibold' : 'text-zinc-500'} truncate">${r.live && r.price ? r.statusText : r.statusText}</p>
+                    <div class="flex items-center gap-1">
+                      <p class="text-[11px] font-semibold text-white truncate">${r.name}</p>
+                      ${r.live && r.price ? '<span class="px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[8px] font-semibold uppercase shrink-0">Live</span>' : ''}
+                    </div>
+                    <p class="text-[9.5px] ${r.live && r.price ? 'text-emerald-300 font-mono font-semibold' : 'text-zinc-500'} truncate">${r.live && r.price ? r.price : (r.statusText || 'Check store')}</p>
                   </div>
                   <i data-lucide="arrow-up-right" class="w-3 h-3 text-zinc-400 shrink-0"></i>
                 </a>
@@ -4849,6 +4887,44 @@
         loadFullStoryForAlbum(curAlb.id, true);
       }
     }
+
+    const FONT_SIZE_PX_MAP = { small: "14px", medium: "16px", large: "18px", xlarge: "20px" };
+    const FONT_SIZE_LABEL_MAP = { small: "Small", medium: "Medium", large: "Large", xlarge: "Extra Large" };
+
+    function applyFontSize() {
+      const valid = FONT_SIZE_PX_MAP[state.fontSize] ? state.fontSize : "medium";
+      state.fontSize = valid;
+      if (document.documentElement) {
+        if (typeof document.documentElement.setAttribute === "function") {
+          document.documentElement.setAttribute("data-font-size", valid);
+        }
+        if (document.documentElement.style) {
+          document.documentElement.style.fontSize = FONT_SIZE_PX_MAP[valid];
+        }
+      }
+      if (document.body) {
+        ["small", "medium", "large", "xlarge"].forEach(k => {
+          document.body.classList.toggle(`font-size-${k}`, k === valid);
+        });
+      }
+    }
+
+    function setFontSize(size) {
+      if (!FONT_SIZE_PX_MAP[size]) return;
+      state.fontSize = size;
+      try {
+        localStorage.setItem("endgroove_font_size_v1", size);
+      } catch (e) {}
+      applyFontSize();
+      showToast(`Font Size: ${FONT_SIZE_LABEL_MAP[size]}`);
+      render();
+    }
+
+    try {
+      const savedFontSize = localStorage.getItem("endgroove_font_size_v1");
+      if (savedFontSize && FONT_SIZE_PX_MAP[savedFontSize]) state.fontSize = savedFontSize;
+    } catch (e) {}
+    applyFontSize();
 
     try {
       const savedTheme = localStorage.getItem("endgroove_theme_v1");
@@ -6259,10 +6335,31 @@
         let duplicateCopies = 0;
         const maxPages = 200; // Full Discogs collection import (up to 20,000 records)
         const seenInRun = new Set();
-        const preExistingCrateIds = [...state.crateIds];
+        const preExistingCrateIds = Array.from(new Set(state.crateIds));
         const existingCrateSet = new Set(preExistingCrateIds);
         const existingDiscogsSet = new Set(state.discogsCollectionIds);
         const newlyAddedIds = [];
+
+        // Build cross-ID deduplication maps across all existing shelf records
+        // so reloading from Discogs NEVER duplicates scanned, CSV-imported, or curated records
+        const normShelfKey = (artistStr, titleStr) => {
+          const a = String(artistStr || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          const t = String(titleStr || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          return (a && t) ? `${a}::${t}` : "";
+        };
+        const existingByReleaseId = {};
+        const existingByMasterId = {};
+        const existingByArtistTitle = {};
+        preExistingCrateIds.forEach(cid => {
+          const alb = ALBUMS[cid];
+          if (!alb) return;
+          const rId = alb.discogs && alb.discogs.releaseId ? String(alb.discogs.releaseId).trim() : "";
+          const mId = alb.discogs && alb.discogs.masterId ? String(alb.discogs.masterId).trim() : "";
+          if (rId && !existingByReleaseId[rId]) existingByReleaseId[rId] = cid;
+          if (mId && !existingByMasterId[mId]) existingByMasterId[mId] = cid;
+          const k = normShelfKey(alb.artist, alb.title);
+          if (k && !existingByArtistTitle[k]) existingByArtistTitle[k] = cid;
+        });
 
         while (page <= totalPages && page <= maxPages) {
           const effectivePages = Math.min(totalPages, maxPages);
@@ -6309,11 +6406,30 @@
 
           releases.forEach(item => {
             const bi = item.basic_information || {};
-            const relId = String(bi.id || item.id || "");
+            const relId = String(bi.id || item.id || "").trim();
             if (!relId) return;
+            const masterId = bi.master_id ? String(bi.master_id).trim() : "";
+            const discogsArtist = Array.isArray(bi.artists) && bi.artists.length
+              ? bi.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).filter(Boolean).join(", ")
+              : "";
+            const discogsTitle = String(bi.title || "").trim();
+            const artistTitleKey = normShelfKey(discogsArtist, discogsTitle);
 
-            let albumId = curatedByReleaseId[relId];
-            if (!albumId) {
+            let albumId = curatedByReleaseId[relId]
+              || existingByReleaseId[relId]
+              || (masterId ? existingByMasterId[masterId] : "")
+              || (artistTitleKey ? existingByArtistTitle[artistTitleKey] : "");
+
+            if (albumId && ALBUMS[albumId]) {
+              // Enrich existing shelf record with verified Discogs IDs without creating a duplicate
+              const existingAlb = ALBUMS[albumId];
+              if (!existingAlb.discogs) existingAlb.discogs = {};
+              if (!existingAlb.discogs.releaseId) existingAlb.discogs.releaseId = relId;
+              if (masterId && !existingAlb.discogs.masterId) existingAlb.discogs.masterId = masterId;
+              if (state.importedAlbums[albumId]) {
+                state.importedAlbums[albumId] = existingAlb;
+              }
+            } else {
               const built = buildAlbumFromDiscogsItem(item);
               albumId = built.id;
               if (!state.importedAlbums[albumId] || !state.importedAlbums[albumId].storyLoaded) {
@@ -6321,6 +6437,11 @@
                 ALBUMS[albumId] = built;
               }
             }
+
+            // Register newly seen IDs in dedup maps for subsequent pages/items in the same run
+            if (relId && !existingByReleaseId[relId]) existingByReleaseId[relId] = albumId;
+            if (masterId && !existingByMasterId[masterId]) existingByMasterId[masterId] = albumId;
+            if (artistTitleKey && !existingByArtistTitle[artistTitleKey]) existingByArtistTitle[artistTitleKey] = albumId;
 
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
@@ -6363,8 +6484,11 @@
         }
 
         if (newlyAddedIds.length > 0) {
-          state.crateIds = [...newlyAddedIds, ...preExistingCrateIds];
+          state.crateIds = Array.from(new Set([...newlyAddedIds, ...preExistingCrateIds]));
+        } else {
+          state.crateIds = Array.from(new Set(preExistingCrateIds));
         }
+        state.discogsCollectionIds = Array.from(new Set(state.discogsCollectionIds));
 
         state.showDiscogsConnect = false;
         persistCrate();
@@ -6395,6 +6519,72 @@
         }
       }
       return "";
+    }
+
+    function isAlbumInDiscogs(albumId) {
+      if (!albumId) return false;
+      if (state.discogsCollectionIds.includes(albumId)) return true;
+      const alb = ALBUMS[albumId];
+      const relId = alb && alb.discogs && alb.discogs.releaseId ? String(alb.discogs.releaseId).trim() : "";
+      if (relId && isReleaseIdSyncedToDiscogs(relId)) return true;
+      return false;
+    }
+
+    async function syncSingleShelfItemToDiscogs(albumId) {
+      const album = ALBUMS[albumId];
+      if (!album) return;
+      if (!isDiscogsConnected()) {
+        state.showDiscogsConnect = true;
+        showToast("Connect Discogs to sync this record");
+        render();
+        return;
+      }
+      if (isAlbumInDiscogs(albumId)) {
+        if (!state.discogsCollectionIds.includes(albumId)) {
+          state.discogsCollectionIds.push(albumId);
+          persistCrate();
+        }
+        showToast(`"${album.title}" is already in your Discogs collection`);
+        render();
+        return;
+      }
+      if (state.discogsBusy || state.discogsSyncBusyId) return;
+      state.discogsSyncBusyId = albumId;
+      render();
+      try {
+        // Resolve Discogs releaseId automatically if missing (e.g. scanned/CSV-imported record)
+        let relId = album.discogs && album.discogs.releaseId ? String(album.discogs.releaseId).trim() : "";
+        if (!relId) {
+          const searchQuery = [album.artist, album.title].filter(Boolean).join(" ").trim();
+          if (searchQuery) {
+            const searchData = await callDiscogsApi({
+              action: "search",
+              query: searchQuery,
+              ...getDiscogsAuthPayload()
+            });
+            const hits = Array.isArray(searchData && searchData.results) ? searchData.results : [];
+            const topHit = hits.find(r => r && r.id) || null;
+            if (topHit && topHit.id) {
+              relId = String(topHit.id);
+              if (!album.discogs) album.discogs = {};
+              album.discogs.releaseId = relId;
+              if (topHit.master_id && !album.discogs.masterId) album.discogs.masterId = String(topHit.master_id);
+              if (state.importedAlbums[albumId]) state.importedAlbums[albumId] = album;
+            }
+          }
+        }
+        if (!relId) {
+          showToast(`Could not find a Discogs vinyl release for "${album.title}"`);
+          return;
+        }
+        state.discogsSyncBusyId = null;
+        await toggleDiscogsCollection(albumId);
+      } catch (err) {
+        showToast((err && err.message) || "Discogs sync failed");
+      } finally {
+        state.discogsSyncBusyId = null;
+        render();
+      }
     }
 
     async function toggleDiscogsCollection(albumId) {
@@ -8776,8 +8966,7 @@
                 <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
                 <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/40 pointer-events-none"></div>
               ` : (hasPreview ? `
-                <img src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover transition duration-500 ${isPressingMode ? 'scale-125 brightness-75' : 'scale-100'}" />
-                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/35"></div>
+                <img id="scan-photo-preview-img" src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover" />
               ` : `
                 <div class="w-full h-full flex flex-col items-center justify-end pb-3.5 px-5 text-center">
                   ${state.cameraStarting ? `
@@ -8797,75 +8986,34 @@
                 </div>
               `)}
 
-              ${isCoverMode ? `
-                <!-- Cover Art Corner Brackets & Minimalist LP Sleeve Guide -->
+              ${!hasPreview ? (isCoverMode ? `
+                <!-- Cover Art Corner Brackets (Clean — no background graphics) -->
                 <div id="vf-corner-brackets" class="absolute inset-x-5 top-11 bottom-12 pointer-events-none">
                   <div class="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-amber-400 rounded-tl-xl"></div>
                   <div class="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-amber-400 rounded-tr-xl"></div>
                   <div class="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-amber-400 rounded-bl-xl"></div>
                   <div class="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-amber-400 rounded-br-xl"></div>
                 </div>
-                ${!hasPreview && !state.cameraLive ? `
-                  <div id="cover-vf-guide" class="absolute inset-0 flex items-center justify-center pb-10 pointer-events-none">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="112" height="92" viewBox="0 0 112 92" fill="none" aria-hidden="true" class="opacity-70">
-                      <circle cx="76" cy="46" r="28" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 3"/>
-                      <circle cx="76" cy="46" r="10" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.2"/>
-                      <rect x="14" y="14" width="64" height="64" rx="6" fill="#09090b" fill-opacity="0.45" stroke="#f59e0b" stroke-opacity="0.75" stroke-width="1.6"/>
-                      <line x1="24" y1="60" x2="54" y2="60" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round"/>
-                      <line x1="24" y1="66" x2="44" y2="66" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="1.4" stroke-linecap="round"/>
-                    </svg>
-                  </div>
-                ` : ''}
+                ${!state.cameraLive ? `<div id="cover-vf-guide" class="sr-only" aria-hidden="true"></div>` : ''}
               ` : (isPressingMode ? `
-                <!-- Circular Center-Label & Deadwax Reticle (No corner brackets) -->
+                <!-- Circular Center-Label & Deadwax Reticle (Empty/Live Viewfinder only) -->
                 <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none">
-                  <div class="w-44 h-44 rounded-full border-2 border-amber-400/90 flex items-center justify-center ${hasPreview ? 'bg-black/25' : ''} shadow-[0_0_24px_rgba(251,191,36,0.2)]">
+                  <div class="w-44 h-44 rounded-full border-2 border-amber-400/90 flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.2)]">
                     <div class="w-24 h-24 rounded-full border border-dashed border-amber-400/75 flex flex-col items-center justify-center px-2 text-center">
-                      ${hasPreview && !state.cameraLive ? `
-                        <span class="text-[9.5px] uppercase tracking-wider text-amber-300 font-semibold">Macro OCR</span>
-                        <span class="text-[10.5px] font-mono text-white mt-0.5 leading-tight">${album ? album.catalogNo : 'Matrix / Cat #'}</span>
-                      ` : `
-                        <span class="w-3 h-3 rounded-full border-2 border-amber-400/90"></span>
-                        ${state.cameraLive ? `<span class="mt-1.5 text-[8.5px] font-mono uppercase tracking-wider text-amber-300">Label</span>` : ''}
-                      `}
+                      <span class="w-3 h-3 rounded-full border-2 border-amber-400/90"></span>
+                      ${state.cameraLive ? `<span class="mt-1.5 text-[8.5px] font-mono uppercase tracking-wider text-amber-300">Label</span>` : ''}
                     </div>
                   </div>
                 </div>
               ` : `
-                <!-- Horizontal Barcode Target & Laser Scanline -->
+                <!-- Horizontal Barcode Target & Laser Scanline (Clean — no background SVG bars) -->
                 <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none px-7">
-                  <div class="relative w-full max-w-[256px] h-24 rounded-2xl border-2 border-amber-400/90 ${hasPreview ? 'bg-black/25' : 'bg-black/15'} flex flex-col items-center justify-center overflow-hidden shadow-[0_0_20px_rgba(251,191,36,0.18)]">
-                    ${!hasPreview && !state.cameraLive ? `
-                      <svg xmlns="http://www.w3.org/2000/svg" width="176" height="44" viewBox="0 0 176 44" fill="none" aria-hidden="true" class="opacity-35">
-                        <rect x="4" y="4" width="3" height="36" fill="#f59e0b"/>
-                        <rect x="11" y="4" width="1.5" height="36" fill="#f59e0b"/>
-                        <rect x="17" y="4" width="4" height="36" fill="#f59e0b"/>
-                        <rect x="26" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="33" y="4" width="5" height="36" fill="#f59e0b"/>
-                        <rect x="43" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="49" y="4" width="1.5" height="36" fill="#f59e0b"/>
-                        <rect x="56" y="4" width="4" height="36" fill="#f59e0b"/>
-                        <rect x="65" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="72" y="4" width="3.5" height="36" fill="#f59e0b"/>
-                        <rect x="82" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="88" y="4" width="1.5" height="36" fill="#f59e0b"/>
-                        <rect x="95" y="4" width="5" height="36" fill="#f59e0b"/>
-                        <rect x="105" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="112" y="4" width="3.5" height="36" fill="#f59e0b"/>
-                        <rect x="121" y="4" width="1.5" height="36" fill="#f59e0b"/>
-                        <rect x="128" y="4" width="4" height="36" fill="#f59e0b"/>
-                        <rect x="137" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="144" y="4" width="5" height="36" fill="#f59e0b"/>
-                        <rect x="154" y="4" width="2" height="36" fill="#f59e0b"/>
-                        <rect x="161" y="4" width="1.5" height="36" fill="#f59e0b"/>
-                        <rect x="168" y="4" width="4" height="36" fill="#f59e0b"/>
-                      </svg>
-                    ` : ''}
+                  <div class="relative w-full max-w-[256px] h-24 rounded-2xl border-2 border-amber-400/90 flex flex-col items-center justify-center overflow-hidden">
                     <div class="absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.95)]"></div>
                     <span class="absolute bottom-1.5 text-[9.5px] font-mono uppercase tracking-widest text-amber-300">UPC / EAN-13</span>
                   </div>
                 </div>
-              `)}
+              `)) : ''}
 
               <!-- Top Vision Status Pill & Live Camera Controls -->
               <div class="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
@@ -10082,8 +10230,180 @@
       `;
     }
 
+    function getShelfAlbumCrateName(albumId) {
+      const cid = getAlbumCrateId(albumId);
+      if (!cid) return "";
+      const c = getCrateById(cid);
+      return c ? c.name : "";
+    }
+
+    function getFilteredAndSortedShelfAlbums() {
+      const q = (state.crateQuery || "").trim().toLowerCase();
+      const activeCrateObj = (state.activeCrateFilter !== "all" && state.activeCrateFilter !== "uncrated")
+        ? getCrateById(state.activeCrateFilter)
+        : null;
+      const genreFilter = (state.crateGenreFilter || "all").toLowerCase();
+      const labelFilter = (state.crateLabelFilter || "all").toLowerCase();
+      const discogsFilter = state.crateDiscogsFilter || "all";
+
+      const addedIndexMap = {};
+      state.crateIds.forEach((id, idx) => { addedIndexMap[id] = idx; });
+
+      const filtered = state.crateIds
+        .map(id => ALBUMS[id])
+        .filter(Boolean)
+        .filter(a => {
+          const cid = getAlbumCrateId(a.id);
+          if (state.activeCrateFilter === "uncrated" && cid) return false;
+          if (activeCrateObj && cid !== activeCrateObj.id) return false;
+
+          if (genreFilter !== "all" && String(a.genre || "").trim().toLowerCase() !== genreFilter) return false;
+          if (labelFilter !== "all" && String(a.label || "").trim().toLowerCase() !== labelFilter) return false;
+
+          const inDiscogs = isAlbumInDiscogs(a.id);
+          if (discogsFilter === "synced" && !inDiscogs) return false;
+          if (discogsFilter === "unsynced" && inDiscogs) return false;
+
+          if (!q) return true;
+          const crateName = getShelfAlbumCrateName(a.id).toLowerCase();
+          const relId = a.discogs && a.discogs.releaseId ? String(a.discogs.releaseId).toLowerCase() : "";
+          const matrix = a.pressing && a.pressing.matrixRunout ? String(a.pressing.matrixRunout).toLowerCase() : "";
+          return (
+            String(a.title || "").toLowerCase().includes(q) ||
+            String(a.artist || "").toLowerCase().includes(q) ||
+            String(a.label || "").toLowerCase().includes(q) ||
+            String(a.catalogNo || "").toLowerCase().includes(q) ||
+            String(a.genre || "").toLowerCase().includes(q) ||
+            String(a.year || "").toLowerCase().includes(q) ||
+            String(a.country || "").toLowerCase().includes(q) ||
+            String(a.format || "").toLowerCase().includes(q) ||
+            crateName.includes(q) ||
+            relId.includes(q) ||
+            matrix.includes(q)
+          );
+        });
+
+      const sortBy = state.crateSortBy || "added";
+      const dir = state.crateSortDir === "desc" ? -1 : 1;
+      const cmpStr = (x, y) => String(x || "").localeCompare(String(y || ""), undefined, { sensitivity: "base", numeric: true });
+      const cmpNum = (x, y) => (Number(x) || 0) - (Number(y) || 0);
+
+      filtered.sort((a, b) => {
+        let diff = 0;
+        switch (sortBy) {
+          case "artist":
+            diff = cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "title":
+            diff = cmpStr(a.title, b.title) || cmpStr(a.artist, b.artist);
+            break;
+          case "genre":
+            diff = cmpStr(a.genre || "zzz", b.genre || "zzz") || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "crate": {
+            const ca = getShelfAlbumCrateName(a.id) || "zzz_Uncrated";
+            const cb = getShelfAlbumCrateName(b.id) || "zzz_Uncrated";
+            diff = cmpStr(ca, cb) || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          }
+          case "label":
+            diff = cmpStr(a.label || "zzz", b.label || "zzz") || cmpStr(a.artist, b.artist) || cmpStr(a.title, b.title);
+            break;
+          case "year":
+            diff = cmpNum(parseInt(a.year, 10) || 0, parseInt(b.year, 10) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "rating":
+            diff = cmpNum(getAlbumRating(a.id), getAlbumRating(b.id)) || cmpStr(a.artist, b.artist);
+            break;
+          case "country":
+            diff = cmpStr(a.country || "zzz", b.country || "zzz") || cmpStr(a.artist, b.artist);
+            break;
+          case "catalog":
+            diff = cmpStr(a.catalogNo || "zzz", b.catalogNo || "zzz") || cmpStr(a.artist, b.artist);
+            break;
+          case "discogs":
+            diff = cmpNum(isAlbumInDiscogs(a.id) ? 1 : 0, isAlbumInDiscogs(b.id) ? 1 : 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "added":
+          default:
+            diff = cmpNum(addedIndexMap[a.id], addedIndexMap[b.id]);
+            break;
+        }
+        return diff * dir;
+      });
+
+      return filtered;
+    }
+
+    function getShelfGroupLabel(album, groupBy) {
+      switch (groupBy) {
+        case "artist": return album.artist || "Unknown Artist";
+        case "genre": return album.genre || "Uncategorized Genre";
+        case "crate": return getShelfAlbumCrateName(album.id) || "Uncrated";
+        case "label": return album.label || "Unknown Label";
+        case "year": return album.year ? String(album.year) : "Unknown Year";
+        case "discogs": return isAlbumInDiscogs(album.id) ? "In Discogs" : "Not in Discogs";
+        default: return "";
+      }
+    }
+
+    function renderShelfAlbumCard(album) {
+      const isSelected = state.selectedCrateIds.includes(album.id);
+      const inDiscogs = isAlbumInDiscogs(album.id);
+      const assignedCrateId = getAlbumCrateId(album.id);
+      const syncingThis = state.discogsSyncBusyId === album.id;
+      const metaBits = [album.label, album.year, album.genre].filter(Boolean).slice(0, 3).join(" · ");
+      return `
+        <div data-shelf-album-card="${album.id}" class="p-3 rounded-2xl border transition space-y-2 ${isSelected ? 'bg-zinc-800/90 border-amber-400/60' : 'bg-zinc-900/80 border-zinc-800/80'}">
+          <div class="flex items-center gap-2.5">
+            <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+              <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
+            </button>
+            <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
+              <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold text-white truncate">${album.title}</p>
+                <p class="text-xs text-amber-400 truncate">${album.artist}</p>
+                ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  ${album.catalogNo ? `<span class="font-mono text-[10px] text-zinc-400">${album.catalogNo}</span>` : ''}
+                  <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
+                    ${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}
+                  </span>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
+            </button>
+            <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+              <i data-lucide="share-2" class="w-4 h-4"></i>
+            </button>
+            <button type="button" data-remove-crate="${album.id}" aria-label="Remove from shelf" class="remove-crate-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
+            <div class="flex items-center gap-1.5">
+              ${renderVinylRatingControl(album.id, true)}
+              ${getAlbumRating(album.id) > 0 ? `<span class="text-[10px] font-mono font-semibold text-amber-400">${getAlbumRating(album.id)}/5</span>` : ''}
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap justify-end">
+              ${!inDiscogs ? `
+                <button type="button" data-sync-discogs-album="${album.id}" ${syncingThis || state.discogsBusy ? 'disabled' : ''} class="sync-item-discogs-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-[10.5px] font-semibold text-amber-300 transition ${syncingThis ? 'opacity-70 cursor-wait' : ''}">
+                  <i data-lucide="${syncingThis ? 'loader-2' : 'upload-cloud'}" class="w-3 h-3 ${syncingThis ? 'animate-spin' : ''}"></i>
+                  <span>${syncingThis ? 'Syncing…' : 'Sync to Discogs'}</span>
+                </button>
+              ` : ''}
+              <select data-move-album-crate="${album.id}" aria-label="Move ${album.title} to crate" class="move-album-crate-select crate-select max-w-[135px] px-2 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                <option value="" ${!assignedCrateId ? 'selected' : ''}>No crate</option>
+                ${state.crates.map(c => `<option value="${c.id}" ${assignedCrateId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     function renderCrateView() {
-      const q = state.crateQuery.trim().toLowerCase();
       const activeCrateObj = (state.activeCrateFilter !== "all" && state.activeCrateFilter !== "uncrated")
         ? getCrateById(state.activeCrateFilter)
         : null;
@@ -10094,47 +10414,96 @@
       const crateCounts = {};
       state.crates.forEach(c => { crateCounts[c.id] = 0; });
       let uncratedCount = 0;
+      let totalSyncedCount = 0;
+      const genreSet = new Set();
+      const labelSet = new Set();
+
       state.crateIds.forEach(id => {
-        if (!ALBUMS[id]) return;
+        const alb = ALBUMS[id];
+        if (!alb) return;
         const cid = getAlbumCrateId(id);
         if (cid && crateCounts[cid] !== undefined) crateCounts[cid] += 1;
         else uncratedCount += 1;
+        if (isAlbumInDiscogs(id)) totalSyncedCount += 1;
+        if (alb.genre && String(alb.genre).trim()) genreSet.add(String(alb.genre).trim());
+        if (alb.label && String(alb.label).trim()) labelSet.add(String(alb.label).trim());
       });
 
-      const savedAlbums = state.crateIds
-        .map(id => ALBUMS[id])
-        .filter(Boolean)
-        .filter(a => {
-          const cid = getAlbumCrateId(a.id);
-          if (state.activeCrateFilter === "uncrated" && cid) return false;
-          if (activeCrateObj && cid !== activeCrateObj.id) return false;
-          if (!q) return true;
-          return (
-            a.title.toLowerCase().includes(q) ||
-            a.artist.toLowerCase().includes(q) ||
-            a.label.toLowerCase().includes(q) ||
-            a.catalogNo.toLowerCase().includes(q) ||
-            (a.genre && a.genre.toLowerCase().includes(q))
-          );
-        });
+      const availableGenres = Array.from(genreSet).sort((a, b) => a.localeCompare(b));
+      const availableLabels = Array.from(labelSet).sort((a, b) => a.localeCompare(b));
+      const totalUnsyncedCount = Math.max(0, state.crateIds.length - totalSyncedCount);
 
+      if (state.crateGenreFilter !== "all" && !availableGenres.some(g => g.toLowerCase() === state.crateGenreFilter.toLowerCase())) {
+        state.crateGenreFilter = "all";
+      }
+      if (state.crateLabelFilter !== "all" && !availableLabels.some(l => l.toLowerCase() === state.crateLabelFilter.toLowerCase())) {
+        state.crateLabelFilter = "all";
+      }
+
+      const savedAlbums = getFilteredAndSortedShelfAlbums();
       const visibleIds = savedAlbums.map(a => a.id);
       const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
       const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
       const bulkTargetIds = selectedVisible.length > 0 ? selectedVisible : visibleIds;
-      const unsyncedCount = bulkTargetIds.filter(id => !state.discogsCollectionIds.includes(id)).length;
+      const unsyncedCount = bulkTargetIds.filter(id => !isAlbumInDiscogs(id)).length;
+      const hasActiveFilters = Boolean(
+        (state.crateQuery && state.crateQuery.trim()) ||
+        state.activeCrateFilter !== "all" ||
+        state.crateGenreFilter !== "all" ||
+        state.crateLabelFilter !== "all" ||
+        state.crateDiscogsFilter !== "all" ||
+        state.crateGroupBy !== "none" ||
+        state.crateSortBy !== "added" ||
+        state.crateSortDir !== "asc"
+      );
+
+      const renderShelfListHtml = () => {
+        if (state.crateGroupBy && state.crateGroupBy !== "none") {
+          const groups = [];
+          const groupMap = new Map();
+          savedAlbums.forEach(alb => {
+            const label = getShelfGroupLabel(alb, state.crateGroupBy);
+            if (!groupMap.has(label)) {
+              const entry = { label, items: [] };
+              groupMap.set(label, entry);
+              groups.push(entry);
+            }
+            groupMap.get(label).items.push(alb);
+          });
+          return `
+            <div class="space-y-4">
+              ${groups.map(g => `
+                <div class="space-y-2.5">
+                  <div class="flex items-center justify-between px-1">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">${g.label}</span>
+                    <span class="text-[10.5px] text-zinc-400">${g.items.length} ${g.items.length === 1 ? 'record' : 'records'}</span>
+                  </div>
+                  <div class="space-y-2.5">
+                    ${g.items.map(album => renderShelfAlbumCard(album)).join('')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+        return `
+          <div class="space-y-3">
+            ${savedAlbums.map(album => renderShelfAlbumCard(album)).join('')}
+          </div>
+        `;
+      };
 
       return `
         <div class="px-5 pt-2 pb-8 min-h-full flex flex-col">
           <div class="flex items-center justify-between mb-4">
             <div>
               <h1 class="text-xl font-bold text-white tracking-tight">${t("myCrate")}</h1>
-              <p class="text-xs text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'} on shelf · ${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${state.crateIds.filter(id => state.discogsCollectionIds.includes(id)).length} in Discogs</p>
+              <p class="text-xs text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'} on shelf · ${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${totalSyncedCount} in Discogs</p>
             </div>
             <div class="flex items-center gap-1.5">
               <button type="button" id="crate-import-discogs-btn" ${state.discogsImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${state.discogsImportBusy ? 'opacity-70 cursor-wait' : ''}">
-                <i data-lucide="${state.discogsImportBusy ? 'loader-2' : 'download'}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsImportBusy ? 'animate-spin' : ''}"></i>
-                <span>${state.discogsImportBusy ? 'Importing…' : 'Import'}</span>
+                <i data-lucide="${state.discogsImportBusy ? 'loader-2' : (state.discogsUsername ? 'refresh-cw' : 'download')}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsImportBusy ? 'animate-spin' : ''}"></i>
+                <span>${state.discogsImportBusy ? 'Syncing…' : (state.discogsUsername ? 'Reload Discogs' : 'Import')}</span>
               </button>
               <button type="button" id="crate-go-scan" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-zinc-950 text-xs font-semibold hover:bg-amber-300 transition">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -10179,20 +10548,25 @@
             </div>
           ` : ''}
 
-          <!-- Search Input -->
+          <!-- Search Input (Searches Author, Album, Label, Genre, Year, Crate, Catalog #, Country) -->
           <div class="relative mb-3">
             <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
             <input
               id="crate-search-input"
               type="text"
               value="${state.crateQuery.replace(/"/g, '&quot;')}"
-              placeholder="${t("filterPlaceholder")}"
-              class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
+              placeholder="Search artist, album, label, genre, year, crate, cat #…"
+              class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
             />
+            ${state.crateQuery ? `
+              <button type="button" id="crate-search-clear-btn" aria-label="Clear search" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-400 hover:text-white">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
           </div>
 
           <!-- Crates Organizer (Genre / Custom Bins inside My Shelf) -->
-          <div id="shelf-crates-section" class="mb-3.5 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+          <div id="shelf-crates-section" class="mb-3 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
                 <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-amber-400"></i>
@@ -10251,6 +10625,75 @@
             ` : ''}
           </div>
 
+          ${state.crateIds.length > 0 ? `
+            <!-- Sort, Browse & Discogs Status Filter Bar -->
+            <div id="shelf-browse-controls" class="mb-3.5 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                  <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <select id="shelf-sort-select" aria-label="Sort shelf by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="added" ${state.crateSortBy === 'added' ? 'selected' : ''}>Sort: Recently Added</option>
+                    <option value="artist" ${state.crateSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                    <option value="title" ${state.crateSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                    <option value="genre" ${state.crateSortBy === 'genre' ? 'selected' : ''}>Sort: Genre</option>
+                    <option value="crate" ${state.crateSortBy === 'crate' ? 'selected' : ''}>Sort: Crate</option>
+                    <option value="label" ${state.crateSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
+                    <option value="year" ${state.crateSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
+                    <option value="rating" ${state.crateSortBy === 'rating' ? 'selected' : ''}>Sort: My Rating</option>
+                    <option value="country" ${state.crateSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
+                    <option value="catalog" ${state.crateSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
+                    <option value="discogs" ${state.crateSortBy === 'discogs' ? 'selected' : ''}>Sort: Discogs Status</option>
+                  </select>
+                </div>
+                <button type="button" id="shelf-sort-dir-btn" aria-label="Toggle sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                  <i data-lucide="${state.crateSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
+                  <span>${state.crateSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                </button>
+              </div>
+
+              <!-- Browse by Genre, Recording Company, and Group By -->
+              <div class="grid grid-cols-3 gap-1.5">
+                <select id="shelf-genre-filter" aria-label="Filter by genre" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                  <option value="all" ${state.crateGenreFilter === 'all' ? 'selected' : ''}>All Genres</option>
+                  ${availableGenres.map(g => `<option value="${g.replace(/"/g, '&quot;')}" ${state.crateGenreFilter.toLowerCase() === g.toLowerCase() ? 'selected' : ''}>${g}</option>`).join('')}
+                </select>
+                <select id="shelf-label-filter" aria-label="Filter by recording company" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                  <option value="all" ${state.crateLabelFilter === 'all' ? 'selected' : ''}>All Labels</option>
+                  ${availableLabels.map(l => `<option value="${l.replace(/"/g, '&quot;')}" ${state.crateLabelFilter.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('')}
+                </select>
+                <select id="shelf-groupby-select" aria-label="Group shelf records by" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                  <option value="none" ${state.crateGroupBy === 'none' ? 'selected' : ''}>No Group</option>
+                  <option value="artist" ${state.crateGroupBy === 'artist' ? 'selected' : ''}>By Artist</option>
+                  <option value="genre" ${state.crateGroupBy === 'genre' ? 'selected' : ''}>By Genre</option>
+                  <option value="crate" ${state.crateGroupBy === 'crate' ? 'selected' : ''}>By Crate</option>
+                  <option value="label" ${state.crateGroupBy === 'label' ? 'selected' : ''}>By Label</option>
+                  <option value="year" ${state.crateGroupBy === 'year' ? 'selected' : ''}>By Year</option>
+                  <option value="discogs" ${state.crateGroupBy === 'discogs' ? 'selected' : ''}>By Discogs</option>
+                </select>
+              </div>
+
+              <!-- Discogs Status Filter Pills & Reset -->
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-discogs-filter="all" class="shelf-discogs-filter-btn px-2 py-1 rounded-full border text-[10.5px] font-medium transition ${state.crateDiscogsFilter === 'all' ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300'}">
+                    All (${state.crateIds.length})
+                  </button>
+                  <button type="button" data-discogs-filter="synced" class="shelf-discogs-filter-btn px-2 py-1 rounded-full border text-[10.5px] font-medium transition ${state.crateDiscogsFilter === 'synced' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300'}">
+                    In Discogs (${totalSyncedCount})
+                  </button>
+                  <button type="button" data-discogs-filter="unsynced" class="shelf-discogs-filter-btn px-2 py-1 rounded-full border text-[10.5px] font-medium transition ${state.crateDiscogsFilter === 'unsynced' ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300'}">
+                    Not in Discogs (${totalUnsyncedCount})
+                  </button>
+                </div>
+                ${hasActiveFilters ? `
+                  <button type="button" id="shelf-reset-filters-btn" class="text-[10.5px] font-semibold text-amber-400 hover:text-amber-300 transition">
+                    Reset
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          ` : ''}
+
           ${state.crateIds.length === 0 ? `
             <div class="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800">
               <div class="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">
@@ -10279,13 +10722,11 @@
           ` : savedAlbums.length === 0 ? `
             <div class="text-center py-10 px-4 rounded-2xl bg-zinc-900/40 border border-dashed border-zinc-800">
               <p class="text-xs text-zinc-400">
-                ${activeCrateObj ? `No records in "${activeCrateObj.name}" yet. Pick any record in All and move it into this crate.` : (state.activeCrateFilter === 'uncrated' ? 'Every record on your shelf is already filed in a crate.' : `No records on your shelf match "${state.crateQuery}".`)}
+                ${activeCrateObj ? `No records in "${activeCrateObj.name}" match the current filters.` : (state.activeCrateFilter === 'uncrated' ? 'No uncrated records match the current filters.' : `No records on your shelf match your search or filters.`)}
               </p>
-              ${state.activeCrateFilter !== 'all' ? `
-                <button type="button" data-crate-filter="all" class="crate-filter-pill mt-3 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-amber-400 transition">
-                  View All Records (${state.crateIds.length})
-                </button>
-              ` : ''}
+              <button type="button" id="shelf-empty-reset-btn" class="mt-3 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-amber-400 transition">
+                Show All Records (${state.crateIds.length})
+              </button>
             </div>
           ` : `
             <!-- Bulk Discogs Sync & Move-to-Crate Bar -->
@@ -10325,52 +10766,7 @@
               ` : ''}
             </div>
 
-            <div class="space-y-3">
-              ${savedAlbums.map(album => {
-                const isSelected = state.selectedCrateIds.includes(album.id);
-                const inDiscogs = state.discogsCollectionIds.includes(album.id);
-                const assignedCrateId = getAlbumCrateId(album.id);
-                return `
-                <div class="p-3 rounded-2xl border transition space-y-2 ${isSelected ? 'bg-zinc-800/90 border-amber-400/60' : 'bg-zinc-900/80 border-zinc-800/80'}">
-                  <div class="flex items-center gap-2.5">
-                    <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
-                      <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                    </button>
-                    <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
-                      <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
-                      <div class="min-w-0 flex-1">
-                        <p class="text-sm font-semibold text-white truncate">${album.title}</p>
-                        <p class="text-xs text-amber-400 truncate">${album.artist}</p>
-                        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-                          <span class="font-mono text-[10px] text-zinc-400">${album.catalogNo}</span>
-                          <span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}">
-                            ${inDiscogs ? 'In Discogs ✓' : 'Not synced'}
-                          </span>
-                        </div>
-                      </div>
-                      <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
-                    </button>
-                    <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
-                      <i data-lucide="share-2" class="w-4 h-4"></i>
-                    </button>
-                    <button type="button" data-remove-crate="${album.id}" aria-label="Remove from shelf" class="remove-crate-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
-                      <i data-lucide="trash-2" class="w-4 h-4"></i>
-                    </button>
-                  </div>
-                  <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
-                    <div class="flex items-center gap-1.5">
-                      ${renderVinylRatingControl(album.id, true)}
-                      ${getAlbumRating(album.id) > 0 ? `<span class="text-[10px] font-mono font-semibold text-amber-400">${getAlbumRating(album.id)}/5</span>` : ''}
-                    </div>
-                    <select data-move-album-crate="${album.id}" aria-label="Move ${album.title} to crate" class="move-album-crate-select crate-select max-w-[140px] px-2 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
-                      <option value="" ${!assignedCrateId ? 'selected' : ''}>No crate</option>
-                      ${state.crates.map(c => `<option value="${c.id}" ${assignedCrateId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
-                    </select>
-                  </div>
-                </div>
-              `;
-              }).join('')}
-            </div>
+            ${renderShelfListHtml()}
 
           `}
         </div>
@@ -10838,6 +11234,34 @@
                 }).join('')}
               </div>
               <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">${themeHint}</p>
+            </div>
+
+            <!-- Font Size Choice -->
+            <div id="settings-font-size-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="type" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Font Size</span>
+                </div>
+                <span id="settings-font-size-current" class="text-[10.5px] font-medium text-amber-400">${FONT_SIZE_LABEL_MAP[state.fontSize] || 'Medium'}</span>
+              </div>
+              <div class="grid grid-cols-4 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 gap-1">
+                ${[
+                  { id: "small", label: "Small", sample: "A" },
+                  { id: "medium", label: "Medium", sample: "A" },
+                  { id: "large", label: "Large", sample: "A" },
+                  { id: "xlarge", label: "XL", sample: "A" }
+                ].map(opt => {
+                  const active = state.fontSize === opt.id;
+                  return `
+                    <button type="button" data-font-size="${opt.id}" class="font-size-btn flex flex-col items-center justify-center py-2 px-1.5 rounded-lg text-xs font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <span class="font-bold leading-none ${opt.id === 'small' ? 'text-[11px]' : (opt.id === 'medium' ? 'text-[13px]' : (opt.id === 'large' ? 'text-[15px]' : 'text-[17px]'))} ${active ? 'text-amber-400' : ''}">${opt.sample}</span>
+                      <span class="text-[10px] mt-1">${opt.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">Adjusts reading and interface text size across scanner, liner notes, and shelf views.</p>
             </div>
 
             <!-- Language Switcher (All Client System Languages) -->
@@ -12027,13 +12451,7 @@
       const selectAllBtn = document.getElementById("crate-select-all-btn");
       if (selectAllBtn) {
         selectAllBtn.addEventListener("click", () => {
-          const q = state.crateQuery.trim().toLowerCase();
-          const visibleIds = state.crateIds.filter(id => {
-            const a = ALBUMS[id];
-            if (!a) return false;
-            if (!q) return true;
-            return a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q) || a.label.toLowerCase().includes(q) || a.catalogNo.toLowerCase().includes(q);
-          });
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
           toggleSelectAllCrate(visibleIds);
         });
       }
@@ -12041,13 +12459,7 @@
       const bulkAddBtn = document.getElementById("bulk-add-discogs-btn");
       if (bulkAddBtn) {
         bulkAddBtn.addEventListener("click", () => {
-          const q = state.crateQuery.trim().toLowerCase();
-          const visibleIds = state.crateIds.filter(id => {
-            const a = ALBUMS[id];
-            if (!a) return false;
-            if (!q) return true;
-            return a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q) || a.label.toLowerCase().includes(q) || a.catalogNo.toLowerCase().includes(q);
-          });
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
           const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
           bulkAddShelfToDiscogs(selectedVisible.length > 0 ? selectedVisible : visibleIds);
         });
@@ -12056,13 +12468,7 @@
       const exportCsvBtn = document.getElementById("export-discogs-csv-btn");
       if (exportCsvBtn) {
         exportCsvBtn.addEventListener("click", () => {
-          const q = state.crateQuery.trim().toLowerCase();
-          const visibleIds = state.crateIds.filter(id => {
-            const a = ALBUMS[id];
-            if (!a) return false;
-            if (!q) return true;
-            return a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q) || a.label.toLowerCase().includes(q) || a.catalogNo.toLowerCase().includes(q);
-          });
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
           const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
           exportShelfToCsv(selectedVisible.length > 0 ? selectedVisible : visibleIds);
         });
@@ -12133,6 +12539,94 @@
 
       document.querySelectorAll(".theme-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => setThemeMode(btn.dataset.themeMode));
+      });
+
+      document.querySelectorAll(".font-size-btn").forEach(btn => {
+        btn.addEventListener("click", () => setFontSize(btn.dataset.fontSize));
+      });
+
+      const resetShelfFilters = () => {
+        state.crateQuery = "";
+        state.activeCrateFilter = "all";
+        state.crateGenreFilter = "all";
+        state.crateLabelFilter = "all";
+        state.crateDiscogsFilter = "all";
+        state.crateGroupBy = "none";
+        state.crateSortBy = "added";
+        state.crateSortDir = "asc";
+        render();
+      };
+
+      const clearCrateSearchBtn = document.getElementById("crate-search-clear-btn");
+      if (clearCrateSearchBtn) {
+        clearCrateSearchBtn.addEventListener("click", () => {
+          state.crateQuery = "";
+          render();
+        });
+      }
+
+      const shelfSortSelect = document.getElementById("shelf-sort-select");
+      if (shelfSortSelect) {
+        shelfSortSelect.addEventListener("change", (e) => {
+          state.crateSortBy = e.target.value || "added";
+          if (["year", "rating", "discogs"].includes(state.crateSortBy)) {
+            state.crateSortDir = "desc";
+          } else {
+            state.crateSortDir = "asc";
+          }
+          render();
+        });
+      }
+
+      const shelfSortDirBtn = document.getElementById("shelf-sort-dir-btn");
+      if (shelfSortDirBtn) {
+        shelfSortDirBtn.addEventListener("click", () => {
+          state.crateSortDir = state.crateSortDir === "desc" ? "asc" : "desc";
+          render();
+        });
+      }
+
+      const shelfGenreFilter = document.getElementById("shelf-genre-filter");
+      if (shelfGenreFilter) {
+        shelfGenreFilter.addEventListener("change", (e) => {
+          state.crateGenreFilter = e.target.value || "all";
+          render();
+        });
+      }
+
+      const shelfLabelFilter = document.getElementById("shelf-label-filter");
+      if (shelfLabelFilter) {
+        shelfLabelFilter.addEventListener("change", (e) => {
+          state.crateLabelFilter = e.target.value || "all";
+          render();
+        });
+      }
+
+      const shelfGroupBySelect = document.getElementById("shelf-groupby-select");
+      if (shelfGroupBySelect) {
+        shelfGroupBySelect.addEventListener("change", (e) => {
+          state.crateGroupBy = e.target.value || "none";
+          render();
+        });
+      }
+
+      document.querySelectorAll(".shelf-discogs-filter-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.crateDiscogsFilter = btn.dataset.discogsFilter || "all";
+          render();
+        });
+      });
+
+      const shelfResetBtn = document.getElementById("shelf-reset-filters-btn");
+      if (shelfResetBtn) shelfResetBtn.addEventListener("click", resetShelfFilters);
+      const shelfEmptyResetBtn = document.getElementById("shelf-empty-reset-btn");
+      if (shelfEmptyResetBtn) shelfEmptyResetBtn.addEventListener("click", resetShelfFilters);
+
+      document.querySelectorAll(".sync-item-discogs-btn").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          syncSingleShelfItemToDiscogs(btn.dataset.syncDiscogsAlbum);
+        });
       });
 
       document.querySelectorAll(".lang-pick-btn").forEach(btn => {

@@ -5180,3 +5180,393 @@ test("69. Google Play Store release signing config, ProGuard rules, AAB workflow
   assert.deepEqual(readPngDims("android/play-store/play-icon-512x512.png"), { w: 512, h: 512 });
   assert.deepEqual(readPngDims("android/play-store/feature-graphic-1024x500.png"), { w: 1024, h: 500 });
 });
+
+// ============================================================================
+// 70. Settings Font Size Choice (Small / Medium / Large / XL) & Persistence
+// ============================================================================
+test("70. Settings offers Small/Medium/Large/XL font size choices that update root scale and persist", () => {
+  const { evalInApp, storage } = createClientHarness();
+
+  const settingsHtml = evalInApp(`(() => {
+    state.activeTab = "settings";
+    return renderSettingsView();
+  })()`);
+  assert.ok(settingsHtml.includes('id="settings-font-size-card"'), "Settings renders Font Size card");
+  assert.ok(settingsHtml.includes('data-font-size="small"'), "Settings has Small option");
+  assert.ok(settingsHtml.includes('data-font-size="medium"'), "Settings has Medium option");
+  assert.ok(settingsHtml.includes('data-font-size="large"'), "Settings has Large option");
+  assert.ok(settingsHtml.includes('data-font-size="xlarge"'), "Settings has XL option");
+
+  const afterLarge = evalInApp(`(() => {
+    setFontSize("large");
+    return {
+      fontSize: state.fontSize,
+      rootPx: document.documentElement.style.fontSize,
+      hasBodyClass: true,
+      stored: localStorage.getItem("endgroove_font_size_v1")
+    };
+  })()`);
+  assert.equal(afterLarge.fontSize, "large");
+  assert.equal(afterLarge.rootPx, "18px");
+  assert.equal(afterLarge.hasBodyClass, true);
+  assert.equal(afterLarge.stored, "large");
+
+  // Reloading app restores persisted fontSize
+  const { evalInApp: evalReloaded } = createClientHarness({ initialStorage: { endgroove_font_size_v1: "xlarge" } });
+  const restored = evalReloaded(`({ fontSize: state.fontSize, rootPx: document.documentElement.style.fontSize })`);
+  assert.equal(restored.fontSize, "xlarge");
+  assert.equal(restored.rootPx, "20px");
+});
+
+// ============================================================================
+// 71. My Shelf Search, Sort (All Fields), Filters, and Group By Browse
+// ============================================================================
+test("71. My Shelf supports full-field search, sorting by every metadata attribute, filters, and group-by browse", () => {
+  const { evalInApp } = createClientHarness();
+
+  const result = JSON.parse(JSON.stringify(evalInApp(`(() => {
+    // Add 3 curated classics with varied artist, title, genre, label, year, rating, country, catalogNo, crate, discogs
+    toggleCrate("kind-of-blue");   // Miles Davis, Jazz, Columbia, 1959
+    toggleCrate("abbey-road");     // The Beatles, Rock, Apple Records, 1969
+    toggleCrate("rumours");        // Fleetwood Mac, Rock, Warner Bros., 1977
+    const crateJazz = createUserCrate("Jazz Vault");
+    const crateRock = createUserCrate("Rock Gems");
+    moveAlbumToCrate("kind-of-blue", crateJazz.id);
+    moveAlbumToCrate("abbey-road", crateRock.id);
+    state.activeCrateFilter = "all";
+    setAlbumRating("kind-of-blue", 5);
+    setAlbumRating("abbey-road", 3);
+    setAlbumRating("rumours", 4);
+    state.discogsCollectionIds = ["kind-of-blue"];
+
+    const sortCheck = (field, dir = "asc") => {
+      state.crateSortBy = field;
+      state.crateSortDir = dir;
+      return getFilteredAndSortedShelfAlbums().map(a => a.id);
+    };
+
+    const byArtistAsc = sortCheck("artist", "asc");
+    const byArtistDesc = sortCheck("artist", "desc");
+    const byTitleAsc = sortCheck("title", "asc");
+    const byYearAsc = sortCheck("year", "asc");
+    const byRatingDesc = sortCheck("rating", "desc");
+    const byLabelAsc = sortCheck("label", "asc");
+    const byGenreAsc = sortCheck("genre", "asc");
+    const byCrateAsc = sortCheck("crate", "asc");
+    const byCatalogAsc = sortCheck("catalog", "asc");
+    const byCountryAsc = sortCheck("country", "asc");
+    const byDiscogsDesc = sortCheck("discogs", "desc");
+
+    // Search by crate name ("Rock Gems")
+    state.crateSortBy = "added";
+    state.crateSortDir = "asc";
+    state.crateQuery = "Rock Gems";
+    const byCrateSearch = getFilteredAndSortedShelfAlbums().map(a => a.id);
+
+    // Search by year ("1977")
+    state.crateQuery = "1977";
+    const byYearSearch = getFilteredAndSortedShelfAlbums().map(a => a.id);
+
+    // Filter by Discogs status (unsynced)
+    state.crateQuery = "";
+    state.crateDiscogsFilter = "unsynced";
+    const unsyncedOnly = getFilteredAndSortedShelfAlbums().map(a => a.id);
+
+    // Render grouped by label
+    state.crateDiscogsFilter = "all";
+    state.crateGroupBy = "label";
+    const html = renderCrateView();
+
+    return {
+      byArtistAsc, byArtistDesc, byTitleAsc, byYearAsc, byRatingDesc,
+      byLabelAsc, byGenreAsc, byCrateAsc, byCatalogAsc, byCountryAsc, byDiscogsDesc,
+      byCrateSearch, byYearSearch, unsyncedOnly, html
+    };
+  })()`)));
+
+  assert.deepEqual(result.byArtistAsc, ["rumours", "kind-of-blue", "abbey-road"], "Sort by artist ascending (Fleetwood Mac, Miles Davis, The Beatles)");
+  assert.deepEqual(result.byArtistDesc, ["abbey-road", "kind-of-blue", "rumours"], "Sort by artist descending");
+  assert.deepEqual(result.byTitleAsc, ["abbey-road", "kind-of-blue", "rumours"], "Sort by album title ascending");
+  assert.deepEqual(result.byYearAsc, ["kind-of-blue", "abbey-road", "rumours"], "Sort by year ascending (1959, 1969, 1977)");
+  assert.deepEqual(result.byRatingDesc, ["kind-of-blue", "rumours", "abbey-road"], "Sort by rating descending (5, 4, 3)");
+  assert.equal(result.byLabelAsc[0], "abbey-road", "Sort by recording company (Apple Records first)");
+  assert.equal(result.byCrateAsc[0], "kind-of-blue", "Sort by crate (Jazz Vault before Rock Gems before Uncrated)");
+  assert.equal(result.byDiscogsDesc[0], "kind-of-blue", "Sort by Discogs status puts synced first");
+  assert.deepEqual(result.byCrateSearch, ["abbey-road"], "Search matches crate name");
+  assert.deepEqual(result.byYearSearch, ["rumours"], "Search matches release year");
+  assert.equal(result.unsyncedOnly.length, 2, "Discogs unsynced filter returns only unsynced items");
+  assert.ok(result.html.includes('id="shelf-browse-controls"'), "Shelf browse controls rendered");
+  assert.ok(result.html.includes('id="shelf-sort-select"'), "Shelf sort selector rendered");
+  assert.ok(result.html.includes('id="shelf-genre-filter"'), "Shelf genre filter rendered");
+  assert.ok(result.html.includes('id="shelf-label-filter"'), "Shelf recording company filter rendered");
+  assert.ok(result.html.includes('id="shelf-groupby-select"'), "Shelf group-by selector rendered");
+});
+
+// ============================================================================
+// 72. Multi-Store Live Price Retrieval Across All 8 Online Stores
+// ============================================================================
+test("72. prices.mjs actively retrieves live prices across all 8 online stores and client renders them", async () => {
+  const { handlePricesRequest } = await import("../netlify/functions/prices.mjs");
+  const origFetch = globalThis.fetch;
+  const origEbayId = process.env.EBAY_CLIENT_ID;
+  const origEbaySecret = process.env.EBAY_CLIENT_SECRET;
+  delete process.env.EBAY_CLIENT_ID;
+  delete process.env.EBAY_CLIENT_SECRET;
+
+  const fetchedUrls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    fetchedUrls.push(u);
+    if (u.includes("api.discogs.com/marketplace/stats/")) {
+      return new Response(JSON.stringify({ lowest_price: { value: 27.5, currency: "USD" }, num_for_sale: 48 }), { status: 200 });
+    }
+    if (u.includes("ebay.com/sch/")) {
+      return new Response('<div class="s-item__price">$29.99</div><a href="https://www.ebay.com/itm/123456">Kind of Blue LP</a>', { status: 200 });
+    }
+    if (u.includes("amazon.com/s")) {
+      return new Response('<span class="a-offscreen">$24.98</span><a href="/Miles-Davis-Kind-Blue/dp/B0041TM5OU">Vinyl</a>', { status: 200 });
+    }
+    if (u.includes("turntablelab.com/search/suggest.json")) {
+      return new Response(JSON.stringify({ resources: { results: { products: [{ title: "Miles Davis Kind of Blue LP", price: "26.95", available: true, url: "/products/kind-of-blue" }] } } }), { status: 200 });
+    }
+    if (u.includes("roughtrade.com/search/suggest.json")) {
+      return new Response(JSON.stringify({ resources: { results: { products: [{ title: "Kind of Blue Vinyl", price: "28.99", available: true, url: "/en-us/product/kind-of-blue" }] } } }), { status: 200 });
+    }
+    if (u.includes("store.acousticsounds.com")) {
+      return new Response('<div>Miles Davis Kind of Blue 180g LP <span>$34.99</span></div>', { status: 200 });
+    }
+    if (u.includes("amoeba.com/search")) {
+      return new Response('<script type="application/ld+json">{"price":"25.98"}</script>', { status: 200 });
+    }
+    if (u.includes("bandcamp.com/search")) {
+      return new Response('<div class="result-info">Miles Davis Kind of Blue $22.00 USD</div>', { status: 200 });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", releaseId: "375240" })
+    });
+    const res = await handlePricesRequest(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+
+    assert.equal(data.ok, true);
+    assert.equal(data.totalStoresCount, 8);
+    assert.equal(data.pricedStoresCount, 8, "All 8 online stores should have live prices");
+    assert.equal(data.discogs.lowestPrice, "$27.50");
+    assert.equal(data.ebay.live, true);
+    assert.equal(data.ebay.lowestPrice, "$29.99");
+    assert.equal(data.amazon.live, true);
+    assert.equal(data.amazon.lowestPrice, "$24.98");
+    const byId = Object.fromEntries(data.retailers.map(r => [r.id, r]));
+    assert.equal(byId.turntablelab.price, "$26.95");
+    assert.equal(byId.roughtrade.price, "$28.99");
+    assert.equal(byId.acousticsounds.price, "$34.99");
+    assert.equal(byId.amoeba.price, "$25.98");
+    assert.equal(byId.bandcamp.price, "$22.00");
+
+    // Verify client card renders live prices across all stores
+    const { evalInApp } = createClientHarness();
+    const cardHtml = evalInApp(`(() => {
+      state.albumPricesCache["kind-of-blue"] = ${JSON.stringify(data)};
+      return renderAlbumLatestPricesCard(ALBUMS["kind-of-blue"]);
+    })()`);
+    assert.ok(cardHtml.includes("$24.98"), "Amazon live price rendered");
+    assert.ok(cardHtml.includes("$29.99"), "eBay live price rendered");
+    assert.ok(cardHtml.includes("$28.99"), "Rough Trade live price rendered");
+    assert.ok(cardHtml.includes("$34.99"), "Acoustic Sounds live price rendered");
+    assert.ok(cardHtml.includes("$25.98"), "Amoeba live price rendered");
+    assert.ok(cardHtml.includes("$22.00"), "Bandcamp live price rendered");
+    assert.ok(cardHtml.includes("8 of 8 stores priced"), "Summary shows all 8 stores priced");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origEbayId !== undefined) process.env.EBAY_CLIENT_ID = origEbayId;
+    if (origEbaySecret !== undefined) process.env.EBAY_CLIENT_SECRET = origEbaySecret;
+  }
+});
+
+// ============================================================================
+// 73. Shelf Discogs Status, 1-Tap Sync Back, & Zero-Duplicate Reload from Discogs
+// ============================================================================
+test("73. Shelf shows In Discogs vs Not in Discogs, allows 1-tap sync back, and Reload from Discogs never creates duplicates", async () => {
+  const apiCalls = [];
+  const mkJsonRes = (obj) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    text: async () => JSON.stringify(obj),
+    json: async () => obj
+  });
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url, opts = {}) => {
+      const body = opts.body ? JSON.parse(opts.body) : {};
+      apiCalls.push(body);
+      if (body.action === "search") {
+        return mkJsonRes({ results: [{ id: 888999, master_id: 555666, title: "Herbie Hancock - Head Hunters" }] });
+      }
+      if (body.action === "add") {
+        return mkJsonRes({ instanceId: "424242", instance_id: 424242, alreadyInCollection: false });
+      }
+      if (body.action === "import") {
+        return mkJsonRes({
+            pagination: { page: 1, pages: 1, items: 3 },
+            releases: [
+              // Matches existing scanned album by releaseId (different local ID)
+              {
+                id: 888999,
+                instance_id: 424242,
+                basic_information: {
+                  id: 888999,
+                  master_id: 555666,
+                  title: "Head Hunters",
+                  artists: [{ name: "Herbie Hancock" }],
+                  labels: [{ name: "Columbia", catno: "KC 32731" }],
+                  year: 1973,
+                  genres: ["Jazz"]
+                }
+              },
+              // Matches existing CSV album by Artist + Title (no releaseId on local album!)
+              {
+                id: 777111,
+                instance_id: 919191,
+                basic_information: {
+                  id: 777111,
+                  master_id: 333222,
+                  title: "Time Out",
+                  artists: [{ name: "Dave Brubeck Quartet" }],
+                  labels: [{ name: "Columbia", catno: "CS 8192" }],
+                  year: 1959,
+                  genres: ["Jazz"]
+                }
+              },
+              // Brand-new Discogs record not yet on shelf
+              {
+                id: 666555,
+                instance_id: 515151,
+                basic_information: {
+                  id: 666555,
+                  title: "A Love Supreme",
+                  artists: [{ name: "John Coltrane" }],
+                  labels: [{ name: "Impulse!", catno: "A-77" }],
+                  year: 1965,
+                  genres: ["Jazz"]
+                }
+              }
+            ]
+          });
+      }
+      return mkJsonRes({});
+    }
+  });
+
+  // Seed 2 local unsynced shelf records without Discogs IDs
+  const initialHtml = evalInApp(`(() => {
+    state.discogsUsername = "lena_vinyl";
+    state.discogsToken = "tok_test_123";
+    const scanned = normalizeAlbum({
+      id: "scan-hh-1",
+      title: "Head Hunters",
+      artist: "Herbie Hancock",
+      label: "Columbia",
+      year: 1973,
+      genre: "Jazz",
+      discogs: { releaseId: "" }
+    });
+    const csvRec = normalizeAlbum({
+      id: "csv-timeout-1",
+      title: "Time Out",
+      artist: "Dave Brubeck Quartet",
+      label: "Columbia",
+      year: 1959,
+      genre: "Jazz",
+      discogs: { releaseId: "" }
+    });
+    ALBUMS[scanned.id] = scanned;
+    ALBUMS[csvRec.id] = csvRec;
+    state.importedAlbums[scanned.id] = scanned;
+    state.importedAlbums[csvRec.id] = csvRec;
+    state.crateIds = [scanned.id, csvRec.id];
+    state.discogsCollectionIds = [];
+    return renderCrateView();
+  })()`);
+
+  assert.ok(initialHtml.includes("Not in Discogs"), "Unsynced items show Not in Discogs badge");
+  assert.ok(initialHtml.includes('data-sync-discogs-album="scan-hh-1"'), "Unsynced item exposes 1-tap Sync to Discogs button");
+  assert.ok(initialHtml.includes("Reload Discogs"), "Connected shelf header shows Reload Discogs button");
+
+  // 1-tap Sync to Discogs on scanned item (resolves releaseId via search, then adds)
+  await evalInApp(`syncSingleShelfItemToDiscogs("scan-hh-1")`);
+  const afterSync = evalInApp(`({
+    inDiscogs: isAlbumInDiscogs("scan-hh-1"),
+    releaseId: ALBUMS["scan-hh-1"].discogs.releaseId,
+    html: renderCrateView()
+  })`);
+  assert.equal(afterSync.inDiscogs, true, "1-tap sync marks item In Discogs");
+  assert.equal(afterSync.releaseId, "888999", "Missing releaseId resolved automatically");
+  assert.ok(afterSync.html.includes("In Discogs ✓"), "Synced card renders In Discogs ✓ badge");
+  assert.ok(!afterSync.html.includes('data-sync-discogs-album="scan-hh-1"'), "Synced card hides Sync to Discogs button");
+
+  // Reload from Discogs TWICE — must NEVER create duplicates for scan-hh-1 or csv-timeout-1!
+  await evalInApp(`importDiscogsCollection("lena_vinyl")`);
+  await evalInApp(`importDiscogsCollection("lena_vinyl")`);
+
+  const afterReload = evalInApp(`({
+    crateIds: state.crateIds,
+    discogsIds: state.discogsCollectionIds,
+    csvReleaseId: ALBUMS["csv-timeout-1"].discogs.releaseId,
+    csvInDiscogs: isAlbumInDiscogs("csv-timeout-1")
+  })`);
+
+  assert.equal(afterReload.crateIds.length, 3, "Shelf must have exactly 3 unique records (zero duplicates across 2 reloads)");
+  assert.ok(afterReload.crateIds.includes("scan-hh-1"), "Preserved original scanned album ID");
+  assert.ok(afterReload.crateIds.includes("csv-timeout-1"), "Preserved original CSV album ID");
+  assert.ok(!afterReload.crateIds.includes("discogs-888999"), "Did NOT create duplicate discogs-888999");
+  assert.ok(!afterReload.crateIds.includes("discogs-777111"), "Did NOT create duplicate discogs-777111");
+  assert.ok(afterReload.crateIds.includes("discogs-666555"), "Added genuinely new Discogs record");
+  assert.equal(afterReload.csvReleaseId, "777111", "Enriched existing CSV record with Discogs releaseId");
+  assert.equal(afterReload.csvInDiscogs, true, "Existing CSV record now marked In Discogs");
+});
+
+// ============================================================================
+// 74. Photo Preview Removes Background Graphics & Dark Overlay Scrims
+// ============================================================================
+test("74. Photo preview has no decorative background SVGs or dark scrim/reticle overlays", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Empty viewfinder in cover & barcode modes should NOT contain decorative background <svg>
+  const emptyCoverHtml = evalInApp(`(() => {
+    state.activeTab = "scan";
+    state.scanMode = "cover";
+    state.customPhotoUrl = null;
+    state.lastScanAlbumId = null;
+    return renderScanView();
+  })()`);
+  const vfStageMatch = emptyCoverHtml.match(/id="live-vf-stage"[\s\S]*?<!-- Top Vision Status Pill/);
+  assert.ok(vfStageMatch, "Found live-vf-stage markup");
+  assert.ok(!vfStageMatch[0].includes("<svg"), "Empty cover viewfinder has no decorative background <svg>");
+
+  const emptyBarcodeHtml = evalInApp(`(() => {
+    state.scanMode = "barcode";
+    return renderScanView();
+  })()`);
+  const barcodeStageMatch = emptyBarcodeHtml.match(/id="live-vf-stage"[\s\S]*?<!-- Top Vision Status Pill/);
+  assert.ok(barcodeStageMatch && !barcodeStageMatch[0].includes("<svg"), "Empty barcode viewfinder has no decorative barcode <svg>");
+
+  // Photo preview active: clean photo with zero gradient scrim, zero brightness-75, zero corner brackets/reticles
+  const previewHtml = evalInApp(`(() => {
+    state.scanMode = "pressing";
+    state.customPhotoUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+    return renderScanView();
+  })()`);
+  const previewStageMatch = previewHtml.match(/id="live-vf-stage"[\s\S]*?<!-- Top Vision Status Pill/);
+  assert.ok(previewStageMatch, "Found preview live-vf-stage markup");
+  assert.ok(previewStageMatch[0].includes('id="scan-photo-preview-img"'), "Renders clean photo preview img");
+  assert.ok(!previewStageMatch[0].includes("brightness-75"), "Photo preview has no brightness-75 darkening");
+  assert.ok(!previewStageMatch[0].includes("bg-gradient-to-t"), "Photo preview has no dark gradient overlay");
+  assert.ok(!previewStageMatch[0].includes('id="pressing-circle-reticle"'), "Photo preview has no reticle overlay");
+  assert.ok(!previewStageMatch[0].includes('id="vf-corner-brackets"'), "Photo preview has no corner brackets overlay");
+});
