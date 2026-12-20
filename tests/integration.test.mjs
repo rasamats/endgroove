@@ -6357,3 +6357,36 @@ test("88. Community rename, Feed Clear & Jump to Latest controls, and ownership-
   assert.equal(json.posts.length, 1, "Other collectors' posts must remain intact");
   assert.equal(json.posts[0].username, "maya");
 });
+
+test("89. My Shelf supports iTunes-style Crate view with swipable 3D record sleeves, scrubber, and Open Record", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    ALBUMS["cv1"] = { id: "cv1", title: "Kind of Blue", artist: "Miles Davis", year: 1959, label: "Columbia", cover: "" };
+    ALBUMS["cv2"] = { id: "cv2", title: "Blue Train", artist: "John Coltrane", year: 1957, label: "Blue Note", cover: "" };
+    ALBUMS["cv3"] = { id: "cv3", title: "Time Out", artist: "Dave Brubeck", year: 1959, label: "Columbia", cover: "" };
+    state.crateIds = ["cv1", "cv2", "cv3"];
+    state.activeTab = "crate";
+    state.crateViewMode = "list";
+    render();
+  `);
+  const listHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(listHtml.includes('id="shelf-view-mode-toggle"'), "Shelf must include List | Crate view toggle");
+  assert.ok(!listHtml.includes('id="shelf-crate-flow"'), "Crate flow should not render while in List mode");
+
+  evalInApp(`
+    state.crateViewMode = "crate";
+    state.crateCoverIndex = 0;
+    render();
+  `);
+  const crateHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(crateHtml.includes('id="shelf-crate-flow"'), "Crate flow stage must render in Crate mode");
+  assert.ok(crateHtml.includes('id="shelf-crate-scrubber"'), "Crate flow must include scrubber slider");
+  assert.ok(crateHtml.includes('class="crate-sleeve is-center"'), "First sleeve must be centered");
+  assert.ok(crateHtml.includes("Kind of Blue"), "Caption must display centered album title");
+
+  evalInApp(`applyCrateFlowIndex(2, getFilteredAndSortedShelfAlbums());`);
+  assert.equal(evalInApp(`state.crateCoverIndex`), 2);
+  assert.equal(evalInApp(`document.getElementById("shelf-crate-title").textContent`), "Time Out");
+  assert.equal(evalInApp(`document.getElementById("shelf-crate-counter").textContent`), "3 / 3");
+  assert.equal(evalInApp(`document.getElementById("shelf-crate-open-btn").dataset.openRecord`), "cv3");
+});
