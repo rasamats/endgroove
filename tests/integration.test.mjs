@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { TEST_ALBUMS_SCRIPT } from "./fixtures/test-albums.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -17,7 +18,7 @@ const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"),
  * Boot Endgroove's inline client script inside an isolated VM with a strict
  * mock fetch firewall — ZERO real network calls or Discogs writes can occur.
  */
-function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app", search = "", hash = "", initialStorage = null } = {}) {
+function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol = "https:", hostname = "endgroove.netlify.app", search = "", hash = "", initialStorage = null, seedTestFixtures = false } = {}) {
   const m = htmlSource.match(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/);
   assert.ok(m, "index.html must contain the main inline script block");
 
@@ -116,7 +117,24 @@ function createClientHarness({ htmlSource = INDEX_HTML, fetchHandler, protocol =
   };
   ctx.window.document = ctx.document;
   vm.createContext(ctx);
-  vm.runInContext(m[1], ctx);
+  const scriptToRun = seedTestFixtures
+    ? m[1].replace(
+        "const ALBUM_TRANSLATIONS = {};",
+        "const ALBUM_TRANSLATIONS = {};\n" + TEST_ALBUMS_SCRIPT + `
+      function addSampleClassicsToCrate(ids) {
+        const validIds = (ids || []).filter(id => Boolean(ALBUMS[id]));
+        let added = 0;
+        validIds.forEach(id => {
+          if (!state.crateIds.includes(id)) { state.crateIds.push(id); added += 1; }
+        });
+        persistCrate();
+        render();
+        return added;
+      }
+    `
+      )
+    : m[1];
+  vm.runInContext(scriptToRun, ctx);
 
   return {
     ctx,
@@ -145,65 +163,38 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
 
   const crateHtml = evalInApp(`renderCrateView()`);
   assert.ok(!crateHtml.includes("load-demo-shelf-btn"), "Crate must not expose old Load 3 Demo LPs button");
-  assert.ok(crateHtml.includes("empty-open-samples-btn"), "Empty crate should link to Settings Sample Classic LPs");
+  assert.ok(!crateHtml.includes("empty-open-samples-btn"), "Empty crate must not show Sample Classic LPs button");
+  assert.ok(!scanHtml.includes("scan-open-samples-btn"), "Scan view must not show Sample Classics shortcut");
 
   const storyHtml = evalInApp(`renderStoryView()`);
   assert.ok(storyHtml.includes("No record selected yet"), "Story tab should render a clean empty state when nothing is selected");
   assert.ok(!storyHtml.includes(">undefined<"), "Empty Story state must not leak undefined");
 });
 
-test("Settings offers 10 selectable classic albums; chosen classics appear in My Crate and open full Story", () => {
+test("Production app ships with zero test collectors, zero seeded feed posts, and zero test albums", () => {
   const { evalInApp } = createClientHarness();
 
-  const classicIds = evalInApp(`CLASSIC_ALBUM_IDS`);
-  assert.equal(classicIds.length, 10, "Settings Sample Classic LPs catalog must contain 10 curated classics");
+  assert.equal(evalInApp(`Object.keys(ALBUMS).length`), 0, "ALBUMS must start with zero hardcoded test albums");
+  assert.equal(evalInApp(`ALBUM_ORDER.length`), 0, "ALBUM_ORDER must be empty in production");
+  assert.equal(evalInApp(`CLASSIC_ALBUM_IDS.length`), 0, "CLASSIC_ALBUM_IDS must be empty in production");
+  assert.equal(evalInApp(`COMMUNITY_COLLECTORS.length`), 0, "COMMUNITY_COLLECTORS must contain zero test collectors");
+  assert.equal(evalInApp(`getAllSocialPosts().length`), 0, "Social feed must contain zero seeded test posts");
+  assert.equal(evalInApp(`getSocialDirectoryUsers().length`), 0, "Collector directory must contain zero test collectors");
 
   const settingsHtml = evalInApp(`renderSettingsView()`);
-  assert.ok(settingsHtml.includes("settings-sample-classics"), "Settings must render Sample Classic LPs section");
-  for (const id of classicIds) {
-    assert.ok(settingsHtml.includes(`data-sample-id="${id}"`), `Settings must list classic sample '${id}'`);
-  }
+  assert.ok(!settingsHtml.includes("settings-sample-classics"), "Settings must not render Sample Classic LPs section");
 
-  // User picks 3 classics from the 10-album list and adds them to My Crate
-  evalInApp(`
-    toggleSampleClassicDraft("ok-computer");
-    toggleSampleClassicDraft("a-love-supreme");
-    toggleSampleClassicDraft("remain-in-light");
-  `);
-  assert.deepEqual(
-    Array.from(evalInApp(`state.sampleClassicDraftIds`)),
-    ["ok-computer", "a-love-supreme", "remain-in-light"],
-    "Selected draft classics must track user choices"
-  );
+  const storyHtml = evalInApp(`renderStoryView()`);
+  assert.ok(!storyHtml.includes("story-empty-samples"), "Record empty state must not render Sample Classics button");
 
-  const addedCount = evalInApp(`addSampleClassicsToCrate(state.sampleClassicDraftIds)`);
-  assert.equal(addedCount, 3, "Must add all 3 chosen classic LPs");
-  assert.deepEqual(
-    Array.from(evalInApp(`state.crateIds`)),
-    ["ok-computer", "a-love-supreme", "remain-in-light"],
-    "Chosen classic albums must appear in My Crate"
-  );
+  const socialFeedHtml = evalInApp(`state.socialSection = "feed"; renderSocialView();`);
+  assert.ok(socialFeedHtml.includes("No shared albums yet"), "Empty social feed must show clean empty state");
+  assert.ok(!socialFeedHtml.includes("bluenote_maya"), "Social feed must not show test collector bluenote_maya");
+  assert.ok(!socialFeedHtml.includes("crate_digger_leo"), "Social feed must not show test collector crate_digger_leo");
 
-  const crateHtml = evalInApp(`renderCrateView()`);
-  assert.ok(crateHtml.includes("OK Computer"), "My Crate must show OK Computer");
-  assert.ok(crateHtml.includes("A Love Supreme"), "My Crate must show A Love Supreme");
-  assert.ok(crateHtml.includes("Remain in Light"), "My Crate must show Remain in Light");
-
-  // Click one of the added classics in My Crate -> navigates to Story tab cleanly across all 4 sections
-  evalInApp(`openAlbumStory("a-love-supreme")`);
-  assert.equal(evalInApp(`state.activeTab`), "story");
-  assert.equal(evalInApp(`state.selectedAlbumId`), "a-love-supreme");
-  for (const sec of ["story", "personnel", "pressing", "discogs"]) {
-    const out = evalInApp(`state.storySection = "${sec}"; renderStoryView();`);
-    assert.ok(out.includes("A Love Supreme"), `Story section '${sec}' must render A Love Supreme`);
-    assert.ok(!out.includes(">undefined<"), `Story section '${sec}' must not leak undefined`);
-    assert.ok(!out.includes(">NaN<"), `Story section '${sec}' must not leak NaN`);
-  }
-
-  // Removing sample classics clears them cleanly
-  const removedCount = evalInApp(`removeSampleClassicsFromCrate()`);
-  assert.equal(removedCount, 3, "removeSampleClassicsFromCrate must remove all 3 sample classics");
-  assert.equal(evalInApp(`state.crateIds.length`), 0);
+  const socialPeopleHtml = evalInApp(`state.socialSection = "people"; renderSocialView();`);
+  assert.ok(socialPeopleHtml.includes("No matching public collectors"), "Empty collector directory must show clean empty state");
+  assert.ok(!socialPeopleHtml.includes("tokyo_wax_kenji"), "Collector directory must not show test collector tokyo_wax_kenji");
 });
 
 // ============================================================================
@@ -381,7 +372,7 @@ test("Crate click on Discogs-imported record opens Story tab cleanly across all 
 // 4. Multilingual Story & UI Translation Across All 10 Curated Classics & 8 Languages
 // ============================================================================
 test("All 10 curated classic albums render across all 4 Story tabs and all 8 bundled languages without errors", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   const langs = ["en", "ru", "es", "fr", "de", "it", "pt", "ja"];
   const albumIds = evalInApp(`ALBUM_ORDER`);
   assert.equal(albumIds.length, 10, "ALBUM_ORDER must include all 10 curated classics");
@@ -412,7 +403,7 @@ test("All 10 curated classic albums render across all 4 Story tabs and all 8 bun
 // ============================================================================
 test("Single Discogs Collection sync sends exact proxy payloads without touching live Discogs", async () => {
   const proxyCalls = [];
-  const { evalInApp } = createClientHarness({
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true, 
     fetchHandler: async (url, options) => {
       if (url === "/.netlify/functions/discogs") {
         const body = JSON.parse(options.body);
@@ -621,7 +612,7 @@ test("Day theme covers all translucent zinc backgrounds and language buttons wit
 });
 
 test("Apple Music links avoid broken iOS /us/search fallback for all 10 curated classic albums", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   const ids = evalInApp(`CLASSIC_ALBUM_IDS`);
   assert.equal(ids.length, 10);
   for (const id of ids) {
@@ -684,7 +675,7 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
 
 test("Track Play links include Apple Music autoplay=true and resolve Spotify direct ?go=1 autoplay via stream-resolve.mjs", async () => {
   // 1. Verify Apple Music track hydration appends autoplay=true onto ?i=<songId>
-  const { evalInApp } = createClientHarness({
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true, 
     fetchHandler: async (url, options) => {
       if (url.startsWith("https://itunes.apple.com/lookup?id=268443092")) {
         return {
@@ -789,7 +780,7 @@ test("Track Play links include Apple Music autoplay=true and resolve Spotify dir
 // 9. My Shelf Rename & Genre Crates (Create, Move, Bulk Move, Filter, Delete)
 // ============================================================================
 test("Tab and views use My Shelf; users can create/delete crates and move albums between crates", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   // Verify renamed to My Shelf
   assert.equal(evalInApp(`I18N.en.tabCrate`), "My Shelf");
@@ -842,7 +833,7 @@ test("Tab and views use My Shelf; users can create/delete crates and move albums
 // 10. Internal 1–5 Black Vinyl Record Ratings (Local + User Persistence, Zero Discogs Writes)
 // ============================================================================
 test("Albums support private 1-5 black vinyl record ratings persisted per user without writing to Discogs", () => {
-  const { evalInApp, recordedRequests } = createClientHarness();
+  const { evalInApp, recordedRequests } = createClientHarness({ seedTestFixtures: true });
 
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue", "a-love-supreme"])`);
   assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 0, "Unrated album starts at 0");
@@ -1103,7 +1094,13 @@ test("Settings allows users to toggle Public Profile on/off, persists state, and
 // 15. Social Network Tab: Find Collectors, Follow, View Public Shelves & Share Albums
 // ============================================================================
 test("Social tab lets users find collectors, follow/view public shelves, and share albums without writing to Discogs", async () => {
-  const { evalInApp, recordedRequests } = createClientHarness();
+  const { evalInApp, recordedRequests } = createClientHarness({ seedTestFixtures: true });
+  evalInApp(`
+    state.publicDirectoryUsers = [
+      { username: "real_maya", nickname: "Maya Lin", bio: "Jazz collector", profilePublic: true, crateNames: ["Bebop", "Jazz"], recordCount: 2, albumIds: ["kind-of-blue", "a-love-supreme"], albumRatings: { "kind-of-blue": 5, "a-love-supreme": 5 } },
+      { username: "real_leo", nickname: "Leo Vance", bio: "Soul collector", profilePublic: true, crateNames: ["Soul", "Rock"], recordCount: 1, albumIds: ["whats-going-on"], albumRatings: { "whats-going-on": 5 } }
+    ];
+  `);
 
   // Bottom navigation includes Social tab
   assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
@@ -1124,17 +1121,17 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
   assert.ok(feedHtml.includes("@jazz_fan"), "Shared post must show sharing user's handle");
   assert.ok(feedHtml.includes("5/5"), "Shared post must display attached 1-5 black vinyl rating");
 
-  // Switch to Find Collectors, search by genre ("bebop") & follow @bluenote_maya
+  // Switch to Find Collectors, search by genre ("bebop") & follow @real_maya
   const peopleHtml = evalInApp(`state.socialSection = "people"; state.socialSearchQuery = "bebop"; renderSocialView();`);
-  assert.ok(peopleHtml.includes("@bluenote_maya"), "Collector search for bebop must match @bluenote_maya");
-  assert.ok(!peopleHtml.includes("@crate_digger_leo"), "Collector search for bebop must filter out non-matching collectors");
+  assert.ok(peopleHtml.includes("@real_maya"), "Collector search for bebop must match @real_maya");
+  assert.ok(!peopleHtml.includes("@real_leo"), "Collector search for bebop must filter out non-matching collectors");
 
-  const followed = evalInApp(`toggleFollowUser("bluenote_maya")`);
+  const followed = evalInApp(`toggleFollowUser("real_maya")`);
   assert.equal(followed, true);
-  assert.ok(Array.from(evalInApp(`state.following`)).includes("bluenote_maya"), "Follow state must be tracked");
+  assert.ok(Array.from(evalInApp(`state.following`)).includes("real_maya"), "Follow state must be tracked");
 
-  // Open @bluenote_maya's public shelf and verify records appear
-  await evalInApp(`state.socialSearchQuery = ""; openPublicUserProfile("bluenote_maya")`);
+  // Open @real_maya's public shelf and verify records appear
+  await evalInApp(`state.socialSearchQuery = ""; openPublicUserProfile("real_maya")`);
   const drawerHtml = evalInApp(`renderSocialView()`);
   assert.ok(drawerHtml.includes('id="public-profile-drawer"'), "Viewing a public collector must open public shelf drawer");
   assert.ok(drawerHtml.includes("A Love Supreme"), "Public collector shelf must list their albums");
@@ -1175,7 +1172,7 @@ test("Label & Deadwax viewfinder removes yellow corner brackets and displays cir
 // 17. Search Fields Autocomplete (Local + Shelf + Live Discogs Suggest Proxy)
 // ============================================================================
 test("Search fields support autocomplete across all 6 inputs and discogs.mjs suggest action", async () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   // Add a curated classic so shelf-first suggestions also appear
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"])`);
@@ -1535,7 +1532,7 @@ test("Settings groups user accounts, shows Discogs key guide, and opens Send Fee
 // 22. Album Latest Vinyl Prices (Discogs, eBay, Amazon, Major Vinyl Retailers)
 // ============================================================================
 test("Album Story displays Latest Vinyl Prices card and prices.mjs fetches live Discogs/retailer data (mocked)", async () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); state.selectedAlbumId = "kind-of-blue"; state.activeTab = "story"; state.storySection = "pressing";`);
 
   const storyHtml = evalInApp(`renderStoryView()`);
@@ -2130,7 +2127,7 @@ test("prices.mjs supports live eBay Browse API, Discogs search fallback, gracefu
 
     // 3. Client loadAlbumPrices() fetches live payload, caches it, and renders live prices on Album Story view
     let priceCalls = 0;
-    const { evalInApp } = createClientHarness({
+    const { evalInApp } = createClientHarness({ seedTestFixtures: true, 
       fetchHandler: async (url) => {
         if (String(url).includes("/.netlify/functions/prices")) {
           priceCalls++;
@@ -3934,7 +3931,7 @@ test("Discogs sync prevents sending duplicates back to Discogs on both server an
     return { ok: false, status: 404, json: async () => ({}) };
   };
 
-  const { evalInApp, ctx } = createClientHarness({
+  const { evalInApp, ctx } = createClientHarness({ seedTestFixtures: true, 
     fetchHandler: clientFetch
   });
   ctx.window.__ENDGROOVE_TEST_FAST_TIMERS__ = true;
@@ -3978,7 +3975,7 @@ test("Discogs sync prevents sending duplicates back to Discogs on both server an
 // 59. Export Shelf to CSV & Round-Trip Import CSV with Deduplication
 // ============================================================================
 test("Export Shelf to CSV produces UTF-8 BOM RFC-4180 CSV with Crates/Ratings and round-trip imports without duplicates", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   const exported = evalInApp(`
     (() => {
@@ -4019,7 +4016,7 @@ test("Export Shelf to CSV produces UTF-8 BOM RFC-4180 CSV with Crates/Ratings an
   assert.ok(exported.csv.includes('"Late Night Jazz"'));
 
   // Import into a brand-new empty shelf harness
-  const { evalInApp: evalFresh } = createClientHarness();
+  const { evalInApp: evalFresh } = createClientHarness({ seedTestFixtures: true });
   const reimported = evalFresh(`
     (() => {
       state.crateIds = [];
@@ -4067,7 +4064,7 @@ test("Export Shelf to CSV produces UTF-8 BOM RFC-4180 CSV with Crates/Ratings an
 // 60. Import Official Discogs Collection CSV + My Shelf & Settings CSV UI Controls
 // ============================================================================
 test("Import official Discogs Collection CSV matches classics, creates crates, restores ratings, and exposes CSV UI controls", () => {
-  const { evalInApp, elements } = createClientHarness();
+  const { evalInApp, elements } = createClientHarness({ seedTestFixtures: true });
 
   const discogsCsv = [
     "Catalog#,Artist,Title,Label,Format,Rating,Released,release_id,CollectionFolder,Date Added,Collection Media Condition,Collection Sleeve Condition,Collection Notes",
@@ -4383,7 +4380,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
 
   // --- Part A: Sender creates links (curated classic -> ?album=, cloud album -> ?share=, offline -> #album=) ---
   let postedShareBody = null;
-  const sender = createClientHarness({
+  const sender = createClientHarness({ seedTestFixtures: true, 
     fetchHandler: async (url, opts) => {
       if (url === "/.netlify/functions/social" && (opts.method || "").toUpperCase() === "POST") {
         postedShareBody = JSON.parse(opts.body);
@@ -4451,7 +4448,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   });
 
   let priceFetchCalled = false;
-  const recipientCloud = createClientHarness({
+  const recipientCloud = createClientHarness({ seedTestFixtures: true, 
     search: "?share=ShrAbc1234",
     initialStorage: { [recipientShelfKey]: recipientInitialShelf },
     fetchHandler: async (url) => {
@@ -4517,7 +4514,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   const hashPart = senderOut.fallbackHashUrl.slice(senderOut.fallbackHashUrl.indexOf("#album="));
   let storyEnrichCalled = false;
   let releaseEnrichCalled = false;
-  const recipientHash = createClientHarness({
+  const recipientHash = createClientHarness({ seedTestFixtures: true, 
     hash: hashPart,
     initialStorage: { [recipientShelfKey]: recipientInitialShelf },
     fetchHandler: async (url, opts) => {
@@ -4586,7 +4583,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   assert.equal(recHashState.cover, "https://i.discogs.com/black-focus.jpg");
 
   // --- Part D: Recipient opens curated classic ?album=kind-of-blue&by=Lena&r=5 ---
-  const recipientClassic = createClientHarness({
+  const recipientClassic = createClientHarness({ seedTestFixtures: true, 
     search: "?album=kind-of-blue&by=Lena&r=5&n=Desert+island+record",
     initialStorage: { [recipientShelfKey]: recipientInitialShelf },
     fetchHandler: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
@@ -5104,7 +5101,7 @@ test("68. Native Android app project, adaptive icons, PWA service worker, CI, an
   assert.ok(webManifest.icons.some((i) => i.src === "/icon-512.png" && i.sizes === "512x512"));
 
   // Verify web-side EndgrooveAndroid bridge integration for CSV export & native share
-  const { ctx, evalInApp } = createClientHarness();
+  const { ctx, evalInApp } = createClientHarness({ seedTestFixtures: true });
   const bridgeCalls = [];
   ctx.window.EndgrooveAndroid = {
     getVersion: () => "1.0.0",
@@ -5224,7 +5221,7 @@ test("70. Settings offers Small/Medium/Large/XL font size choices that update ro
 // 71. My Shelf Search, Sort (All Fields), Filters, and Group By Browse
 // ============================================================================
 test("71. My Shelf supports full-field search, sorting by every metadata attribute, filters, and group-by browse", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   const result = JSON.parse(JSON.stringify(evalInApp(`(() => {
     // Add 3 curated classics with varied artist, title, genre, label, year, rating, country, catalogNo, crate, discogs
@@ -5372,7 +5369,7 @@ test("72. prices.mjs actively retrieves live prices across all 8 online stores a
     assert.equal(byId.bandcamp.price, "$22.00");
 
     // Verify client card renders live prices across all stores
-    const { evalInApp } = createClientHarness();
+    const { evalInApp } = createClientHarness({ seedTestFixtures: true });
     const cardHtml = evalInApp(`(() => {
       state.albumPricesCache["kind-of-blue"] = ${JSON.stringify(data)};
       return renderAlbumLatestPricesCard(ALBUMS["kind-of-blue"]);
@@ -5667,7 +5664,7 @@ test("76. Large and XL font sizes disable title truncation across Shelf, Friend'
   assert.ok(htmlSrc.includes("overflow: visible !important;"), "Large/XL rule prevents clipped overflow");
   assert.ok(htmlSrc.includes("text-overflow: clip !important;"), "Large/XL rule disables ellipsis truncation");
 
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     applyFontSize("xlarge");
     state.activeTab = "crate";
@@ -5682,7 +5679,7 @@ test("76. Large and XL font sizes disable title truncation across Shelf, Friend'
 // 77. Friend's Shelf View Supports Full Search, Sort, Filter & Group By Controls
 // ============================================================================
 test("77. Friend's Shelf drawer supports search, sort by all metadata fields, Asc/Desc, crate/genre/label filters, and Group By", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "social";
     state.viewingPublicProfile = {
@@ -5764,7 +5761,7 @@ test("77. Friend's Shelf drawer supports search, sort by all metadata fields, As
 // 78. Pressing Tab Displays Issue Value, Latest Vinyl Prices & Best Pressings to Hunt
 // ============================================================================
 test("78. Record Pressing tab displays Issue Value, Latest Vinyl Prices, and Best Pressings to Hunt", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "story";
     state.selectedAlbumId = "kind-of-blue";
@@ -5785,7 +5782,7 @@ test("78. Record Pressing tab displays Issue Value, Latest Vinyl Prices, and Bes
 // 79. Sort by Audiophile Value & Historic Value (My Shelf & Friend's Shelf)
 // ============================================================================
 test("79. My Shelf and Friend's Shelf support sorting by Audiophile Value and Historic Value", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
     state.crateIds = ["rumours", "kind-of-blue", "dark-side"];
@@ -5919,7 +5916,7 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
 // 81. Add to Discogs ONLY Works With Items That Are NOT on Discogs
 // ============================================================================
 test("81. Add to Discogs button disables when all items are synced and strictly skips already-synced items", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
     state.crateIds = ["kind-of-blue", "rumours"];
@@ -5944,7 +5941,7 @@ test("81. Add to Discogs button disables when all items are synced and strictly 
 // 82. Auto-Assign Albums to Crates (1-Tap Button + Settings Toggle)
 // ============================================================================
 test("82. Auto-Assign Crates creates/matches genre crates and Settings toggle auto-assigns new albums", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
     state.crates = [];
@@ -5973,7 +5970,7 @@ test("82. Auto-Assign Crates creates/matches genre crates and Settings toggle au
 // 83. Bulk Edit of Shelf (Crate, Rating, Genre, Label, Year, Country & Remove)
 // ============================================================================
 test("83. My Shelf Bulk Edit updates crate, rating, and metadata across selected albums and supports bulk remove", () => {
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
     state.crateIds = ["kind-of-blue", "rumours", "dark-side"];
@@ -6063,7 +6060,7 @@ test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays
   const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   assert.ok(htmlSrc.includes('data-i18n="tabStory">Record</span>'), "Main bottom nav tab is labeled Record");
 
-  const { evalInApp } = createClientHarness();
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   // 1. Square viewfinder both idle and live
   evalInApp(`state.activeTab = "scan"; state.scanMode = "cover"; state.cameraLive = false; render();`);
