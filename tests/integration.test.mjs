@@ -6389,6 +6389,20 @@ test("89. My Shelf supports iTunes-style Crate view with swipable 3D record slee
   assert.equal(evalInApp(`document.getElementById("shelf-crate-title").textContent`), "Time Out");
   assert.equal(evalInApp(`document.getElementById("shelf-crate-counter").textContent`), "3 / 3");
   assert.equal(evalInApp(`document.getElementById("shelf-crate-open-btn").dataset.openRecord`), "cv3");
+
+  // Large collection virtualization: must cap DOM sleeves to <= 9 (center +- 4) to prevent iOS Safari GPU OOM crashes
+  evalInApp(`
+    state.crateIds = [];
+    for (let i = 0; i < 400; i++) {
+      const id = "big_" + i;
+      ALBUMS[id] = { id, title: "LP " + i, artist: "Artist " + i, year: 1970, label: "Label", cover: "" };
+      state.crateIds.push(id);
+    }
+    state.crateCoverIndex = 120;
+    render();
+  `);
+  const sleeveCount = evalInApp(`document.querySelectorAll("#shelf-crate-stage .crate-sleeve").length`);
+  assert.ok(sleeveCount <= 9, "Virtualized Crate view must render at most 9 sleeves in DOM, got " + sleeveCount);
 });
 
 test("90. On-device BarcodeDetector runs before server AI in barcode mode and avoids Gemini call when decoded", async () => {
