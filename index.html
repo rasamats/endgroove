@@ -190,6 +190,11 @@
     body.theme-day .bg-black\/70 {
       background-color: #eef1f6 !important;
     }
+    body.theme-day .edit-post-note-input {
+      background-color: #ffffff !important;
+      border-color: #d7dee8 !important;
+      color: #18181b !important;
+    }
     body.theme-day #social-share-note-input {
       background-color: #ffffff !important;
       border-color: #d7dee8 !important;
@@ -453,7 +458,7 @@
     <!-- iOS Bottom Tab Bar -->
     <nav class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="scan-line" class="w-5 h-5"></i>
+        <i data-lucide="camera" class="w-5 h-5"></i>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
       </button>
       <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
@@ -928,6 +933,8 @@
       socialFilterFollowingOnly: false,
       following: [], // array of lowercase handles
       sharedFeed: [], // shared album posts
+      editingPostId: null,
+      editingPostNote: "",
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
       viewingPublicProfile: null, // { username, bio, crateNames, crates, albumIds, albumRatings, albumCrateMap, importedAlbums }
       friendShelfQuery: "",
@@ -7056,6 +7063,109 @@
       return false;
     }
 
+    async function inviteToNetwork() {
+      const origin = (typeof window !== "undefined" && window.location && /^https?:/i.test(window.location.origin))
+        ? window.location.origin
+        : "https://endgroove.netlify.app";
+      const inviteUrl = state.profilePublic && state.username
+        ? getPublicProfileUrl()
+        : `${origin}/`;
+      const text = "Join me on Endgroove to scan vinyl records, browse shelves, and compare pressings.";
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: "Join me on Endgroove", text, url: inviteUrl });
+          return { shared: true, url: inviteUrl };
+        } catch (err) {
+          if (err && err.name === "AbortError") return { cancelled: true, url: inviteUrl };
+        }
+      }
+      copyText(`${text} ${inviteUrl}`, "Invite link copied to clipboard");
+      return { copied: true, url: inviteUrl };
+    }
+
+    async function updateSocialPost(postId, rawNote) {
+      const cleanId = String(postId || "").trim();
+      if (!cleanId) return null;
+      const note = String(rawNote || "").trim().slice(0, 280);
+      const list = Array.isArray(state.sharedFeed) ? state.sharedFeed : [];
+      const idx = list.findIndex(p => p && p.id === cleanId);
+      if (idx === -1) return null;
+
+      const updated = { ...list[idx], note, updatedAt: Date.now() };
+      const next = [...list];
+      next[idx] = updated;
+      state.sharedFeed = next;
+      state.editingPostId = null;
+      state.editingPostNote = "";
+      persistCrate();
+      render();
+
+      if (canCallCloudApi()) {
+        try {
+          const res = await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "edit",
+              postId: cleanId,
+              username: state.username || updated.username || "collector",
+              note
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.posts)) {
+              state.sharedFeed = data.posts.slice(0, 60);
+              persistCrate();
+              render();
+            }
+          }
+        } catch (e) {}
+      }
+      showToast("Post updated");
+      return updated;
+    }
+
+    async function deleteSocialPost(postId) {
+      const cleanId = String(postId || "").trim();
+      if (!cleanId) return false;
+      const list = Array.isArray(state.sharedFeed) ? state.sharedFeed : [];
+      const target = list.find(p => p && p.id === cleanId);
+      if (!target) return false;
+
+      state.sharedFeed = list.filter(p => p && p.id !== cleanId);
+      if (state.editingPostId === cleanId) {
+        state.editingPostId = null;
+        state.editingPostNote = "";
+      }
+      persistCrate();
+      render();
+
+      if (canCallCloudApi()) {
+        try {
+          const res = await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "delete",
+              postId: cleanId,
+              username: state.username || target.username || "collector"
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.posts)) {
+              state.sharedFeed = data.posts.slice(0, 60);
+              persistCrate();
+              render();
+            }
+          }
+        } catch (e) {}
+      }
+      showToast("Post deleted");
+      return true;
+    }
+
     async function refreshSocialData() {
       if (!canCallCloudApi()) return;
       try {
@@ -7073,9 +7183,8 @@
         }
         if (feedRes.ok) {
           const f = await feedRes.json();
-          if (Array.isArray(f.posts) && f.posts.length > 0) {
-            const localOnly = (state.sharedFeed || []).filter(lp => !f.posts.some(rp => rp.id === lp.id));
-            state.sharedFeed = [...localOnly, ...f.posts].slice(0, 60);
+          if (Array.isArray(f.posts)) {
+            state.sharedFeed = f.posts.slice(0, 60);
             changed = true;
           }
         }
@@ -7539,7 +7648,7 @@
           <!-- Lookup Top Mode Bar: Scan | Library | Sound | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="camera" class="w-3.5 h-3.5 shrink-0"></i>
+              <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>Scan</span>
             </button>
             <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Choose vinyl photo from library" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
@@ -9940,10 +10049,16 @@
               <h1 class="text-xl font-bold text-white tracking-tight">${t("tabSocial")}</h1>
               <p class="text-xs text-zinc-400">Collector feed &amp; vinyl shelves</p>
             </div>
-            <button type="button" id="social-privacy-shortcut" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition ${state.profilePublic ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-amber-400/50'}">
-              <i data-lucide="${state.profilePublic ? 'globe' : 'lock'}" class="w-3 h-3"></i>
-              <span>${state.profilePublic ? 'Public' : 'Private'}</span>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="network-invite-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                <i data-lucide="user-plus" class="w-3 h-3"></i>
+                <span>Invite</span>
+              </button>
+              <button type="button" id="social-privacy-shortcut" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition ${state.profilePublic ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-amber-400/50'}">
+                <i data-lucide="${state.profilePublic ? 'globe' : 'lock'}" class="w-3 h-3"></i>
+                <span>${state.profilePublic ? 'Public' : 'Private'}</span>
+              </button>
+            </div>
           </div>
 
           <!-- Network Section Switcher: Feed | Collectors -->
@@ -9970,20 +10085,41 @@
                 const canOpen = Boolean(post.albumId && ALBUMS[post.albumId]);
                 const onShelf = Boolean(post.albumId && state.crateIds.includes(post.albumId));
                 const r = Number(post.rating || 0);
+                const myHandle = String(state.username || "").trim().toLowerCase();
+                const isOwnPost = Boolean(myHandle && String(post.username || "").trim().toLowerCase() === myHandle);
+                const isEditing = state.editingPostId === post.id;
                 return `
-                  <article class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2.5">
+                  <article data-post-id="${post.id}" class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
                       <button type="button" data-view-collector="${post.username}" class="view-collector-btn inline-flex items-center gap-2 min-w-0 text-left group">
                         ${renderUserAvatarHtml(post.avatarUrl || "", post.nickname || post.username || "c", "w-7 h-7", "text-xs")}
                         <div class="min-w-0">
                           <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate">${post.nickname && post.nickname !== post.username ? `${post.nickname} <span class="text-zinc-400 font-normal">@${post.username}</span>` : `@${post.username}`}</p>
-                          <p class="text-[10px] text-zinc-500">${formatRelativeTime(post.createdAt)}</p>
+                          <p class="text-[10px] text-zinc-500">${formatRelativeTime(post.createdAt)}${post.updatedAt ? ' · edited' : ''}</p>
                         </div>
                       </button>
-                      ${post.crateName ? `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${post.crateName}</span>` : ''}
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${post.crateName ? `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${post.crateName}</span>` : ''}
+                        ${isOwnPost && !isEditing ? `
+                          <button type="button" data-edit-post="${post.id}" aria-label="Edit post" title="Edit post" class="edit-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-amber-300 transition">
+                            <i data-lucide="pencil" class="w-3 h-3"></i>
+                          </button>
+                          <button type="button" data-delete-post="${post.id}" aria-label="Delete post" title="Delete post" class="delete-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 transition">
+                            <i data-lucide="trash-2" class="w-3 h-3"></i>
+                          </button>
+                        ` : ''}
+                      </div>
                     </div>
 
-                    ${post.note ? `<p class="text-xs text-zinc-200 leading-relaxed">${post.note}</p>` : ''}
+                    ${isEditing ? `
+                      <form class="edit-post-form space-y-2" data-edit-post-form="${post.id}">
+                        <textarea maxlength="280" rows="2" class="edit-post-note-input w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-amber-400/60 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 resize-none" placeholder="Update your note...">${escapeStoryText(state.editingPostNote || "")}</textarea>
+                        <div class="flex items-center justify-end gap-1.5">
+                          <button type="button" class="cancel-edit-post-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-300 transition">Cancel</button>
+                          <button type="submit" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Save</button>
+                        </div>
+                      </form>
+                    ` : (post.note ? `<p class="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">${escapeStoryText(post.note)}</p>` : '')}
 
                     <div class="flex items-center gap-3 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
                       <button type="button" ${canOpen ? `data-social-open-album="${post.albumId}"` : ''} class="${canOpen ? 'social-open-album-btn cursor-pointer' : ''} flex items-center gap-3 flex-1 min-w-0 text-left">
@@ -10900,6 +11036,47 @@
           state.socialSection = btn.dataset.socialSection || "feed";
           render();
           refreshSocialData();
+        });
+      });
+
+      const networkInviteBtn = document.getElementById("network-invite-btn");
+      if (networkInviteBtn) {
+        networkInviteBtn.addEventListener("click", () => inviteToNetwork());
+      }
+
+      document.querySelectorAll(".edit-post-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.editPost;
+          const post = (state.sharedFeed || []).find(p => p && p.id === id);
+          if (!post) return;
+          state.editingPostId = id;
+          state.editingPostNote = post.note || "";
+          render();
+        });
+      });
+
+      document.querySelectorAll(".cancel-edit-post-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.editingPostId = null;
+          state.editingPostNote = "";
+          render();
+        });
+      });
+
+      document.querySelectorAll(".edit-post-form").forEach(form => {
+        const inp = form.querySelector(".edit-post-note-input");
+        if (inp) {
+          inp.addEventListener("input", (e) => { state.editingPostNote = e.target.value; });
+        }
+        form.addEventListener("submit", (e) => {
+          e.preventDefault();
+          updateSocialPost(form.dataset.editPostForm, inp ? inp.value : state.editingPostNote);
+        });
+      });
+
+      document.querySelectorAll(".delete-post-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          deleteSocialPost(btn.dataset.deletePost);
         });
       });
 
@@ -12079,6 +12256,7 @@
         }
         state.activeTab = btn.dataset.tab;
         stopLiveCamera(true);
+        if (state.activeTab === "social") refreshSocialData();
         render();
       });
     });

@@ -204,6 +204,47 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       return Response.json({ ok: true, post, posts: next });
     }
 
+    if (String(body.action || "").toLowerCase() === "edit") {
+      const postId = String(body.postId || "").trim();
+      const rawUser = String(body.username || "").trim();
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const note = String(body.note || "").trim().slice(0, 280);
+      if (!postId) return Response.json({ error: "Missing postId" }, { status: 400 });
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+
+      const existing = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+      const list = Array.isArray(existing) ? existing : [];
+      const idx = list.findIndex(p => p && p.id === postId);
+      if (idx === -1) return Response.json({ error: "Post not found" }, { status: 404 });
+      if (String(list[idx].username || "").toLowerCase() !== user) {
+        return Response.json({ error: "You can only edit your own posts" }, { status: 403 });
+      }
+      const updated = { ...list[idx], note, updatedAt: Date.now() };
+      const next = [...list];
+      next[idx] = updated;
+      await feedStore.setJSON(FEED_KEY, next);
+      return Response.json({ ok: true, post: updated, posts: next });
+    }
+
+    if (String(body.action || "").toLowerCase() === "delete") {
+      const postId = String(body.postId || "").trim();
+      const rawUser = String(body.username || "").trim();
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!postId) return Response.json({ error: "Missing postId" }, { status: 400 });
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+
+      const existing = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+      const list = Array.isArray(existing) ? existing : [];
+      const idx = list.findIndex(p => p && p.id === postId);
+      if (idx === -1) return Response.json({ error: "Post not found" }, { status: 404 });
+      if (String(list[idx].username || "").toLowerCase() !== user) {
+        return Response.json({ error: "You can only delete your own posts" }, { status: 403 });
+      }
+      const next = list.filter(p => p && p.id !== postId);
+      await feedStore.setJSON(FEED_KEY, next);
+      return Response.json({ ok: true, postId, posts: next });
+    }
+
     return Response.json({ error: "Unknown social action" }, { status: 400 });
   }
 

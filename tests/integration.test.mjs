@@ -6173,3 +6173,102 @@ test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays
   assert.ok(cratesOpenHtml.includes('id="empty-candidate-crates"'), "Pressing +New Crate reveals #empty-candidate-crates");
   assert.ok(cratesOpenHtml.includes("Soul Candidate"), "Empty candidate crate appears once +New Crate is pressed");
 });
+
+test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed supports editing and deleting own posts (client & social.mjs)", async () => {
+  // 1. Lookup tab uses camera icon and top Scan button uses search icon (swapped)
+  assert.ok(
+    INDEX_HTML.includes('data-tab="scan"') &&
+    /data-tab="scan"[^>]*>[\s\S]*?data-lucide="camera"/.test(INDEX_HTML),
+    "Lookup bottom nav tab must use camera icon"
+  );
+  assert.ok(
+    /data-lucide="search"[^>]*><\/i>\s*<span>Scan<\/span>/.test(INDEX_HTML),
+    "Top Scan button must use search icon"
+  );
+
+  // 2. Network header includes Invite button and owned posts expose Edit/Delete controls
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  evalInApp(`
+    addSampleClassicsToCrate(["kind-of-blue"]);
+    state.username = "owner_user";
+    state.sharedFeed = [
+      { id: "p-own", username: "owner_user", nickname: "Owner", albumId: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", note: "Original note", createdAt: Date.now() - 1000 },
+      { id: "p-other", username: "other_user", nickname: "Other", albumId: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", note: "Other note", createdAt: Date.now() - 2000 }
+    ];
+    state.activeTab = "social";
+    state.socialSection = "feed";
+  `);
+  const feedHtml = evalInApp(`renderSocialView()`);
+  assert.ok(feedHtml.includes('id="network-invite-btn"'), "Network header must include Invite button");
+  assert.ok(feedHtml.includes('data-edit-post="p-own"'), "Own post must show Edit button");
+  assert.ok(feedHtml.includes('data-delete-post="p-own"'), "Own post must show Delete button");
+  assert.ok(!feedHtml.includes('data-edit-post="p-other"'), "Other user's post must not show Edit button");
+  assert.ok(!feedHtml.includes('data-delete-post="p-other"'), "Other user's post must not show Delete button");
+
+  // Inline edit renders textarea and Save/Cancel
+  const editHtml = evalInApp(`state.editingPostId = "p-own"; state.editingPostNote = "Original note"; renderSocialView();`);
+  assert.ok(editHtml.includes('edit-post-note-input'), "Editing a post must render inline note editor");
+
+  // Local update & delete mutate feed cleanly
+  await evalInApp(`updateSocialPost("p-own", "Updated pressing note")`);
+  assert.equal(evalInApp(`state.sharedFeed.find(p => p.id === "p-own").note`), "Updated pressing note");
+  assert.equal(evalInApp(`state.editingPostId`), null);
+
+  await evalInApp(`deleteSocialPost("p-own")`);
+  assert.equal(evalInApp(`state.sharedFeed.some(p => p.id === "p-own")`), false);
+
+  // 3. Backend social.mjs supports edit & delete with ownership enforcement
+  const { handleSocialRequest } = await import(path.join(ROOT, "netlify/functions/social.mjs"));
+  const mkStore = () => {
+    const map = new Map();
+    return {
+      async get(k, opts) { const v = map.get(k); if (v === undefined) return null; return opts?.type === "json" ? JSON.parse(JSON.stringify(v)) : v; },
+      async setJSON(k, v) { map.set(k, JSON.parse(JSON.stringify(v))); }
+    };
+  };
+  const shelfStore = mkStore();
+  const feedStore = mkStore();
+
+  const shareRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "share", username: "lena", album: { id: "a1", title: "Blue Train", artist: "John Coltrane" }, note: "First note" })
+  }), { shelfStore, feedStore });
+  const shareJson = await shareRes.json();
+  assert.equal(shareRes.status, 200);
+  const pid = shareJson.post.id;
+
+  // Wrong user blocked from edit/delete
+  const badEdit = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "edit", postId: pid, username: "intruder", note: "Hacked" })
+  }), { shelfStore, feedStore });
+  assert.equal(badEdit.status, 403);
+
+  const badDel = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "delete", postId: pid, username: "intruder" })
+  }), { shelfStore, feedStore });
+  assert.equal(badDel.status, 403);
+
+  // Owner can edit & delete
+  const goodEdit = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "edit", postId: pid, username: "lena", note: "Edited note" })
+  }), { shelfStore, feedStore });
+  const goodEditJson = await goodEdit.json();
+  assert.equal(goodEdit.status, 200);
+  assert.equal(goodEditJson.post.note, "Edited note");
+
+  const goodDel = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "delete", postId: pid, username: "lena" })
+  }), { shelfStore, feedStore });
+  const goodDelJson = await goodDel.json();
+  assert.equal(goodDel.status, 200);
+  assert.equal(goodDelJson.posts.length, 0);
+});
