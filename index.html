@@ -4423,7 +4423,7 @@
       stopLiveCamera(true);
       state.soundError = "";
       if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
-        state.soundError = "Microphone recording is unavailable in this browser. Upload a short audio clip below instead.";
+        state.soundError = "Microphone recording is unavailable in this browser. Use the Upload button above instead.";
         render();
         return;
       }
@@ -4481,8 +4481,8 @@
         state.soundListening = false;
         const name = err && err.name ? err.name : "";
         state.soundError = (name === "NotAllowedError" || name === "PermissionDeniedError")
-          ? "Microphone access was denied. Allow microphone access in browser settings or upload an audio clip."
-          : "Could not access microphone. Try uploading a short audio clip below.";
+          ? "Microphone access was denied. Allow microphone access in browser settings or use the Upload button above."
+          : "Could not access microphone. Try using the Upload button above.";
         render();
       }
     }
@@ -7643,7 +7643,7 @@
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
-          <input id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif" class="hidden" />
+          <input id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/webm,audio/flac,audio/aac,audio/m4a,audio/x-m4a,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
           <!-- Lookup Top Mode Bar: Scan | Upload | Sound | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
@@ -7651,7 +7651,7 @@
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>Scan</span>
             </button>
-            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload vinyl photo" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
               <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
               <span>Upload</span>
             </label>
@@ -7688,14 +7688,6 @@
                 </div>
               ` : ''}
 
-              <div class="w-full pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                <span class="text-[11px] text-zinc-400">Or test with an audio clip:</span>
-                <label for="sound-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
-                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Upload Audio</span>
-                </label>
-                <input id="sound-file-input" type="file" accept="audio/*" class="hidden" />
-              </div>
             </div>
           ` : isSearchMode ? `
             <!-- Rich Vinyl Discovery & Search Dialog (No Camera Controls) -->
@@ -10665,9 +10657,37 @@
         photoInput.addEventListener("change", (e) => handlePhotoFileSelected(e.target.files && e.target.files[0]));
       }
 
+      const handleAudioFileSelected = (file) => {
+        if (!file) return;
+        stopLiveCamera(true);
+        state.scanMode = "sound";
+        state.soundError = "";
+        state.soundAnalyzing = true;
+        state.soundStatusText = "Reading audio file…";
+        render();
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = String(reader.result || "");
+          const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+          identifyAudioBase64(b64, file.type || "audio/mpeg");
+        };
+        reader.onerror = () => {
+          state.soundAnalyzing = false;
+          state.soundError = "Could not read audio file. Try another clip.";
+          render();
+        };
+        reader.readAsDataURL(file);
+      };
+
       const photoLibraryInput = document.getElementById("photo-library-input");
       if (photoLibraryInput) {
-        photoLibraryInput.addEventListener("change", (e) => handlePhotoFileSelected(e.target.files && e.target.files[0]));
+        photoLibraryInput.addEventListener("change", (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const isAudio = (file.type && file.type.startsWith("audio/")) || /\.(mp3|m4a|wav|ogg|flac|aac|webm)$/i.test(file.name || "");
+          if (isAudio) handleAudioFileSelected(file);
+          else handlePhotoFileSelected(file);
+        });
       }
 
       // Live Camera-in-Viewfinder Controls
@@ -11741,20 +11761,6 @@
         });
       }
 
-      const soundFileInput = document.getElementById("sound-file-input");
-      if (soundFileInput) {
-        soundFileInput.addEventListener("change", (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            const dataUrl = String(reader.result || "");
-            const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
-            identifyAudioBase64(b64, file.type || "audio/mpeg");
-          };
-          reader.readAsDataURL(file);
-        });
-      }
 
       const exportCsvBtn = document.getElementById("export-discogs-csv-btn");
       if (exportCsvBtn) {

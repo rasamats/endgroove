@@ -707,8 +707,8 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
     'Upload button must sit in the top Lookup bar next to Scan'
   );
   assert.ok(
-    scanHtml.includes('id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"') && !scanHtml.match(/id="photo-library-input"[^>]*capture=/),
-    'Upload file input must use explicit image MIME types without capture'
+    scanHtml.includes('id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/webm,audio/flac,audio/aac,audio/m4a,audio/x-m4a,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm"') && !scanHtml.match(/id="photo-library-input"[^>]*capture=/),
+    'Upload file input must accept explicit image and audio MIME types without capture'
   );
   assert.ok(
     scanHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'),
@@ -5901,7 +5901,8 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
   assert.ok(scanHtml.includes('data-scan-mode="sound"'), "Scan mode bar includes Sound mode button");
   assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
   assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
-  assert.ok(scanHtml.includes('id="sound-file-input"'), "Renders audio clip upload fallback");
+  assert.ok(!scanHtml.includes('id="sound-file-input"'), "Sound panel must not render a separate upload option");
+  assert.ok(scanHtml.includes('id="photo-library-input"') && scanHtml.includes('audio/mpeg'), "Top Upload input accepts audio files");
 
   const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
   const origFetch = globalThis.fetch;
