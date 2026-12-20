@@ -2,15 +2,27 @@ import crypto from "node:crypto";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
+// Latest Google Gemini multimodal vision AI (Dec 2026 GA: Gemini Helium + Gemini 4 Neon/Carbon)
+const DEFAULT_VISION_MODELS = [
+  "gemini-helium",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite"
+];
+
+// Fast, low-cost text generation chain for liner-notes story mode
 const DEFAULT_GEMINI_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
-  "gemini-2.5-flash-lite"
+  "gemini-helium"
 ];
 
-function getGeminiModelCandidates() {
+function getGeminiModelCandidates({ isVision = false } = {}) {
+  const customVision = isVision ? (process.env.GEMINI_VISION_MODEL || "").trim() : "";
   const custom = (process.env.GEMINI_MODEL || "").trim();
-  const list = custom ? [custom, ...DEFAULT_GEMINI_MODELS] : [...DEFAULT_GEMINI_MODELS];
+  const base = isVision ? DEFAULT_VISION_MODELS : DEFAULT_GEMINI_MODELS;
+  const list = [customVision, custom, ...base];
   return [...new Set(list.filter(Boolean))];
 }
 
@@ -78,8 +90,8 @@ function parseGeminiJson(rawText) {
   }
 }
 
-async function callGeminiWithFallback({ geminiKey, parts }) {
-  const models = getGeminiModelCandidates();
+async function callGeminiWithFallback({ geminiKey, parts, isVision = false }) {
+  const models = getGeminiModelCandidates({ isVision });
   let lastError = "Gemini API request failed";
   let lastStatus = 502;
 
@@ -98,7 +110,7 @@ async function callGeminiWithFallback({ geminiKey, parts }) {
             }
           })
         },
-        14000
+        isVision ? 18000 : 14000
       );
 
       const gemData = await gemRes.json().catch(() => ({}));
@@ -549,7 +561,7 @@ ${schemaSpec}`;
     }
 
     if (geminiKey) {
-      gemResult = await callGeminiWithFallback({ geminiKey, parts });
+      gemResult = await callGeminiWithFallback({ geminiKey, parts, isVision: !isStoryOnly });
     }
 
     if (!gemResult.ok) {

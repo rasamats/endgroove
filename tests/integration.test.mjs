@@ -5570,3 +5570,84 @@ test("74. Photo preview has no decorative background SVGs or dark scrim/reticle 
   assert.ok(!previewStageMatch[0].includes('id="pressing-circle-reticle"'), "Photo preview has no reticle overlay");
   assert.ok(!previewStageMatch[0].includes('id="vf-corner-brackets"'), "Photo preview has no corner brackets overlay");
 });
+
+// ============================================================================
+// 75. Image Recognition Uses Latest Google Gemini Vision AI (Gemini Helium -> Gemini 4 Neon)
+// ============================================================================
+test("75. identify.mjs photo scan uses latest Google Gemini Helium vision AI with Gemini 4 Neon fallback", async () => {
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  const origVisionModel = process.env.GEMINI_VISION_MODEL;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+  delete process.env.GEMINI_VISION_MODEL;
+
+  const calledModels = [];
+  globalThis.fetch = async (url) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      const m = urlStr.match(/\/models\/([^:]+):generateContent/);
+      if (m) calledModels.push(m[1]);
+      if (m && m[1] === "gemini-helium") {
+        // Simulate transient rate limit on first vision model to verify Gemini 4 Neon fallback
+        return new Response(JSON.stringify({ error: { message: "Rate limited" } }), { status: 429 });
+      }
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [
+              { thought: true, text: "Inspecting vinyl sleeve typography and catalog number..." },
+              {
+                text: JSON.stringify({
+                  artist: "Bill Evans Trio",
+                  title: "Sunday at the Village Vanguard",
+                  year: "1961",
+                  label: "Riverside Records",
+                  catalogNo: "RLP 376",
+                  genre: "Jazz",
+                  tagline: "Captured live at New York's Village Vanguard in June 1961.",
+                  story: ["Recorded live on June 25, 1961 with Scott LaFaro and Paul Motian."],
+                  sessionFacts: [{ label: "Venue", value: "Village Vanguard, NYC" }],
+                  personnel: [{ name: "Bill Evans", role: "Piano", note: "Leader" }],
+                  tracks: [{ side: "A1", title: "Gloria's Step", length: "6:09" }]
+                })
+              }
+            ]
+          }
+        }]
+      }), { status: 200 });
+    }
+    if (urlStr.includes("api.discogs.com") || urlStr.includes("itunes.apple.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${urlStr}`);
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "scan",
+        scanMode: "cover",
+        imageBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
+        mimeType: "image/jpeg",
+        language: "en"
+      })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.deepEqual(calledModels, ["gemini-helium", "gemini-4-neon"], "Photo scan must try gemini-helium first and auto-fallback to gemini-4-neon");
+    assert.equal(data.model, "gemini-4-neon");
+    assert.equal(data.album.artist, "Bill Evans Trio");
+    assert.equal(data.album.title, "Sunday at the Village Vanguard");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+    if (origVisionModel === undefined) delete process.env.GEMINI_VISION_MODEL;
+    else process.env.GEMINI_VISION_MODEL = origVisionModel;
+  }
+});
