@@ -9732,6 +9732,20 @@
             </div>
           </div>
 
+          ${state.crateIds.length > 0 ? `
+            <!-- Prominent List | 3D Crate View Switcher -->
+            <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
+              <button type="button" data-shelf-view="list" aria-label="List view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                <span>List View</span>
+              </button>
+              <button type="button" data-shelf-view="crate" aria-label="Crate view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i>
+                <span>3D Crate</span>
+              </button>
+            </div>
+          ` : ''}
+
           <!-- Authenticated Account & Profile Card (Apple, Google, Facebook, Email/Password) -->
           ${renderAccountCardHtml()}
 
@@ -9765,6 +9779,12 @@
                   <button type="submit" ${state.discogsImportBusy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-semibold shrink-0">${state.discogsImportBusy ? 'Importing…' : 'Import'}</button>
                 </form>
               </div>
+            </div>
+          ` : ''}
+
+          ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
+            <div class="mb-3.5">
+              ${renderCrateFlowHtml(savedAlbums)}
             </div>
           ` : ''}
 
@@ -9937,23 +9957,11 @@
                     Not in Discogs (${totalUnsyncedCount})
                   </button>
                 </div>
-                <div class="flex items-center gap-2 ml-auto">
-                  ${hasActiveFilters ? `
-                    <button type="button" id="shelf-reset-filters-btn" class="text-[10.5px] font-semibold text-amber-400 hover:text-amber-300 transition">
-                      Reset
-                    </button>
-                  ` : ''}
-                  <div id="shelf-view-mode-toggle" class="inline-flex items-center p-0.5 rounded-lg bg-zinc-950/80 border border-zinc-800">
-                    <button type="button" data-shelf-view="list" aria-label="List view" class="shelf-view-mode-btn inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="list" class="w-3 h-3"></i>
-                      <span>List</span>
-                    </button>
-                    <button type="button" data-shelf-view="crate" aria-label="Crate view" class="shelf-view-mode-btn inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="gallery-horizontal" class="w-3 h-3"></i>
-                      <span>Crate</span>
-                    </button>
-                  </div>
-                </div>
+                ${hasActiveFilters ? `
+                  <button type="button" id="shelf-reset-filters-btn" class="text-[10.5px] font-semibold text-amber-400 hover:text-amber-300 transition">
+                    Reset
+                  </button>
+                ` : ''}
               </div>
             </div>
           ` : ''}
@@ -10070,7 +10078,7 @@
               ` : ''}
             </div>
 
-            ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(savedAlbums) : renderShelfListHtml()}
+            ${state.crateViewMode === 'crate' ? '' : renderShelfListHtml()}
 
           `}
         </div>
