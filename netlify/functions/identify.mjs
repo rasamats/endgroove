@@ -90,35 +90,54 @@ function parseGeminiJson(rawText) {
   }
 }
 
-async function callGeminiWithFallback({ geminiKey, parts, isVision = false }) {
+async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fastMode = false }) {
   const models = getGeminiModelCandidates({ isVision });
   let lastError = "Gemini API request failed";
   let lastStatus = 502;
 
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const baseGenConfig = {
+      responseMimeType: "application/json",
+      ...(fastMode ? { maxOutputTokens: 1200, temperature: 0.2, thinkingConfig: { thinkingBudget: 0 } } : {})
+    };
     try {
-      const gemRes = await fetchWithTimeout(
+      let gemRes = await fetchWithTimeout(
         url,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts }],
-            generationConfig: {
-              responseMimeType: "application/json"
-            }
+            generationConfig: baseGenConfig
           })
         },
-        isVision ? 18000 : 14000
+        fastMode ? 11000 : (isVision ? 14000 : 12000)
       );
 
-      const gemData = await gemRes.json().catch(() => ({}));
+      let gemData = await gemRes.json().catch(() => ({}));
+      // If a model rejects thinkingConfig with HTTP 400, retry once without thinkingConfig
+      if (!gemRes.ok && gemRes.status === 400 && baseGenConfig.thinkingConfig) {
+        const retryConfig = { responseMimeType: "application/json", maxOutputTokens: 1200, temperature: 0.2 };
+        gemRes = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: retryConfig
+            })
+          },
+          11000
+        );
+        gemData = await gemRes.json().catch(() => ({}));
+      }
+
       if (!gemRes.ok) {
         const msg = (gemData.error && gemData.error.message) || `Gemini API error (${gemRes.status})`;
         lastError = `${model}: ${msg}`;
         lastStatus = gemRes.status;
-        // Retry next model on model-not-found / unsupported / rate-limit / server error
         if ([400, 404, 429, 500, 502, 503, 504].includes(gemRes.status)) {
           continue;
         }
@@ -141,12 +160,46 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false }) {
   return { ok: false, error: lastError, status: lastStatus };
 }
 
-async function fetchItunesEnrichment(artist, title) {
+async function recognizeAudioWithAudD(audioBase64) {
+  const apiToken = (process.env.AUDD_API_TOKEN || "").trim();
+  if (!apiToken || !audioBase64) return null;
+  try {
+    const form = new URLSearchParams();
+    form.set("api_token", apiToken);
+    form.set("audio", audioBase64);
+    form.set("return", "apple_music,spotify");
+    const res = await fetchWithTimeout(
+      "https://api.audd.io/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
+        body: form.toString()
+      },
+      7500
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const r = data && data.status === "success" ? data.result : null;
+    if (!r || !r.artist || (!r.album && !r.title)) return null;
+    return {
+      artist: String(r.artist).trim(),
+      title: String(r.album || r.title).trim(),
+      trackTitle: String(r.title || "").trim(),
+      year: r.release_date ? String(r.release_date).slice(0, 4) : "",
+      label: String(r.label || "").trim(),
+      appleMusicUrl: r.apple_music && r.apple_music.url ? String(r.apple_music.url) : ""
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchItunesEnrichment(artist, title, timeoutMs = 2800) {
   try {
     const itRes = await fetchWithTimeout(
       `https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`)}&entity=album&limit=3`,
       {},
-      4500
+      timeoutMs
     );
     if (!itRes.ok) return null;
     const itData = await itRes.json().catch(() => ({}));
@@ -164,7 +217,7 @@ async function fetchItunesEnrichment(artist, title) {
   }
 }
 
-async function fetchDiscogsSearchHit(artist, title, authOpts) {
+async function fetchDiscogsSearchHit(artist, title, authOpts, timeoutMs = 2800) {
   try {
     const dHeaders = { "User-Agent": USER_AGENT, "Accept": "application/vnd.discogs.v2.discogs+json" };
     const auth = buildDiscogsAuth(authOpts);
@@ -172,7 +225,7 @@ async function fetchDiscogsSearchHit(artist, title, authOpts) {
     const dRes = await fetchWithTimeout(
       `https://api.discogs.com/database/search?q=${encodeURIComponent(`${artist} ${title}`)}&type=release&format=vinyl&per_page=3`,
       { headers: dHeaders },
-      4500
+      timeoutMs
     );
     if (!dRes.ok) return null;
     const dData = await dRes.json().catch(() => ({}));
@@ -454,8 +507,9 @@ export default async (req) => {
   }
 
   const {
-    action = "identify",
+    action = "identify", // 'identify' | 'scan' | 'story' | 'sound'
     imageBase64,
+    audioBase64,
     mimeType = "image/jpeg",
     scanMode = "cover",
     language = "en",
@@ -471,18 +525,23 @@ export default async (req) => {
   } = body || {};
 
   const isStoryOnly = action === "story";
-  if (!isStoryOnly && !imageBase64) {
+  const isSoundScan = action === "sound";
+  if (!isStoryOnly && !isSoundScan && !imageBase64) {
     return Response.json({ ok: false, error: "Missing photo data" }, { status: 400 });
+  }
+  if (isSoundScan && !audioBase64) {
+    return Response.json({ ok: false, error: "Missing audio clip data" }, { status: 400 });
   }
   if (isStoryOnly && (!reqArtist || !reqTitle)) {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
   }
 
   const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const auddToken = (process.env.AUDD_API_TOKEN || "").trim();
   const authOpts = { token, oauthToken, oauthTokenSecret };
 
-  // Photo scanning requires Gemini Vision; story mode gracefully falls back to Wikipedia + Discogs if GEMINI_API_KEY is absent
-  if (!geminiKey && !isStoryOnly) {
+  // Photo scanning requires Gemini Vision; sound scanning uses AudD and/or Gemini Audio; story mode falls back to Wikipedia + Discogs
+  if (!geminiKey && !isStoryOnly && !(isSoundScan && auddToken)) {
     return Response.json(
       { ok: false, needsApiKey: true, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables." },
       { status: 501 }
@@ -523,6 +582,33 @@ export default async (req) => {
   "similarAlbums": [{"artist": "string", "title": "string", "year": "YYYY", "reason": "string"}]
 }`;
 
+  const fastScanSchemaSpec = `Return ONLY compact valid JSON (no markdown fences):
+{
+  "artist": "string",
+  "title": "string",
+  "trackTitle": "string (only for audio/sound recognition, else empty)",
+  "year": "YYYY",
+  "label": "string",
+  "catalogNo": "string",
+  "genre": "string",
+  "tagline": "1 crisp sentence",
+  "story": ["1 concise paragraph on the album and sessions"],
+  "ratings": {
+    "historic": {"score": 9.0, "note": "short note"},
+    "audiophile": {"score": 8.8, "note": "short note"}
+  },
+  "pressing": {
+    "editionName": "string",
+    "runoutSample": "string",
+    "plants": "string",
+    "country": "string",
+    "hallmarks": ["hallmark 1", "hallmark 2"],
+    "marketRange": "string",
+    "versionsCount": "Vinyl LP"
+  },
+  "bestPressings": [{"name": "string", "note": "short note"}]
+}`;
+
   const prompt = isStoryOnly
     ? `You are Endgroove, an expert vinyl record archivist and discographer.
 Write the rich vinyl liner-notes story, recording craft, pressing guide, ratings, and recommendations for:
@@ -534,34 +620,78 @@ Catalog #: "${reqCatalogNo || ""}"
 Write all descriptive prose fields in the user's language: "${language}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`
-    : `You are Endgroove, an expert vinyl record archivist and discographer.
+    : (isSoundScan
+      ? `You are Endgroove, an expert music & vinyl recognition engine (like Shazam).
+Listen carefully to this short audio recording of music playing nearby.
+Identify the exact song ("trackTitle"), artist ("artist"), and parent vinyl album ("title") ONLY if you genuinely recognize the song from its lyrics, melody, vocals, or instrumentation.
+CRITICAL: If the audio is silence, noise, speech without recognizable music, or you cannot confidently identify the exact track and artist, DO NOT guess and DO NOT substitute a famous classic album. Return ONLY: {"notFound": true, "reason": "brief explanation"}.
+Write descriptive fields in language "${language}". Keep artist, album, and track titles canonical.
+${fastScanSchemaSpec}`
+      : `You are Endgroove, an expert vinyl record archivist and discographer.
 Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
 Identify the exact album and pressing details ONLY if you can genuinely recognize the release from this photo.
 CRITICAL: If the photo is blurry, dark, obstructed, does not clearly show a vinyl record/sleeve/label/barcode, or you cannot confidently identify the exact artist and album title, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
-Write all descriptive prose fields in the user's language: "${language}".
-Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
-${schemaSpec}`;
+Be concise and fast. Write descriptive fields in language "${language}".
+Keep artist name, album title, and catalog numbers in their canonical original form.
+${fastScanSchemaSpec}`);
 
   const parts = [{ text: prompt }];
-  if (!isStoryOnly) {
+  if (isSoundScan) {
+    const cleanAudioMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    parts.push({ inline_data: { mime_type: cleanAudioMime, data: audioBase64 } });
+  } else if (!isStoryOnly) {
     parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
   }
 
   try {
     let gemResult = { ok: false, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables.", status: 501 };
+    let recognitionSource = "";
+    let recognizedTrack = "";
     let itunesPromise = null;
     let discogsSearchPromise = null;
 
     if (isStoryOnly) {
-      // Run Apple Music (and Discogs search if needed) in parallel with Gemini so total latency stays fast
-      itunesPromise = fetchItunesEnrichment(reqArtist, reqTitle);
+      itunesPromise = fetchItunesEnrichment(reqArtist, reqTitle, 4000);
       if (!reqReleaseId) {
-        discogsSearchPromise = fetchDiscogsSearchHit(reqArtist, reqTitle, authOpts);
+        discogsSearchPromise = fetchDiscogsSearchHit(reqArtist, reqTitle, authOpts, 4000);
       }
     }
 
-    if (geminiKey) {
-      gemResult = await callGeminiWithFallback({ geminiKey, parts, isVision: !isStoryOnly });
+    if (isSoundScan && auddToken) {
+      const auddHit = await recognizeAudioWithAudD(audioBase64);
+      if (auddHit) {
+        recognizedTrack = auddHit.trackTitle || "";
+        recognitionSource = "audd";
+        gemResult = {
+          ok: true,
+          model: "audd-fingerprint",
+          info: {
+            artist: auddHit.artist,
+            title: auddHit.title,
+            trackTitle: auddHit.trackTitle,
+            year: auddHit.year,
+            label: auddHit.label,
+            genre: "Vinyl",
+            tagline: auddHit.trackTitle ? `Recognized "${auddHit.trackTitle}" by ${auddHit.artist}` : `${auddHit.artist} — ${auddHit.title}`,
+            story: []
+          }
+        };
+      }
+    }
+
+    if (!gemResult.ok && geminiKey) {
+      gemResult = await callGeminiWithFallback({
+        geminiKey,
+        parts,
+        isVision: !isStoryOnly,
+        fastMode: !isStoryOnly
+      });
+      if (gemResult.ok) {
+        recognitionSource = isSoundScan ? `gemini-audio:${gemResult.model}` : `gemini:${gemResult.model}`;
+        if (gemResult.info && gemResult.info.trackTitle) {
+          recognizedTrack = String(gemResult.info.trackTitle).trim();
+        }
+      }
     }
 
     if (!gemResult.ok) {
@@ -715,12 +845,19 @@ ${schemaSpec}`;
         artistUrl: itunes ? itunes.artistUrl : null
       },
       isDiscogsImport: true,
-      storyLoaded: true,
+      storyLoaded: Boolean(isStoryOnly || storyArr.length >= 2),
       storyLang: language,
-      storySource: `gemini:${gemResult.model}`
+      storySource: recognitionSource || `gemini:${gemResult.model}`
     };
 
-    return Response.json({ ok: true, storySource: `gemini:${gemResult.model}`, model: gemResult.model, album });
+    return Response.json({
+      ok: true,
+      storySource: recognitionSource || `gemini:${gemResult.model}`,
+      recognitionSource: recognitionSource || `gemini:${gemResult.model}`,
+      recognizedTrack: recognizedTrack || "",
+      model: gemResult.model,
+      album
+    });
   } catch (err) {
     return Response.json({ ok: false, error: err.message || "Story generation failed" }, { status: 500 });
   }

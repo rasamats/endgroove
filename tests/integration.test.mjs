@@ -5784,3 +5784,278 @@ test("78. Story view displays Issue Value, Pressing details, Latest Vinyl Prices
   assert.ok(storyHtml.includes("Catalog #"), "Displays pressing Catalog # in value overview");
   assert.ok(storyHtml.includes("Matrix / Runout"), "Displays pressing Matrix / Runout in value overview");
 });
+
+// ============================================================================
+// 79. Sort by Audiophile Value & Historic Value (My Shelf & Friend's Shelf)
+// ============================================================================
+test("79. My Shelf and Friend's Shelf support sorting by Audiophile Value and Historic Value", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "crate";
+    state.crateIds = ["rumours", "kind-of-blue", "dark-side"];
+    ALBUMS["rumours"].ratings = { audiophile: { score: 8.6, note: "" }, historic: { score: 9.2, note: "" } };
+    ALBUMS["kind-of-blue"].ratings = { audiophile: { score: 9.4, note: "" }, historic: { score: 9.9, note: "" } };
+    ALBUMS["dark-side"].ratings = { audiophile: { score: 9.8, note: "" }, historic: { score: 9.5, note: "" } };
+    state.crateSortBy = "audiophile";
+    state.crateSortDir = "desc";
+    render();
+  `);
+
+  const byAudiophileDesc = JSON.parse(evalInApp(`JSON.stringify(getFilteredAndSortedShelfAlbums().map(a => a.id))`));
+  assert.deepEqual(byAudiophileDesc, ["dark-side", "kind-of-blue", "rumours"], "Sorts My Shelf by Audiophile Value descending");
+
+  const shelfHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(shelfHtml.includes('value="audiophile"'), "My Shelf sort dropdown includes Audiophile Value");
+  assert.ok(shelfHtml.includes('value="historic"'), "My Shelf sort dropdown includes Historic Value");
+  assert.ok(shelfHtml.includes("Audiophile 9.8"), "My Shelf displays Audiophile score pill when sorting by Audiophile Value");
+
+  const byHistoricDesc = JSON.parse(evalInApp(`
+    state.crateSortBy = "historic";
+    state.crateSortDir = "desc";
+    JSON.stringify(getFilteredAndSortedShelfAlbums().map(a => a.id));
+  `));
+  assert.deepEqual(byHistoricDesc, ["kind-of-blue", "dark-side", "rumours"], "Sorts My Shelf by Historic Value descending");
+
+  // Friend's Shelf parity
+  const friendByAudiophile = JSON.parse(evalInApp(`
+    state.activeTab = "social";
+    state.viewingPublicProfile = { username: "audiophilepal", albumIds: ["rumours", "kind-of-blue", "dark-side"], albumRatings: {} };
+    resetFriendShelfFilters();
+    state.friendShelfSortBy = "audiophile";
+    state.friendShelfSortDir = "desc";
+    render();
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(friendByAudiophile, ["dark-side", "kind-of-blue", "rumours"], "Sorts Friend's Shelf by Audiophile Value descending");
+
+  const friendByHistoric = JSON.parse(evalInApp(`
+    state.friendShelfSortBy = "historic";
+    state.friendShelfSortDir = "desc";
+    JSON.stringify(getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile).map(a => a.id));
+  `));
+  assert.deepEqual(friendByHistoric, ["kind-of-blue", "dark-side", "rumours"], "Sorts Friend's Shelf by Historic Value descending");
+});
+
+// ============================================================================
+// 80. Recognition by Sound (Shazam-Style UI + identify.mjs Audio Recognition)
+// ============================================================================
+test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes audio via Gemini Audio / AudD", async () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "scan";
+    state.scanMode = "sound";
+    render();
+  `);
+  const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(scanHtml.includes('data-scan-mode="sound"'), "Scan mode bar includes Sound mode button");
+  assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
+  assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
+  assert.ok(scanHtml.includes('id="sound-file-input"'), "Renders audio clip upload fallback");
+
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  const origAudd = process.env.AUDD_API_TOKEN;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+  delete process.env.AUDD_API_TOKEN;
+
+  let sawAudioInlineData = false;
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      const payload = JSON.parse(opts.body);
+      const parts = payload.contents[0].parts;
+      if (parts.some(p => p.inline_data && p.inline_data.mime_type === "audio/webm")) {
+        sawAudioInlineData = true;
+      }
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                artist: "Miles Davis",
+                title: "Kind of Blue",
+                trackTitle: "So What",
+                year: "1959",
+                label: "Columbia",
+                catalogNo: "CS 8163",
+                genre: "Jazz",
+                tagline: "Modal jazz landmark recorded in 1959.",
+                story: ["Recorded at Columbia 30th Street Studio."]
+              })
+            }]
+          }
+        }]
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sound",
+        audioBase64: "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////",
+        mimeType: "audio/webm;codecs=opus",
+        language: "en"
+      })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(sawAudioInlineData, true, "identify.mjs sends cleaned audio/webm inline_data to Gemini");
+    assert.equal(data.recognizedTrack, "So What");
+    assert.equal(data.album.artist, "Miles Davis");
+    assert.equal(data.album.title, "Kind of Blue");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+    if (origAudd === undefined) delete process.env.AUDD_API_TOKEN;
+    else process.env.AUDD_API_TOKEN = origAudd;
+  }
+});
+
+// ============================================================================
+// 81. Add to Discogs ONLY Works With Items That Are NOT on Discogs
+// ============================================================================
+test("81. Add to Discogs button disables when all items are synced and strictly skips already-synced items", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "crate";
+    state.crateIds = ["kind-of-blue", "rumours"];
+    state.discogsCollectionIds = ["kind-of-blue", "rumours"];
+    render();
+  `);
+  const allSyncedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(allSyncedHtml.includes("All Already in Discogs"), "Shows All Already in Discogs when zero unsynced items remain");
+  assert.ok(/id="bulk-add-discogs-btn"\s+disabled/.test(allSyncedHtml), "Disables #bulk-add-discogs-btn when all visible items are already in Discogs");
+
+  // Mixed: 1 synced, 1 unsynced -> button shows ONLY unsynced count (1)
+  evalInApp(`
+    state.discogsCollectionIds = ["kind-of-blue"];
+    render();
+  `);
+  const mixedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(mixedHtml.includes("Add 1 New to Discogs"), "Counts only unsynced items on #bulk-add-discogs-btn");
+  assert.ok(!/id="bulk-add-discogs-btn"\s+disabled/.test(mixedHtml), "Enables #bulk-add-discogs-btn when unsynced items exist");
+});
+
+// ============================================================================
+// 82. Auto-Assign Albums to Crates (1-Tap Button + Settings Toggle)
+// ============================================================================
+test("82. Auto-Assign Crates creates/matches genre crates and Settings toggle auto-assigns new albums", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "crate";
+    state.crates = [];
+    state.albumCrateMap = {};
+    state.crateIds = ["kind-of-blue", "rumours"];
+    render();
+  `);
+  const crateHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(crateHtml.includes('id="auto-assign-crates-btn"'), "My Shelf Crates bar renders Auto-Assign button");
+
+  const res = JSON.parse(evalInApp(`JSON.stringify(autoAssignAlbumsToCrates(state.crateIds))`));
+  assert.equal(res.assignedCount, 2, "Auto-assigns both uncrated albums");
+  assert.ok(res.createdCrates.includes("Jazz"), "Creates Jazz crate for Kind of Blue");
+  assert.ok(res.createdCrates.includes("Rock"), "Creates Rock crate for Rumours");
+
+  // Enable Settings auto-assign and add dark-side via toggleCrate
+  evalInApp(`
+    setAutoAssignCrates(true);
+    toggleCrate("dark-side");
+  `);
+  const darkSideCrate = evalInApp(`getShelfAlbumCrateName("dark-side")`);
+  assert.equal(darkSideCrate, "Rock", "Newly added album automatically lands in matching Rock crate when auto-assign is enabled");
+});
+
+// ============================================================================
+// 83. Bulk Edit of Shelf (Crate, Rating, Genre, Label, Year, Country & Remove)
+// ============================================================================
+test("83. My Shelf Bulk Edit updates crate, rating, and metadata across selected albums and supports bulk remove", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "crate";
+    state.crateIds = ["kind-of-blue", "rumours", "dark-side"];
+    state.selectedCrateIds = ["rumours", "dark-side"];
+    state.showBulkEditPanel = true;
+    render();
+  `);
+  const panelHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(panelHtml.includes('id="shelf-bulk-edit-panel"'), "Renders #shelf-bulk-edit-panel");
+  assert.ok(panelHtml.includes('id="apply-bulk-edit-btn"'), "Renders Apply Bulk Edit button");
+  assert.ok(panelHtml.includes('id="bulk-remove-shelf-btn"'), "Renders Bulk Remove button");
+
+  const editRes = JSON.parse(evalInApp(`
+    JSON.stringify(bulkEditShelfAlbums(["rumours", "dark-side"], {
+      rating: "5",
+      country: "UK",
+      label: "Collector Reissue"
+    }));
+  `));
+  assert.equal(editRes.updatedCount, 2, "Updates both selected records");
+  assert.equal(evalInApp(`getAlbumRating("rumours")`), 5, "Sets rating on rumours");
+  assert.equal(evalInApp(`getAlbumRating("dark-side")`), 5, "Sets rating on dark-side");
+  assert.equal(evalInApp(`ALBUMS["rumours"].label`), "Collector Reissue", "Updates label on rumours");
+  assert.equal(evalInApp(`ALBUMS["dark-side"].country`), "UK", "Updates country on dark-side");
+
+  const removed = evalInApp(`bulkRemoveShelfAlbums(["rumours"])`);
+  assert.equal(removed, 1, "Bulk removes 1 selected record");
+  assert.equal(evalInApp(`state.crateIds.includes("rumours")`), false, "Removed album is no longer on shelf");
+});
+
+// ============================================================================
+// 84. Faster Album Recognition Config & Day-Theme Fix for Share-to-Feed Edit Box
+// ============================================================================
+test("84. identify.mjs uses fast low-latency thinkingBudget:0 config for scans and Share-to-Feed input is fixed in Day mode", async () => {
+  const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(htmlSrc.includes("body.theme-day .bg-black\\/50"), "Day theme overrides bg-black/50");
+  assert.ok(htmlSrc.includes("body.theme-day #social-share-note-input"), "Day theme explicitly styles #social-share-note-input");
+  assert.ok(!htmlSrc.includes('id="social-share-note-input" type="text" maxlength="240" value="${(state.shareNoteDraft || \'\').replace(/"/g, \'&quot;\')}" placeholder="Add a pressing note or why you\'re spinning it..." class="w-full px-3 py-2 rounded-xl bg-black/50'), "Share-to-feed input no longer uses dark gray bg-black/50");
+
+  const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "mock-gemini-key";
+
+  let sentGenConfig = null;
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes("generativelanguage.googleapis.com")) {
+      sentGenConfig = JSON.parse(opts.body).generationConfig;
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{ text: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959", label: "Columbia" }) }]
+          }
+        }]
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "scan",
+        scanMode: "cover",
+        imageBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
+        mimeType: "image/jpeg"
+      })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    assert.equal(sentGenConfig.thinkingConfig.thinkingBudget, 0, "Fast scan disables slow thinking budget");
+    assert.equal(sentGenConfig.maxOutputTokens, 1200, "Fast scan caps output tokens for low latency");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});

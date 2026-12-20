@@ -185,9 +185,18 @@
       color: #18181b !important;
     }
     body.theme-day .bg-black\/45,
+    body.theme-day .bg-black\/50,
     body.theme-day .bg-black\/60,
     body.theme-day .bg-black\/70 {
       background-color: #eef1f6 !important;
+    }
+    body.theme-day #social-share-note-input {
+      background-color: #ffffff !important;
+      border-color: #d7dee8 !important;
+      color: #18181b !important;
+    }
+    body.theme-day #social-share-note-input::placeholder {
+      color: #64748b !important;
     }
     body.theme-day .border-zinc-800,
     body.theme-day .border-zinc-800\/90,
@@ -2506,6 +2515,20 @@
       showNewCrateForm: false,
       newCrateNameDraft: "",
       bulkMoveCrateTarget: "__pick__",
+      autoAssignCrates: false,
+      showBulkEditPanel: false,
+      bulkEditCrate: "__keep__",
+      bulkEditRating: "__keep__",
+      bulkEditGenre: "",
+      bulkEditLabel: "",
+      bulkEditYear: "",
+      bulkEditCountry: "",
+      soundListening: false,
+      soundAnalyzing: false,
+      soundSecondsLeft: 6,
+      soundStatusText: "",
+      soundError: "",
+      lastRecognizedTrack: "",
       selectedAlbumId: null,
       sampleClassicDraftIds: [],
       scanMode: "cover", // 'cover' | 'pressing' | 'barcode' | 'search'
@@ -5920,6 +5943,164 @@
       }
     }
 
+
+    let soundMediaRecorder = null;
+    let soundMediaStream = null;
+    let soundCountdownTimer = null;
+    let soundStopTimer = null;
+    let soundChunks = [];
+
+    function stopSoundRecognition(cancelOnly = false) {
+      if (soundCountdownTimer) { clearInterval(soundCountdownTimer); soundCountdownTimer = null; }
+      if (soundStopTimer) { clearTimeout(soundStopTimer); soundStopTimer = null; }
+      if (soundMediaRecorder && soundMediaRecorder.state !== "inactive") {
+        try {
+          if (cancelOnly) soundMediaRecorder.onstop = null;
+          soundMediaRecorder.stop();
+        } catch (e) {}
+      }
+      if (soundMediaStream) {
+        try { soundMediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        soundMediaStream = null;
+      }
+      if (cancelOnly) {
+        soundMediaRecorder = null;
+        soundChunks = [];
+        state.soundListening = false;
+        state.soundAnalyzing = false;
+        state.soundSecondsLeft = 6;
+        state.soundStatusText = "";
+      }
+    }
+
+    async function identifyAudioBase64(audioBase64, mimeType = "audio/webm") {
+      if (!audioBase64) return;
+      state.soundListening = false;
+      state.soundAnalyzing = true;
+      state.soundError = "";
+      state.soundStatusText = "Matching melody, vocals & vinyl catalog…";
+      render();
+      try {
+        if (!canCallCloudApi()) {
+          throw new Error("PREVIEW_MODE");
+        }
+        const res = await fetch("/.netlify/functions/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "sound",
+            audioBase64,
+            mimeType,
+            language: getEffectiveLanguage(),
+            ...getDiscogsAuthPayload()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok || !data.album) {
+          if (data.needsApiKey) {
+            throw new Error("Configure GEMINI_API_KEY (or AUDD_API_TOKEN) in Netlify to enable live sound recognition.");
+          }
+          if (data.notFound || res.status === 422) {
+            throw new Error(data.error || "No recognizable song heard. Hold closer to the speaker and try again.");
+          }
+          throw new Error(data.error || `Sound recognition failed (HTTP ${res.status})`);
+        }
+
+        const identified = data.album;
+        state.importedAlbums[identified.id] = identified;
+        ALBUMS[identified.id] = identified;
+        state.selectedAlbumId = identified.id;
+        state.lastIdentifiedAlbumId = identified.id;
+        state.lastRecognizedTrack = data.recognizedTrack || "";
+        state.soundAnalyzing = false;
+        state.soundStatusText = "";
+        state.soundError = "";
+        persistCrate();
+        state.storySection = "story";
+        state.activeTab = "story";
+        showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
+        render();
+      } catch (err) {
+        state.soundAnalyzing = false;
+        state.soundListening = false;
+        state.soundStatusText = "";
+        state.soundError = (err && err.message === "PREVIEW_MODE")
+          ? "Sound recognition requires the deployed Netlify app (cloud API)."
+          : ((err && err.message) || "Could not recognize audio. Try holding closer to the speaker.");
+        showToast("Couldn't recognize sound");
+        render();
+      }
+    }
+
+    async function startSoundRecognition() {
+      if (state.soundListening || state.soundAnalyzing) return;
+      stopLiveCamera(true);
+      state.soundError = "";
+      if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+        state.soundError = "Microphone recording is unavailable in this browser. Upload a short audio clip below instead.";
+        render();
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        soundMediaStream = stream;
+        soundChunks = [];
+        const preferredMime = (typeof MediaRecorder.isTypeSupported === "function")
+          ? (["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(m => MediaRecorder.isTypeSupported(m)) || "")
+          : "";
+        const rec = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+        soundMediaRecorder = rec;
+        rec.ondataavailable = (ev) => {
+          if (ev && ev.data && ev.data.size > 0) soundChunks.push(ev.data);
+        };
+        rec.onstop = () => {
+          const mime = (rec.mimeType || preferredMime || "audio/webm").split(";")[0];
+          const blob = new Blob(soundChunks, { type: mime });
+          soundChunks = [];
+          if (soundMediaStream) {
+            try { soundMediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+            soundMediaStream = null;
+          }
+          if (!blob || blob.size < 200) {
+            state.soundListening = false;
+            state.soundError = "Recording was too short. Tap Listen and hold near the music for a few seconds.";
+            render();
+            return;
+          }
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = String(reader.result || "");
+            const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+            identifyAudioBase64(b64, mime);
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        state.soundListening = true;
+        state.soundSecondsLeft = 6;
+        state.soundStatusText = "Listening to music playing nearby…";
+        rec.start();
+        render();
+
+        soundCountdownTimer = setInterval(() => {
+          state.soundSecondsLeft = Math.max(0, state.soundSecondsLeft - 1);
+          const el = document.getElementById("sound-countdown-label");
+          if (el) el.textContent = state.soundSecondsLeft > 0 ? `Listening… ${state.soundSecondsLeft}s` : "Processing audio…";
+        }, 1000);
+
+        soundStopTimer = setTimeout(() => {
+          stopSoundRecognition(false);
+        }, 6000);
+      } catch (err) {
+        state.soundListening = false;
+        const name = err && err.name ? err.name : "";
+        state.soundError = (name === "NotAllowedError" || name === "PermissionDeniedError")
+          ? "Microphone access was denied. Allow microphone access in browser settings or upload an audio clip."
+          : "Could not access microphone. Try uploading a short audio clip below.";
+        render();
+      }
+    }
+
     function retryScanCapture() {
       state.scanError = null;
       state.customPhotoUrl = null;
@@ -6609,6 +6790,14 @@
           showToast(`Could not find a Discogs vinyl release for "${album.title}"`);
           return;
         }
+        if (isReleaseIdSyncedToDiscogs(relId)) {
+          if (!state.discogsCollectionIds.includes(albumId)) {
+            state.discogsCollectionIds.push(albumId);
+            persistCrate();
+          }
+          showToast(`"${album.title}" is already in your Discogs collection`);
+          return;
+        }
         state.discogsSyncBusyId = null;
         await toggleDiscogsCollection(albumId);
       } catch (err) {
@@ -6747,6 +6936,10 @@
       let skippedDuplicates = 0;
 
       for (const id of targetIds) {
+        if (isAlbumInDiscogs(id)) {
+          skippedDuplicates += 1;
+          continue;
+        }
         const album = ALBUMS[id];
         const relId = String(album?.discogs?.releaseId || "").trim();
         if (!album || !relId) continue;
@@ -7256,6 +7449,9 @@
       const idx = state.crateIds.indexOf(albumId);
       if (idx === -1) {
         state.crateIds.unshift(albumId);
+        if (state.autoAssignCrates) {
+          autoAssignAlbumsToCrates([albumId], { silent: true });
+        }
         showToast(`Added "${ALBUMS[albumId].title}" to your Shelf`);
       } else {
         state.crateIds.splice(idx, 1);
@@ -7264,6 +7460,165 @@
         showToast("Removed from your Shelf");
       }
       persistCrate();
+      render();
+    }
+
+
+    function resolveAutoCrateNameForAlbum(album) {
+      if (!album) return "General Vinyl";
+      const rawGenre = String(album.genre || "").trim();
+      const lower = rawGenre.toLowerCase();
+      if (!rawGenre || lower === "vinyl" || lower === "unknown" || lower === "lp") {
+        return "General Vinyl";
+      }
+      if (/jazz|bebop|bop|swing|fusion|bossa/.test(lower)) return "Jazz";
+      if (/classic rock|prog|psychedelic|alt|indie|punk|metal|grunge|rock/.test(lower)) return "Rock";
+      if (/soul|funk|r&b|rhythm|motown|disco/.test(lower)) return "Soul & Funk";
+      if (/hip[- ]?hop|rap/.test(lower)) return "Hip-Hop";
+      if (/electronic|ambient|house|techno|synth|idm|downtempo/.test(lower)) return "Electronic";
+      if (/classical|orchestra|symphony|chamber|opera/.test(lower)) return "Classical";
+      if (/blues/.test(lower)) return "Blues";
+      if (/reggae|dub|ska/.test(lower)) return "Reggae & Dub";
+      if (/folk|country|americana|bluegrass/.test(lower)) return "Folk & Country";
+      if (/soundtrack|ost|score/.test(lower)) return "Soundtracks";
+      if (/pop/.test(lower)) return "Pop";
+      // Use primary genre before comma or slash
+      return rawGenre.split(/[,/•]/)[0].trim().slice(0, 28) || "General Vinyl";
+    }
+
+    function autoAssignAlbumsToCrates(albumIds, opts = {}) {
+      const targetIds = Array.isArray(albumIds) && albumIds.length ? albumIds : state.crateIds;
+      const overwriteExisting = Boolean(opts.overwriteExisting);
+      const silent = Boolean(opts.silent);
+      let assignedCount = 0;
+      const createdCrates = [];
+
+      targetIds.forEach(id => {
+        const alb = ALBUMS[id];
+        if (!alb) return;
+        const currentCid = getAlbumCrateId(id);
+        if (currentCid && !overwriteExisting) return;
+
+        const targetName = resolveAutoCrateNameForAlbum(alb);
+        const lowerTarget = targetName.toLowerCase();
+        // Match existing crate by exact name or word inclusion (e.g. "Late Night Jazz" matches "Jazz")
+        let crateObj = state.crates.find(c => c.name.toLowerCase() === lowerTarget)
+          || state.crates.find(c => c.name.toLowerCase().includes(lowerTarget));
+
+        if (!crateObj) {
+          crateObj = { id: slugifyCrateId(targetName), name: targetName };
+          state.crates.push(crateObj);
+          createdCrates.push(crateObj.name);
+        }
+        state.albumCrateMap[id] = crateObj.id;
+        assignedCount += 1;
+      });
+
+      if (assignedCount > 0 || createdCrates.length > 0) {
+        persistCrate();
+      }
+      if (!silent) {
+        if (assignedCount === 0) {
+          showToast("All records are already assigned to crates");
+        } else {
+          showToast(`Auto-assigned ${assignedCount} ${assignedCount === 1 ? 'record' : 'records'}${createdCrates.length ? ` (${createdCrates.length} new ${createdCrates.length === 1 ? 'crate' : 'crates'})` : ''}`);
+        }
+        render();
+      }
+      return { assignedCount, createdCrates };
+    }
+
+    function bulkEditShelfAlbums(albumIds, changes = {}) {
+      const ids = (Array.isArray(albumIds) ? albumIds : []).filter(id => state.crateIds.includes(id) && ALBUMS[id]);
+      if (ids.length === 0) {
+        showToast("Select at least one record to bulk edit");
+        return { updatedCount: 0 };
+      }
+      const crateChoice = changes.crate !== undefined ? changes.crate : "__keep__";
+      const ratingChoice = changes.rating !== undefined ? changes.rating : "__keep__";
+      const nextGenre = String(changes.genre || "").trim();
+      const nextLabel = String(changes.label || "").trim();
+      const nextYear = String(changes.year || "").trim();
+      const nextCountry = String(changes.country || "").trim();
+
+      if (crateChoice === "__auto__") {
+        autoAssignAlbumsToCrates(ids, { overwriteExisting: true, silent: true });
+      }
+
+      let updatedCount = 0;
+      ids.forEach(id => {
+        let changed = false;
+        const alb = ALBUMS[id];
+        if (!alb) return;
+
+        if (crateChoice !== "__keep__" && crateChoice !== "__auto__") {
+          if (!crateChoice) {
+            if (state.albumCrateMap[id]) {
+              delete state.albumCrateMap[id];
+              changed = true;
+            }
+          } else if (getCrateById(crateChoice)) {
+            state.albumCrateMap[id] = crateChoice;
+            changed = true;
+          }
+        }
+
+        if (ratingChoice !== "__keep__") {
+          const rNum = Number(ratingChoice);
+          if (!rNum || rNum <= 0) {
+            delete state.albumRatings[id];
+          } else {
+            state.albumRatings[id] = Math.min(5, Math.max(1, Math.round(rNum)));
+          }
+          changed = true;
+        }
+
+        if (nextGenre || nextLabel || nextYear || nextCountry) {
+          if (nextGenre) alb.genre = nextGenre;
+          if (nextLabel) alb.label = nextLabel;
+          if (nextYear) alb.year = nextYear;
+          if (nextCountry) {
+            alb.country = nextCountry;
+            if (alb.pressing) alb.pressing.country = nextCountry;
+          }
+          state.importedAlbums[id] = alb;
+          changed = true;
+        }
+
+        if (changed || crateChoice === "__auto__") updatedCount += 1;
+      });
+
+      state.showBulkEditPanel = false;
+      state.bulkEditCrate = "__keep__";
+      state.bulkEditRating = "__keep__";
+      state.bulkEditGenre = "";
+      state.bulkEditLabel = "";
+      state.bulkEditYear = "";
+      state.bulkEditCountry = "";
+      persistCrate();
+      showToast(`Updated ${updatedCount} ${updatedCount === 1 ? 'record' : 'records'} on your shelf`);
+      render();
+      return { updatedCount };
+    }
+
+    function bulkRemoveShelfAlbums(albumIds) {
+      const ids = (Array.isArray(albumIds) ? albumIds : []).filter(id => state.crateIds.includes(id));
+      if (ids.length === 0) return 0;
+      const rmSet = new Set(ids);
+      state.crateIds = state.crateIds.filter(id => !rmSet.has(id));
+      state.selectedCrateIds = state.selectedCrateIds.filter(id => !rmSet.has(id));
+      ids.forEach(id => { delete state.albumCrateMap[id]; });
+      state.showBulkEditPanel = false;
+      persistCrate();
+      showToast(`Removed ${ids.length} ${ids.length === 1 ? 'record' : 'records'} from your shelf`);
+      render();
+      return ids.length;
+    }
+
+    function setAutoAssignCrates(enabled) {
+      state.autoAssignCrates = Boolean(enabled);
+      try { localStorage.setItem("endgroove_auto_assign_crates", state.autoAssignCrates ? "1" : "0"); } catch (e) {}
+      showToast(state.autoAssignCrates ? "Auto-assign to crates enabled" : "Auto-assign to crates disabled");
       render();
     }
 
@@ -8789,7 +9144,7 @@
       }
       const vw = vid.videoWidth || 1280;
       const vh = vid.videoHeight || 960;
-      const maxDim = 1280;
+      const maxDim = state.scanMode === "pressing" ? 960 : 768;
       let outW = vw;
       let outH = vh;
       if (outW > maxDim || outH > maxDim) {
@@ -8860,8 +9215,9 @@
       const previewSrc = state.customPhotoUrl || (album ? album.cover : "");
       const isPressingMode = state.scanMode === "pressing";
       const isBarcodeMode = state.scanMode === "barcode";
+      const isSoundMode = state.scanMode === "sound";
       const isSearchMode = state.scanMode === "search";
-      const isCoverMode = !isPressingMode && !isBarcodeMode && !isSearchMode;
+      const isCoverMode = !isPressingMode && !isBarcodeMode && !isSoundMode && !isSearchMode;
       const hasAnySearchFilter = Boolean(
         (state.manualLookupQuery || "").trim() ||
         (state.searchArtist || "").trim() ||
@@ -8888,23 +9244,58 @@
             </button>
           </div>
 
-          <!-- Scan Mode 4-Option Segmented Pill: Cover Art | Label & Deadwax | Barcode | Search -->
-          <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
-            <button type="button" data-scan-mode="cover" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10.5px] font-medium rounded-lg transition ${isCoverMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+          <!-- Scan Mode 5-Option Segmented Pill: Cover Art | Label & Deadwax | Barcode | Sound | Search -->
+          <div id="scan-mode-bar" class="grid grid-cols-5 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
+            <button type="button" data-scan-mode="cover" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isCoverMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               ${t("coverArt")}
             </button>
-            <button type="button" data-scan-mode="pressing" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10.5px] font-medium rounded-lg transition ${isPressingMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-scan-mode="pressing" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isPressingMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               ${t("labelDeadwax")}
             </button>
-            <button type="button" data-scan-mode="barcode" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10.5px] font-medium rounded-lg transition ${isBarcodeMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-scan-mode="barcode" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isBarcodeMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               ${t("barcodeMode")}
             </button>
-            <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10.5px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-0.5 text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <span>Sound</span>
+            </button>
+            <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center text-center leading-tight py-1.5 px-1 text-[10px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               ${t("searchMode")}
             </button>
           </div>
 
-          ${isSearchMode ? `
+          ${isSoundMode ? `
+            <!-- Shazam-Style Sound Recognition Panel -->
+            <div id="scan-sound-panel" class="mb-4 p-5 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl flex flex-col items-center text-center space-y-4">
+              <div class="space-y-1">
+                <p class="text-sm font-bold text-white">Listen &amp; Identify Record</p>
+                <p class="text-xs text-zinc-400 max-w-[260px]">Hold your phone near the turntable or speaker to recognize the track and open its vinyl Story.</p>
+              </div>
+
+              <button type="button" id="sound-listen-btn" ${state.soundAnalyzing ? 'disabled' : ''} class="relative w-28 h-28 rounded-full flex flex-col items-center justify-center gap-1.5 transition shadow-xl ${state.soundListening ? 'bg-amber-400 text-zinc-950 ring-4 ring-amber-400/40 animate-pulse' : (state.soundAnalyzing ? 'bg-zinc-800 text-amber-300 cursor-wait' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950')}">
+                <i data-lucide="${state.soundAnalyzing ? 'loader-2' : (state.soundListening ? 'audio-lines' : 'mic')}" class="w-9 h-9 ${state.soundAnalyzing ? 'animate-spin' : ''}"></i>
+                <span class="text-[11px] font-bold uppercase tracking-wider">${state.soundAnalyzing ? 'Matching' : (state.soundListening ? 'Stop' : 'Listen')}</span>
+              </button>
+
+              <p id="sound-countdown-label" class="text-xs font-semibold ${state.soundListening || state.soundAnalyzing ? 'text-amber-300' : 'text-zinc-400'}">
+                ${state.soundAnalyzing ? (state.soundStatusText || 'Identifying song & vinyl album…') : (state.soundListening ? `Listening… ${state.soundSecondsLeft}s` : 'Tap microphone to listen for 6 seconds')}
+              </p>
+
+              ${state.soundError ? `
+                <div id="sound-error-banner" class="w-full p-3 rounded-xl bg-rose-500/10 border border-rose-400/35 text-xs text-rose-300 text-left">
+                  ${escapeStoryText(state.soundError)}
+                </div>
+              ` : ''}
+
+              <div class="w-full pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-zinc-400">Or test with an audio clip:</span>
+                <label for="sound-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>Upload Audio</span>
+                </label>
+                <input id="sound-file-input" type="file" accept="audio/*" class="hidden" />
+              </div>
+            </div>
+          ` : isSearchMode ? `
             <!-- Rich Vinyl Discovery & Search Dialog (No Camera Controls) -->
             <div id="scan-search-panel" class="mb-4 p-4 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -10420,6 +10811,12 @@
           case "catalog":
             diff = cmpStr(a.catalogNo || "zzz", b.catalogNo || "zzz") || cmpStr(a.artist, b.artist);
             break;
+          case "audiophile":
+            diff = cmpNum(Number(a.ratings && a.ratings.audiophile && a.ratings.audiophile.score) || 0, Number(b.ratings && b.ratings.audiophile && b.ratings.audiophile.score) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "historic":
+            diff = cmpNum(Number(a.ratings && a.ratings.historic && a.ratings.historic.score) || 0, Number(b.ratings && b.ratings.historic && b.ratings.historic.score) || 0) || cmpStr(a.artist, b.artist);
+            break;
           case "discogs":
             diff = cmpNum(isAlbumInDiscogs(a.id) ? 1 : 0, isAlbumInDiscogs(b.id) ? 1 : 0) || cmpStr(a.artist, b.artist);
             break;
@@ -10466,6 +10863,8 @@
                 ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
                 <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                   ${album.catalogNo ? `<span class="font-mono text-[10px] text-zinc-400">${album.catalogNo}</span>` : ''}
+                  ${state.crateSortBy === 'audiophile' && album.ratings && album.ratings.audiophile && album.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9.5px] font-semibold">Audiophile ${Number(album.ratings.audiophile.score).toFixed(1)}</span>` : ''}
+                  ${state.crateSortBy === 'historic' && album.ratings && album.ratings.historic && album.ratings.historic.score != null ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9.5px] font-semibold">Historic ${Number(album.ratings.historic.score).toFixed(1)}</span>` : ''}
                   <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
                     ${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}
                   </span>
@@ -10671,10 +11070,18 @@
                 <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-amber-400"></i>
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">Crates</span>
               </div>
-              <button type="button" id="toggle-new-crate-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-amber-400 transition">
-                <i data-lucide="${state.showNewCrateForm ? 'x' : 'plus'}" class="w-3 h-3"></i>
-                <span>${state.showNewCrateForm ? 'Cancel' : 'New Crate'}</span>
-              </button>
+              <div class="flex items-center gap-1.5">
+                ${state.crateIds.length > 0 ? `
+                  <button type="button" id="auto-assign-crates-btn" title="Automatically assign uncrated albums into genre crates" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-amber-400/30 text-[11px] font-medium text-amber-300 transition">
+                    <i data-lucide="wand-2" class="w-3 h-3"></i>
+                    <span>Auto-Assign</span>
+                  </button>
+                ` : ''}
+                <button type="button" id="toggle-new-crate-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-amber-400 transition">
+                  <i data-lucide="${state.showNewCrateForm ? 'x' : 'plus'}" class="w-3 h-3"></i>
+                  <span>${state.showNewCrateForm ? 'Cancel' : 'New Crate'}</span>
+                </button>
+              </div>
             </div>
 
             ${state.showNewCrateForm ? `
@@ -10739,6 +11146,8 @@
                     <option value="label" ${state.crateSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
                     <option value="year" ${state.crateSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
                     <option value="rating" ${state.crateSortBy === 'rating' ? 'selected' : ''}>Sort: My Rating</option>
+                    <option value="audiophile" ${state.crateSortBy === 'audiophile' ? 'selected' : ''}>Sort: Audiophile Value</option>
+                    <option value="historic" ${state.crateSortBy === 'historic' ? 'selected' : ''}>Sort: Historic Value</option>
                     <option value="country" ${state.crateSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
                     <option value="catalog" ${state.crateSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
                     <option value="discogs" ${state.crateSortBy === 'discogs' ? 'selected' : ''}>Sort: Discogs Status</option>
@@ -10837,16 +11246,20 @@
                 </button>
                 <span class="text-[11px] text-zinc-400">${selectedVisible.length > 0 ? `${selectedVisible.length} selected` : `${unsyncedCount} not yet in Discogs`}</span>
               </div>
-              <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
-                <i data-lucide="${state.discogsBusy ? 'loader-2' : 'layers'}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
-                <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (selectedVisible.length > 0 ? `Add ${selectedVisible.length} to Discogs` : `Add All (${visibleIds.length}) to Discogs`)}</span>
+              <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (unsyncedCount === 0 ? 'All Already in Discogs ✓' : (selectedVisible.length > 0 ? `Add ${unsyncedCount} Unsynced to Discogs` : `Add ${unsyncedCount} New to Discogs`))}</span>
               </button>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="export-discogs-csv-btn" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
-                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">${selectedVisible.length > 0 ? `Export CSV (${selectedVisible.length})` : 'Export CSV'}</span>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button type="button" id="toggle-bulk-edit-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-[11px] font-semibold transition ${state.showBulkEditPanel ? 'bg-amber-400/15 border-amber-400/60 text-amber-300' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span class="truncate">Bulk Edit</span>
                 </button>
-                <button type="button" id="import-shelf-csv-btn" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
+                <button type="button" id="export-discogs-csv-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-medium transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span class="truncate">${selectedVisible.length > 0 ? `CSV (${selectedVisible.length})` : 'Export CSV'}</span>
+                </button>
+                <button type="button" id="import-shelf-csv-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-medium transition">
                   <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
                   <span class="truncate">Import CSV</span>
                 </button>
@@ -10861,6 +11274,45 @@
                   <button type="button" id="bulk-move-crate-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-semibold shrink-0 transition">
                     Move
                   </button>
+                </div>
+              ` : ''}
+              ${state.showBulkEditPanel ? `
+                <div id="shelf-bulk-edit-panel" class="pt-2.5 mt-1 border-t border-zinc-800 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold text-amber-300">Bulk Edit (${bulkTargetIds.length} ${selectedVisible.length > 0 ? 'selected' : 'visible'})</span>
+                    <span class="text-[10px] text-zinc-400">Blank fields stay unchanged</span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <select id="bulk-edit-crate-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                      <option value="__keep__" ${state.bulkEditCrate === '__keep__' ? 'selected' : ''}>Crate: Unchanged</option>
+                      <option value="__auto__" ${state.bulkEditCrate === '__auto__' ? 'selected' : ''}>Auto-Assign by Genre</option>
+                      <option value="" ${state.bulkEditCrate === '' ? 'selected' : ''}>Uncrated</option>
+                      ${state.crates.map(c => `<option value="${c.id}" ${state.bulkEditCrate === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+                    </select>
+                    <select id="bulk-edit-rating-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                      <option value="__keep__" ${state.bulkEditRating === '__keep__' ? 'selected' : ''}>Rating: Unchanged</option>
+                      <option value="0" ${state.bulkEditRating === '0' ? 'selected' : ''}>Clear Rating</option>
+                      <option value="5" ${state.bulkEditRating === '5' ? 'selected' : ''}>5 / 5</option>
+                      <option value="4" ${state.bulkEditRating === '4' ? 'selected' : ''}>4 / 5</option>
+                      <option value="3" ${state.bulkEditRating === '3' ? 'selected' : ''}>3 / 5</option>
+                      <option value="2" ${state.bulkEditRating === '2' ? 'selected' : ''}>2 / 5</option>
+                      <option value="1" ${state.bulkEditRating === '1' ? 'selected' : ''}>1 / 5</option>
+                    </select>
+                    <input id="bulk-edit-genre-input" type="text" value="${(state.bulkEditGenre || '').replace(/"/g, '&quot;')}" placeholder="Set Genre…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="bulk-edit-label-input" type="text" value="${(state.bulkEditLabel || '').replace(/"/g, '&quot;')}" placeholder="Set Label…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="bulk-edit-year-input" type="text" value="${(state.bulkEditYear || '').replace(/"/g, '&quot;')}" placeholder="Set Year…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="bulk-edit-country-input" type="text" value="${(state.bulkEditCountry || '').replace(/"/g, '&quot;')}" placeholder="Set Country…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  </div>
+                  <div class="flex items-center gap-1.5 pt-1">
+                    <button type="button" id="apply-bulk-edit-btn" class="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                      Apply to ${bulkTargetIds.length}
+                    </button>
+                    ${selectedVisible.length > 0 ? `
+                      <button type="button" id="bulk-remove-shelf-btn" class="py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-xs font-semibold transition">
+                        Remove (${selectedVisible.length})
+                      </button>
+                    ` : ''}
+                  </div>
                 </div>
               ` : ''}
             </div>
@@ -10965,6 +11417,12 @@
             break;
           case "rating":
             diff = cmpNum(Number(ratings[a.id]) || 0, Number(ratings[b.id]) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "audiophile":
+            diff = cmpNum(Number(a.ratings && a.ratings.audiophile && a.ratings.audiophile.score) || 0, Number(b.ratings && b.ratings.audiophile && b.ratings.audiophile.score) || 0) || cmpStr(a.artist, b.artist);
+            break;
+          case "historic":
+            diff = cmpNum(Number(a.ratings && a.ratings.historic && a.ratings.historic.score) || 0, Number(b.ratings && b.ratings.historic && b.ratings.historic.score) || 0) || cmpStr(a.artist, b.artist);
             break;
           case "country":
             diff = cmpStr(a.country || "zzz", b.country || "zzz") || cmpStr(a.artist, b.artist);
@@ -11170,6 +11628,8 @@
                   <option value="label" ${state.friendShelfSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
                   <option value="year" ${state.friendShelfSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
                   <option value="rating" ${state.friendShelfSortBy === 'rating' ? 'selected' : ''}>Sort: Friend's Rating</option>
+                  <option value="audiophile" ${state.friendShelfSortBy === 'audiophile' ? 'selected' : ''}>Sort: Audiophile Value</option>
+                  <option value="historic" ${state.friendShelfSortBy === 'historic' ? 'selected' : ''}>Sort: Historic Value</option>
                   <option value="country" ${state.friendShelfSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
                   <option value="catalog" ${state.friendShelfSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
                 </select>
@@ -11268,7 +11728,7 @@
                       return `<option value="${id}" ${selectedShareId === id ? 'selected' : ''}>${a.title} — ${a.artist}${r > 0 ? ` (${r}/5)` : ''}</option>`;
                     }).join('')}
                   </select>
-                  <input id="social-share-note-input" type="text" maxlength="240" value="${(state.shareNoteDraft || '').replace(/"/g, '&quot;')}" placeholder="Add a pressing note or why you're spinning it..." class="w-full px-3 py-2 rounded-xl bg-black/50 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <input id="social-share-note-input" type="text" maxlength="240" value="${(state.shareNoteDraft || '').replace(/"/g, '&quot;')}" placeholder="Add a pressing note or why you're spinning it..." class="w-full px-3 py-2 rounded-xl bg-zinc-950/70 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   <div class="flex items-center gap-2">
                     <button type="submit" id="social-share-submit-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
                       <i data-lucide="send" class="w-3.5 h-3.5"></i>
@@ -11660,6 +12120,22 @@
               <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">Adjusts reading and interface text size across scanner, liner notes, and shelf views.</p>
             </div>
 
+            <!-- Auto-Assign Albums to Crates -->
+            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="wand-2" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Auto-Assign Crates</span>
+                  </div>
+                  <p class="text-[11px] text-zinc-400 mt-1 leading-snug">Automatically place newly added records into matching genre crates.</p>
+                </div>
+                <button type="button" id="toggle-auto-assign-crates-btn" aria-pressed="${state.autoAssignCrates ? 'true' : 'false'}" class="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${state.autoAssignCrates ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'}">
+                  ${state.autoAssignCrates ? 'On' : 'Off'}
+                </button>
+              </div>
+            </div>
+
             <!-- Language Switcher (All Client System Languages) -->
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <div class="flex items-center justify-between gap-2 mb-2.5">
@@ -11884,8 +12360,11 @@
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           state.scanMode = btn.dataset.scanMode;
-          if (state.scanMode === "search") {
+          if (state.scanMode === "search" || state.scanMode === "sound") {
             stopLiveCamera(true);
+          }
+          if (state.scanMode !== "sound") {
+            stopSoundRecognition(true);
           }
           render();
         });
@@ -11907,7 +12386,7 @@
         stopLiveCamera(true);
         try {
           showToast("Preparing photo…");
-          const { dataUrl, base64 } = await compressPhotoFile(file, 1024, 0.82);
+          const { dataUrl, base64 } = await compressPhotoFile(file, state.scanMode === "pressing" ? 960 : 768, 0.74);
           state.customPhotoUrl = dataUrl;
           state.customPhotoBase64 = base64;
           render();
@@ -12929,7 +13408,96 @@
         bulkAddBtn.addEventListener("click", () => {
           const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
           const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
-          bulkAddShelfToDiscogs(selectedVisible.length > 0 ? selectedVisible : visibleIds);
+          const target = (selectedVisible.length > 0 ? selectedVisible : visibleIds).filter(id => !isAlbumInDiscogs(id));
+          if (target.length === 0) {
+            showToast("All selected albums are already in Discogs");
+            return;
+          }
+          bulkAddShelfToDiscogs(target);
+        });
+      }
+
+      const autoAssignBtn = document.getElementById("auto-assign-crates-btn");
+      if (autoAssignBtn) {
+        autoAssignBtn.addEventListener("click", () => {
+          autoAssignAlbumsToCrates(state.crateIds, { overwriteExisting: false });
+        });
+      }
+
+      const toggleAutoAssignSetting = document.getElementById("toggle-auto-assign-crates-btn");
+      if (toggleAutoAssignSetting) {
+        toggleAutoAssignSetting.addEventListener("click", () => {
+          setAutoAssignCrates(!state.autoAssignCrates);
+        });
+      }
+
+      const toggleBulkEditBtn = document.getElementById("toggle-bulk-edit-btn");
+      if (toggleBulkEditBtn) {
+        toggleBulkEditBtn.addEventListener("click", () => {
+          state.showBulkEditPanel = !state.showBulkEditPanel;
+          render();
+        });
+      }
+
+      const bulkEditCrateSel = document.getElementById("bulk-edit-crate-select");
+      if (bulkEditCrateSel) bulkEditCrateSel.addEventListener("change", e => { state.bulkEditCrate = e.target.value; });
+      const bulkEditRatingSel = document.getElementById("bulk-edit-rating-select");
+      if (bulkEditRatingSel) bulkEditRatingSel.addEventListener("change", e => { state.bulkEditRating = e.target.value; });
+      const bulkEditGenreIn = document.getElementById("bulk-edit-genre-input");
+      if (bulkEditGenreIn) bulkEditGenreIn.addEventListener("input", e => { state.bulkEditGenre = e.target.value; });
+      const bulkEditLabelIn = document.getElementById("bulk-edit-label-input");
+      if (bulkEditLabelIn) bulkEditLabelIn.addEventListener("input", e => { state.bulkEditLabel = e.target.value; });
+      const bulkEditYearIn = document.getElementById("bulk-edit-year-input");
+      if (bulkEditYearIn) bulkEditYearIn.addEventListener("input", e => { state.bulkEditYear = e.target.value; });
+      const bulkEditCountryIn = document.getElementById("bulk-edit-country-input");
+      if (bulkEditCountryIn) bulkEditCountryIn.addEventListener("input", e => { state.bulkEditCountry = e.target.value; });
+
+      const applyBulkEditBtn = document.getElementById("apply-bulk-edit-btn");
+      if (applyBulkEditBtn) {
+        applyBulkEditBtn.addEventListener("click", () => {
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
+          const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
+          const targetIds = selectedVisible.length > 0 ? selectedVisible : visibleIds;
+          bulkEditShelfAlbums(targetIds, {
+            crate: state.bulkEditCrate,
+            rating: state.bulkEditRating,
+            genre: state.bulkEditGenre,
+            label: state.bulkEditLabel,
+            year: state.bulkEditYear,
+            country: state.bulkEditCountry
+          });
+        });
+      }
+
+      const bulkRemoveBtn = document.getElementById("bulk-remove-shelf-btn");
+      if (bulkRemoveBtn) {
+        bulkRemoveBtn.addEventListener("click", () => {
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
+          const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
+          if (selectedVisible.length > 0) bulkRemoveShelfAlbums(selectedVisible);
+        });
+      }
+
+      const soundListenBtn = document.getElementById("sound-listen-btn");
+      if (soundListenBtn) {
+        soundListenBtn.addEventListener("click", () => {
+          if (state.soundListening) stopSoundRecognition(false);
+          else startSoundRecognition();
+        });
+      }
+
+      const soundFileInput = document.getElementById("sound-file-input");
+      if (soundFileInput) {
+        soundFileInput.addEventListener("change", (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = String(reader.result || "");
+            const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+            identifyAudioBase64(b64, file.type || "audio/mpeg");
+          };
+          reader.readAsDataURL(file);
         });
       }
 
