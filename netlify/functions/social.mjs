@@ -245,6 +245,19 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       return Response.json({ ok: true, postId, posts: next });
     }
 
+    if (String(body.action || "").toLowerCase() === "clear") {
+      const rawUser = String(body.username || "").trim();
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+
+      const existing = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+      const list = Array.isArray(existing) ? existing : [];
+      const next = list.filter(p => p && String(p.username || "").toLowerCase() !== user);
+      const removedCount = list.length - next.length;
+      await feedStore.setJSON(FEED_KEY, next);
+      return Response.json({ ok: true, removedCount, posts: next });
+    }
+
     return Response.json({ error: "Unknown social action" }, { status: 400 });
   }
 

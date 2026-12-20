@@ -1157,8 +1157,8 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
 
   // Bottom navigation includes Social tab
   assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
-  assert.equal(evalInApp(`I18N.en.tabSocial`), "Network");
-  assert.ok(INDEX_HTML.includes('data-i18n="tabSocial">Network</span>'), "Bottom tab bar must label Network tab");
+  assert.equal(evalInApp(`I18N.en.tabSocial`), "Community");
+  assert.ok(INDEX_HTML.includes('data-i18n="tabSocial">Community</span>'), "Bottom tab bar must label Community tab");
 
   // Add a classic album & rate it 5/5 so we can share it
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); setAlbumRating("kind-of-blue", 5); state.username = "jazz_fan";`);
@@ -1170,7 +1170,7 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
   assert.equal(post.username, "jazz_fan");
 
   const feedHtml = evalInApp(`state.activeTab = "social"; state.socialSection = "feed"; renderSocialView();`);
-  assert.ok(feedHtml.includes(">Network</h1>"), "Network header must read Network");
+  assert.ok(feedHtml.includes(">Community</h1>"), "Community header must read Community");
   assert.ok(feedHtml.includes("Feed ("), "Network must include Feed tab");
   assert.ok(feedHtml.includes("Collectors ("), "Network must include Collectors tab");
   assert.ok(!feedHtml.includes('id="social-share-composer"'), "Network must not render Share composer");
@@ -6310,4 +6310,50 @@ test("87. Lookup screens show rotating mode-specific usage tips when empty and h
   const identifiedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(identifiedHtml.includes('id="identified-album-card"'), "Identified card must render when album is matched");
   assert.ok(!identifiedHtml.includes('id="lookup-tips-card"'), "Tips card must hide when an album is identified");
+});
+
+test("88. Community rename, Feed Clear & Jump to Latest controls, and ownership-safe social.mjs clear action", async () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "social";
+    state.socialSection = "feed";
+    state.username = "lena";
+    state.sharedFeed = [
+      { id: "p1", username: "lena", title: "LP 1", artist: "Artist 1", createdAt: Date.now() },
+      { id: "p2", username: "maya", title: "LP 2", artist: "Artist 2", createdAt: Date.now() - 1000 },
+      { id: "p3", username: "lena", title: "LP 3", artist: "Artist 3", createdAt: Date.now() - 2000 }
+    ];
+    render();
+  `);
+  const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(html.includes(">Community</h1>"), "Header must be renamed to Community");
+  assert.ok(html.includes('id="social-jump-latest-btn"'), "Feed must include Latest button at top");
+  assert.ok(html.includes('id="social-clear-feed-btn"'), "Feed must include Clear feed button");
+  assert.ok(html.includes('id="social-scroll-top-btn"'), "Long feed must include Jump to latest button at bottom");
+
+  const { handleSocialRequest } = await import(path.join(ROOT, "netlify/functions/social.mjs"));
+  const mkStore = () => {
+    const map = new Map();
+    return {
+      async get(k) { return map.has(k) ? map.get(k) : null; },
+      async setJSON(k, v) { map.set(k, v); }
+    };
+  };
+  const shelfStore = mkStore();
+  const feedStore = mkStore();
+  await feedStore.setJSON("recent_posts", [
+    { id: "p1", username: "lena", title: "LP 1" },
+    { id: "p2", username: "maya", title: "LP 2" },
+    { id: "p3", username: "lena", title: "LP 3" }
+  ]);
+  const res = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "clear", username: "lena" })
+  }), { shelfStore, feedStore });
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.removedCount, 2, "Clear must remove only the requesting user's posts");
+  assert.equal(json.posts.length, 1, "Other collectors' posts must remain intact");
+  assert.equal(json.posts[0].username, "maya");
 });
