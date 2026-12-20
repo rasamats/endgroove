@@ -165,6 +165,7 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
   assert.ok(!crateHtml.includes("load-demo-shelf-btn"), "Crate must not expose old Load 3 Demo LPs button");
   assert.ok(!crateHtml.includes("empty-open-samples-btn"), "Empty crate must not show Sample Classic LPs button");
   assert.ok(!scanHtml.includes("scan-open-samples-btn"), "Scan view must not show Sample Classics shortcut");
+  assert.ok(!scanHtml.includes("scan-open-crate-btn"), "Scan view must not show My Shelf quick-action button");
 
   const storyHtml = evalInApp(`renderStoryView()`);
   assert.ok(storyHtml.includes("No record selected yet"), "Story tab should render a clean empty state when nothing is selected");
@@ -188,7 +189,8 @@ test("Production app ships with zero test collectors, zero seeded feed posts, an
   assert.ok(!storyHtml.includes("story-empty-samples"), "Record empty state must not render Sample Classics button");
 
   const socialFeedHtml = evalInApp(`state.socialSection = "feed"; renderSocialView();`);
-  assert.ok(socialFeedHtml.includes("No shared albums yet"), "Empty social feed must show clean empty state");
+  assert.ok(socialFeedHtml.includes("No feed activity yet"), "Empty Network feed must show clean empty state");
+  assert.ok(!socialFeedHtml.includes("social-share-composer"), "Network tab must not include Share an Album composer");
   assert.ok(!socialFeedHtml.includes("bluenote_maya"), "Social feed must not show test collector bluenote_maya");
   assert.ok(!socialFeedHtml.includes("crate_digger_leo"), "Social feed must not show test collector crate_digger_leo");
 
@@ -1104,7 +1106,8 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
 
   // Bottom navigation includes Social tab
   assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
-  assert.equal(evalInApp(`I18N.en.tabSocial`), "Social");
+  assert.equal(evalInApp(`I18N.en.tabSocial`), "Network");
+  assert.ok(INDEX_HTML.includes('data-i18n="tabSocial">Network</span>'), "Bottom tab bar must label Network tab");
 
   // Add a classic album & rate it 5/5 so we can share it
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); setAlbumRating("kind-of-blue", 5); state.username = "jazz_fan";`);
@@ -1116,7 +1119,11 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
   assert.equal(post.username, "jazz_fan");
 
   const feedHtml = evalInApp(`state.activeTab = "social"; state.socialSection = "feed"; renderSocialView();`);
-  assert.ok(feedHtml.includes('id="social-share-form"'), "Social feed must render Share an Album form");
+  assert.ok(feedHtml.includes(">Network</h1>"), "Network header must read Network");
+  assert.ok(feedHtml.includes("Feed ("), "Network must include Feed tab");
+  assert.ok(feedHtml.includes("Collectors ("), "Network must include Collectors tab");
+  assert.ok(!feedHtml.includes('id="social-share-composer"'), "Network must not render Share composer");
+  assert.ok(!feedHtml.includes('id="social-share-form"'), "Network must not render Share form");
   assert.ok(feedHtml.includes("Original mono pressing sounds incredible!"), "Shared album note must appear in Social feed");
   assert.ok(feedHtml.includes("@jazz_fan"), "Shared post must show sharing user's handle");
   assert.ok(feedHtml.includes("5/5"), "Shared post must display attached 1-5 black vinyl rating");
