@@ -166,7 +166,6 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
   assert.ok(!crateHtml.includes("empty-open-samples-btn"), "Empty crate must not show Sample Classic LPs button");
   assert.ok(!scanHtml.includes("scan-open-samples-btn"), "Scan view must not show Sample Classics shortcut");
   assert.ok(!scanHtml.includes("scan-open-crate-btn"), "Scan view must not show My Shelf quick-action button");
-  assert.ok(!scanHtml.includes("toggle-live-camera-btn"), "Scan view must not render Live button next to shutter");
 
   const storyHtml = evalInApp(`renderStoryView()`);
   assert.ok(storyHtml.includes("No record selected yet"), "Story tab should render a clean empty state when nothing is selected");

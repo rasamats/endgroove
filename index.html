@@ -7840,7 +7840,12 @@
                   </span>
                 </label>
 
-                <span class="w-10 shrink-0" aria-hidden="true"></span>
+                <button type="button" id="toggle-live-camera-btn" aria-label="${state.cameraLive ? 'Stop live viewfinder' : 'Start live viewfinder'}" class="flex flex-col items-center gap-1 ${state.cameraLive ? 'text-amber-400' : 'text-zinc-400 hover:text-white'} transition">
+                  <span class="w-10 h-10 rounded-full ${state.cameraLive ? 'bg-amber-400/15 border border-amber-400/50' : 'bg-zinc-900/90 border border-zinc-800'} flex items-center justify-center">
+                    <i data-lucide="${state.cameraLive ? 'video-off' : 'video'}" class="w-4 h-4"></i>
+                  </span>
+                  <span class="text-[10px] font-medium">${state.cameraLive ? 'Stop' : 'Live'}</span>
+                </button>
               </div>
               <p class="text-center text-[11px] text-zinc-500 mt-1.5">${state.cameraLive
                 ? (isBarcodeMode ? 'Line up barcode & tap shutter to snap' : (isPressingMode ? 'Center label in ring & tap shutter to snap' : 'Frame cover in guides & tap shutter to snap'))
