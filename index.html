@@ -917,6 +917,7 @@
       soundStatusText: "",
       soundError: "",
       lastRecognizedTrack: "",
+      lookupTipIndex: 0,
       selectedAlbumId: null,
       sampleClassicDraftIds: [],
       scanMode: "cover", // 'cover' | 'pressing' | 'barcode' | 'search'
@@ -7607,6 +7608,110 @@
 
     const QUICK_SEARCH_GENRES = ["Jazz", "Funk / Soul", "Rock", "Reggae", "Electronic", "Hip Hop", "Classical", "Blues"];
 
+    const LOOKUP_TIPS = {
+      cover: [
+        { title: "Fill the frame", text: "Tap the viewfinder to start the camera, then tap again to capture the sleeve straight-on." },
+        { title: "Beat the glare", text: "Slide the record out of glossy plastic outer sleeves to avoid reflections under bright light." },
+        { title: "Exact pressing matters", text: "Switch to Label & Deadwax inside the viewfinder to pinpoint a specific pressing or reissue." },
+        { title: "Upload anything", text: "Use Upload at the top to identify a saved sleeve photo or an audio clip from your device." }
+      ],
+      pressing: [
+        { title: "Angle for deadwax", text: "Tilt the vinyl slightly under a lamp so etched runout matrix numbers catch the light." },
+        { title: "Label tells the story", text: "Include the catalog number, rim text, and pressing plant logo in a single sharp shot." },
+        { title: "Compare editions", text: "Once identified, open Record → Pressing to inspect issue value and top pressings to hunt." }
+      ],
+      barcode: [
+        { title: "Center the bars", text: "Line up the back-sleeve UPC or EAN horizontally inside the guide frame for a clean read." },
+        { title: "No barcode on vintage LPs?", text: "Older pressings predate barcodes — switch to Label & Deadwax or Cover Art instead." },
+        { title: "Type it manually", text: "If a barcode is scratched or faded, jump to Search and enter the digits directly." }
+      ],
+      sound: [
+        { title: "Get close to the speaker", text: "Hold your phone near the turntable or speaker for 6 seconds with minimal background chatter." },
+        { title: "Upload a track clip", text: "Have a recorded sample? Tap Upload at the top bar to pick an audio file (MP3, M4A, WAV)." },
+        { title: "Instant liner notes", text: "After matching a track, tap Identified to dive straight into the album's full vinyl story." }
+      ],
+      search: [
+        { title: "Combine quick filters", text: "Pair an artist or title with a genre chip, pressing year, or country to narrow results fast." },
+        { title: "UPC & EAN lookup", text: "Enter a barcode right here in Search to match exact Discogs pressings without the camera." },
+        { title: "Add to your shelf", text: "Any match you open can be rated, organized into crates, and synced with Discogs." }
+      ]
+    };
+
+    function getLookupTipsForMode(mode) {
+      return LOOKUP_TIPS[mode] || LOOKUP_TIPS.cover;
+    }
+
+    function renderLookupTipsCard() {
+      const tips = getLookupTipsForMode(state.scanMode);
+      const idx = ((Number(state.lookupTipIndex) || 0) % tips.length + tips.length) % tips.length;
+      const tip = tips[idx];
+      const dotsHtml = tips.map((_, i) =>
+        `<span class="lookup-tip-dot h-1 rounded-full transition-all ${i === idx ? 'w-4 bg-amber-400' : 'w-1.5 bg-zinc-700'}"></span>`
+      ).join("");
+      return `
+        <div id="lookup-tips-card" role="region" aria-label="Usage tips" aria-live="polite" class="mt-2 w-full p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+          <div class="flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="lightbulb" class="w-3.5 h-3.5"></i>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[9.5px] font-semibold uppercase tracking-wider text-amber-400">Tip</span>
+                <span id="lookup-tip-counter" class="text-[10px] font-mono text-zinc-500">${idx + 1} / ${tips.length}</span>
+              </div>
+              <p id="lookup-tip-title" class="text-xs font-bold text-white mt-0.5">${escapeStoryText(tip.title)}</p>
+              <p id="lookup-tip-text" class="text-[11px] text-zinc-400 leading-snug mt-0.5">${escapeStoryText(tip.text)}</p>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <div id="lookup-tip-dots" class="flex items-center gap-1">${dotsHtml}</div>
+            <button type="button" id="lookup-tip-next-btn" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition">
+              <span>Next tip</span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function rotateLookupTip(step = 1) {
+      const tips = getLookupTipsForMode(state.scanMode);
+      state.lookupTipIndex = ((Number(state.lookupTipIndex) || 0) + step + tips.length) % tips.length;
+      const tip = tips[state.lookupTipIndex];
+      const titleEl = document.getElementById("lookup-tip-title");
+      const textEl = document.getElementById("lookup-tip-text");
+      const counterEl = document.getElementById("lookup-tip-counter");
+      const dotsEl = document.getElementById("lookup-tip-dots");
+      if (titleEl) titleEl.textContent = tip.title;
+      if (textEl) textEl.textContent = tip.text;
+      if (counterEl) counterEl.textContent = `${state.lookupTipIndex + 1} / ${tips.length}`;
+      if (dotsEl) {
+        dotsEl.innerHTML = tips.map((_, i) =>
+          `<span class="lookup-tip-dot h-1 rounded-full transition-all ${i === state.lookupTipIndex ? 'w-4 bg-amber-400' : 'w-1.5 bg-zinc-700'}"></span>`
+        ).join("");
+      }
+    }
+
+    function syncLookupTipAutoRotation() {
+      if (typeof window === "undefined") return;
+      if (window.__endgrooveTipTimer) {
+        clearInterval(window.__endgrooveTipTimer);
+        window.__endgrooveTipTimer = null;
+      }
+      if (state.activeTab !== "scan" || !document.getElementById("lookup-tips-card")) return;
+      if (typeof setInterval !== "function") return;
+      const tid = setInterval(() => {
+        if (state.activeTab !== "scan" || !document.getElementById("lookup-tips-card")) {
+          clearInterval(tid);
+          if (window.__endgrooveTipTimer === tid) window.__endgrooveTipTimer = null;
+          return;
+        }
+        rotateLookupTip(1);
+      }, 6500);
+      if (tid && typeof tid.unref === "function") tid.unref();
+      window.__endgrooveTipTimer = tid;
+    }
+
     function renderScanView() {
       const album = state.lastIdentifiedAlbumId ? ALBUMS[state.lastIdentifiedAlbumId] : null;
       const identifiedAlbum = album || null;
@@ -7975,9 +8080,7 @@
                   <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 </div>
               </button>
-            ` : ''}
-
-
+            ` : (!state.scanError ? renderLookupTipsCard() : '')}
           </div>
         </div>
       `;
@@ -10618,6 +10721,7 @@
           if (state.scanMode === "search" || state.scanMode === "sound") {
             stopLiveCamera(true);
           }
+          state.lookupTipIndex = 0;
           if (state.scanMode !== "sound") {
             stopSoundRecognition(true);
           }
@@ -10756,6 +10860,15 @@
           render();
         });
       }
+      const lookupTipNextBtn = document.getElementById("lookup-tip-next-btn");
+      if (lookupTipNextBtn) {
+        lookupTipNextBtn.addEventListener("click", () => {
+          rotateLookupTip(1);
+          syncLookupTipAutoRotation();
+        });
+      }
+      syncLookupTipAutoRotation();
+
       const dismissScanErrBtn = document.getElementById("dismiss-scan-error-btn");
       if (dismissScanErrBtn) {
         dismissScanErrBtn.addEventListener("click", () => {

@@ -6277,3 +6277,37 @@ test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed
   assert.equal(goodDel.status, 200);
   assert.equal(goodDelJson.posts.length, 0);
 });
+
+test("87. Lookup screens show rotating mode-specific usage tips when empty and hide them once identified", () => {
+  const { evalInApp } = createClientHarness();
+  for (const mode of ["cover", "pressing", "barcode", "sound", "search"]) {
+    evalInApp(`
+      state.activeTab = "scan";
+      state.scanMode = "${mode}";
+      state.lastIdentifiedAlbumId = null;
+      state.scanError = null;
+      state.lookupTipIndex = 0;
+      render();
+    `);
+    const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+    assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render in ${mode} mode when empty`);
+    assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in ${mode} mode`);
+    const beforeTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
+    evalInApp(`rotateLookupTip(1);`);
+    const afterTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
+    assert.notEqual(afterTitle, beforeTitle, `Rotating tips must advance text in ${mode} mode`);
+  }
+
+  // Hide tips when an album is identified
+  evalInApp(`
+    ALBUMS["tip_test_1"] = { id: "tip_test_1", title: "Test LP", artist: "Test Artist", year: 1970, cover: "" };
+    state.activeTab = "scan";
+    state.scanMode = "cover";
+    state.lastIdentifiedAlbumId = "tip_test_1";
+    state.scanError = null;
+    render();
+  `);
+  const identifiedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(identifiedHtml.includes('id="identified-album-card"'), "Identified card must render when album is matched");
+  assert.ok(!identifiedHtml.includes('id="lookup-tips-card"'), "Tips card must hide when an album is identified");
+});
