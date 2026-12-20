@@ -175,6 +175,29 @@ test("Default startup has empty crate, no preloaded classic on Scan, and clean S
   assert.ok(!scanAfterShelf.includes('id="scan-photo-preview-img"'), "Scan viewfinder must stay empty when an album is only selected from Shelf");
   assert.ok(!scanAfterShelf.includes('id="identified-album-card"'), "Identified card must stay empty when an album is only selected from Shelf");
   assert.ok(!scanAfterShelf.includes("Shelf Only LP"), "Scan view must not display shelf-selected album details");
+
+
+  // Entering Scan via openFreshScanTab() always yields a fresh Cover Art scan view
+  evalInApp(`
+    state.scanMode = "barcode";
+    state.customPhotoUrl = "data:image/jpeg;base64,abc";
+    state.customPhotoBase64 = "abc";
+    state.lastIdentifiedAlbumId = "shelf-only-lp";
+    state.scanError = { title: "Err", message: "Bad scan" };
+    state.cameraError = "Cam error";
+    state.barcodeQuery = "012345678901";
+    state.manualLookupQuery = "Miles Davis";
+    state.activeTab = "crate";
+    openFreshScanTab();
+  `);
+  assert.equal(evalInApp(`state.activeTab`), "scan");
+  assert.equal(evalInApp(`state.scanMode`), "cover");
+  assert.equal(evalInApp(`state.customPhotoUrl`), null);
+  assert.equal(evalInApp(`state.lastIdentifiedAlbumId`), null);
+  assert.equal(evalInApp(`state.scanError`), null);
+  assert.equal(evalInApp(`state.cameraError`), "");
+  assert.equal(evalInApp(`state.barcodeQuery`), "");
+  assert.equal(evalInApp(`state.manualLookupQuery`), "");
   evalInApp(`state.selectedAlbumId = null; delete ALBUMS["shelf-only-lp"];`);
 
   const storyHtml = evalInApp(`renderStoryView()`);

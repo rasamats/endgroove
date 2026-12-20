@@ -4480,6 +4480,40 @@
       }
     }
 
+    function resetScanView() {
+      stopLiveCamera(true);
+      if (typeof stopSoundRecognition === "function") stopSoundRecognition(true);
+      state.customPhotoUrl = null;
+      state.customPhotoBase64 = null;
+      state.lastIdentifiedAlbumId = null;
+      state.scanError = null;
+      state.cameraError = "";
+      state.cameraStarting = false;
+      state.isScanning = false;
+      state.soundError = "";
+      state.soundStatusText = "";
+      state.soundAnalyzing = false;
+      state.soundListening = false;
+      state.barcodeQuery = "";
+      state.barcodeResults = [];
+      state.manualLookupQuery = "";
+      state.searchArtist = "";
+      state.searchGenre = "";
+      state.searchYear = "";
+      state.searchLabel = "";
+      state.searchCountry = "";
+      state.scanMode = "cover";
+      state.activeSuggestField = null;
+      state.activeSuggestItems = [];
+      state.activeSuggestLoading = false;
+    }
+
+    function openFreshScanTab() {
+      resetScanView();
+      state.activeTab = "scan";
+      render();
+    }
+
     function retryScanCapture() {
       state.scanError = null;
       state.customPhotoUrl = null;
@@ -10890,10 +10924,7 @@
 
       const socialGoScan = document.getElementById("social-go-scan-btn");
       if (socialGoScan) {
-        socialGoScan.addEventListener("click", () => {
-          state.activeTab = "scan";
-          render();
-        });
+        socialGoScan.addEventListener("click", () => openFreshScanTab());
       }
 
       const shareSelect = document.getElementById("social-share-album-select");
@@ -11101,7 +11132,7 @@
       // Empty Story tab shortcuts
       const storyEmptyScan = document.getElementById("story-empty-scan");
       if (storyEmptyScan) {
-        storyEmptyScan.addEventListener("click", () => { state.activeTab = "scan"; render(); });
+        storyEmptyScan.addEventListener("click", () => openFreshScanTab());
       }
       const storyEmptyCrate = document.getElementById("story-empty-crate");
       if (storyEmptyCrate) {
@@ -11362,18 +11393,12 @@
       // Crate controls
       const crateGoScan = document.getElementById("crate-go-scan");
       if (crateGoScan) {
-        crateGoScan.addEventListener("click", () => {
-          state.activeTab = "scan";
-          render();
-        });
+        crateGoScan.addEventListener("click", () => openFreshScanTab());
       }
 
       const emptyScanBtn = document.getElementById("empty-scan-btn");
       if (emptyScanBtn) {
-        emptyScanBtn.addEventListener("click", () => {
-          state.activeTab = "scan";
-          render();
-        });
+        emptyScanBtn.addEventListener("click", () => openFreshScanTab());
       }
 
       // Crates: create, delete, filter, single move & bulk move
@@ -12059,10 +12084,12 @@
     // Bottom Tab Bar listeners
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.activeTab = btn.dataset.tab;
-        if (state.activeTab !== "scan") {
-          stopLiveCamera(true);
+        if (btn.dataset.tab === "scan") {
+          openFreshScanTab();
+          return;
         }
+        state.activeTab = btn.dataset.tab;
+        stopLiveCamera(true);
         render();
       });
     });
