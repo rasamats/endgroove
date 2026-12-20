@@ -4958,7 +4958,7 @@ test("Client exposes 1-tap Suggest button on Scan header, composes emails to emi
 
   // Scan screen exposes quick Suggest launcher
   const scanHtml = evalInApp(`renderScanView()`);
-  assert.ok(scanHtml.includes('id="header-suggest-btn"'), "Scan header must expose 1-tap Suggest button");
+  assert.ok(!scanHtml.includes('id="header-suggest-btn"'), "Scan header must not render Suggest button");
 
   // Settings card mentions emil.rasamat@gmail.com
   const settingsHtml = evalInApp(`renderSettingsView()`);

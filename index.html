@@ -7497,10 +7497,6 @@
                 <h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>
               </div>
             </div>
-            <button type="button" id="header-suggest-btn" title="Send a suggestion to Endgroove" aria-label="Send a suggestion" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-300 hover:text-amber-300 transition shrink-0">
-              <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
-              <span>Suggest</span>
-            </button>
           </div>
 
           <!-- Scan Mode 5-Option Segmented Pill: Cover Art | Label & Deadwax | Barcode | Sound | Search -->
@@ -11922,10 +11918,6 @@
         }
         state.showFeedbackModal = true;
         render();
-      }
-      const headerSuggestBtn = document.getElementById("header-suggest-btn");
-      if (headerSuggestBtn) {
-        headerSuggestBtn.addEventListener("click", () => openFeedbackDialog("suggestion"));
       }
       const openFeedbackBtn = document.getElementById("open-feedback-dialog-btn");
       if (openFeedbackBtn) {
