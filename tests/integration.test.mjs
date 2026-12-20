@@ -703,8 +703,12 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
   assert.ok(!scanHtml.includes('<span>Photo</span>'), "Yellow top-right Photo button must be removed");
   assert.ok(!scanHtml.includes('id="shutter-btn"'), 'Camera shutter button must be removed in favor of tapping the viewfinder');
   assert.ok(
-    scanHtml.includes('<label id="photo-library-btn" for="photo-library-input"'),
-    'Library button must sit in the top Lookup bar next to Scan'
+    scanHtml.includes('<label id="photo-library-btn" for="photo-library-input"') && scanHtml.includes('<span>Upload</span>') && !scanHtml.includes('<span>Library</span>'),
+    'Upload button must sit in the top Lookup bar next to Scan'
+  );
+  assert.ok(
+    scanHtml.includes('id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"') && !scanHtml.match(/id="photo-library-input"[^>]*capture=/),
+    'Upload file input must use explicit image MIME types without capture'
   );
   assert.ok(
     scanHtml.includes('<input id="photo-upload-input" type="file" accept="image/*" capture="environment"'),
@@ -969,13 +973,13 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   // Standalone top-right Search button removed
   assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
 
-  // Top Lookup bar: Scan, Library, Sound, Search in exact order
+  // Top Lookup bar: Scan, Upload, Sound, Search in exact order
   const iTopScan = coverHtml.indexOf('<span>Scan</span>');
   const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
   const iTopSound = coverHtml.indexOf('data-scan-mode="sound"');
   const iTopSearch = coverHtml.indexOf('data-scan-mode="search"');
   assert.ok(iTopScan > 0 && iTopLib > iTopScan && iTopSound > iTopLib && iTopSearch > iTopSound,
-    "Top Lookup bar must render Scan, Library, Sound, Search in exact order");
+    "Top Lookup bar must render Scan, Upload, Sound, Search in exact order");
 
   // Viewfinder sub-modes: Cover Art, Label & Deadwax, Barcode in exact order
   const subStart = coverHtml.indexOf('id="vf-scan-submodes"');

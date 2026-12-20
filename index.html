@@ -7643,17 +7643,17 @@
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
-          <input id="photo-library-input" type="file" accept="image/*" class="hidden" />
+          <input id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif" class="hidden" />
 
-          <!-- Lookup Top Mode Bar: Scan | Library | Sound | Search -->
+          <!-- Lookup Top Mode Bar: Scan | Upload | Sound | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>Scan</span>
             </button>
-            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Choose vinyl photo from library" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
-              <i data-lucide="image" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Library</span>
+            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload vinyl photo" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Upload</span>
             </label>
             <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
