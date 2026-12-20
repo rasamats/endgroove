@@ -4140,9 +4140,9 @@ test("Import official Discogs Collection CSV matches classics, creates crates, r
   assert.equal(result.hasEmptyCsvBtn, true);
   assert.equal(result.hasPopExportBtn, true);
   assert.equal(result.hasPopImportBtn, true);
-  assert.equal(result.hasSettingsCard, true);
-  assert.equal(result.hasSettingsExportBtn, true);
-  assert.equal(result.hasSettingsImportBtn, true);
+  assert.equal(result.hasSettingsCard, false);
+  assert.equal(result.hasSettingsExportBtn, false);
+  assert.equal(result.hasSettingsImportBtn, false);
   assert.ok(INDEX_HTML.includes('id="shelf-csv-file-input"'), "Static HTML shell must include hidden shelf CSV file input");
 });
 
