@@ -651,8 +651,25 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.0.6";
+    const APP_VERSION = "0.1.2";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.2",
+        date: "2026-12-20",
+        notes: [
+          "Added live audio waveform visualizer while Listen mode is recording",
+          "Moved Stream via switcher directly under LP Tracklist in the Tracks tab",
+          "Added Play Full Album button in Tracks tab to open the entire album in the selected streaming app"
+        ]
+      },
+      {
+        version: "0.1.1",
+        date: "2026-12-20",
+        notes: [
+          "Enabled AudD acoustic fingerprinting with AUDD_API_TOKEN (10s timeout & clean base64 upload) before Gemini Audio fallback",
+          "Updated app version to 0.1.1"
+        ]
+      },
       {
         version: "0.0.6",
         date: "2026-12-20",
@@ -4605,8 +4622,131 @@
     let soundCountdownTimer = null;
     let soundStopTimer = null;
     let soundChunks = [];
+    let soundAudioContext = null;
+    let soundAnalyser = null;
+    let soundWaveformSource = null;
+    let soundWaveformRaf = null;
+
+    function stopSoundWaveform() {
+      if (soundWaveformRaf !== null) {
+        try { cancelAnimationFrame(soundWaveformRaf); } catch (e) {}
+        soundWaveformRaf = null;
+      }
+      if (soundWaveformSource) {
+        try { soundWaveformSource.disconnect(); } catch (e) {}
+        soundWaveformSource = null;
+      }
+      soundAnalyser = null;
+      if (soundAudioContext) {
+        try { soundAudioContext.close(); } catch (e) {}
+        soundAudioContext = null;
+      }
+    }
+
+    function startSoundWaveform(stream) {
+      stopSoundWaveform();
+      if (!stream || typeof window === "undefined") return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx || typeof requestAnimationFrame !== "function") return;
+      try {
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+          ctx.resume().catch(() => {});
+        }
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.78;
+        source.connect(analyser);
+
+        soundAudioContext = ctx;
+        soundWaveformSource = source;
+        soundAnalyser = analyser;
+
+        const freqData = new Uint8Array(analyser.frequencyBinCount);
+        const timeData = new Uint8Array(analyser.fftSize);
+        let phase = 0;
+
+        const drawFrame = () => {
+          if (!state.soundListening || !soundAnalyser) {
+            stopSoundWaveform();
+            return;
+          }
+          const canvas = document.getElementById("sound-waveform-canvas");
+          if (canvas && typeof canvas.getContext === "function") {
+            const dpr = window.devicePixelRatio || 1;
+            const cssW = canvas.clientWidth || 240;
+            const cssH = canvas.clientHeight || 56;
+            const targetW = Math.max(1, Math.round(cssW * dpr));
+            const targetH = Math.max(1, Math.round(cssH * dpr));
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+              canvas.width = targetW;
+              canvas.height = targetH;
+            }
+            const g = canvas.getContext("2d");
+            if (g) {
+              g.save();
+              g.scale(dpr, dpr);
+              g.clearRect(0, 0, cssW, cssH);
+
+              soundAnalyser.getByteFrequencyData(freqData);
+              soundAnalyser.getByteTimeDomainData(timeData);
+
+              // Subtle center line
+              const midY = cssH / 2;
+              g.strokeStyle = "rgba(251, 191, 36, 0.22)";
+              g.lineWidth = 1;
+              g.beginPath();
+              g.moveTo(8, midY);
+              g.lineTo(cssW - 8, midY);
+              g.stroke();
+
+              // Symmetrical studio waveform bars
+              const barCount = 32;
+              const padX = 8;
+              const usableW = Math.max(1, cssW - padX * 2);
+              const step = usableW / barCount;
+              const barW = Math.max(2, step * 0.56);
+              const maxBarH = cssH - 12;
+              phase += 0.14;
+
+              for (let i = 0; i < barCount; i++) {
+                // Mirror across center for balanced Shazam-style silhouette
+                const distFromCenter = Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2);
+                const binIdx = Math.min(freqData.length - 1, Math.floor(distFromCenter * freqData.length * 0.72));
+                const tIdx = Math.min(timeData.length - 1, Math.floor((i / barCount) * timeData.length));
+                const freqAmp = freqData[binIdx] / 255;
+                const timeAmp = Math.abs(timeData[tIdx] - 128) / 128;
+                const env = 1 - distFromCenter * 0.52;
+                const idle = 0.08 + 0.06 * Math.abs(Math.sin(phase + i * 0.45));
+                const amp = Math.min(1, Math.max(idle, (freqAmp * 0.75 + timeAmp * 0.65) * env + 0.04));
+                const h = Math.max(4, amp * maxBarH);
+                const x = padX + i * step + (step - barW) / 2;
+                const y = midY - h / 2;
+
+                g.fillStyle = `rgba(251, 191, 36, ${(0.45 + amp * 0.55).toFixed(2)})`;
+                if (typeof g.roundRect === "function") {
+                  g.beginPath();
+                  g.roundRect(x, y, barW, h, barW / 2);
+                  g.fill();
+                } else {
+                  g.fillRect(x, y, barW, h);
+                }
+              }
+              g.restore();
+            }
+          }
+          soundWaveformRaf = requestAnimationFrame(drawFrame);
+        };
+
+        soundWaveformRaf = requestAnimationFrame(drawFrame);
+      } catch (e) {
+        stopSoundWaveform();
+      }
+    }
 
     function stopSoundRecognition(cancelOnly = false) {
+      stopSoundWaveform();
       if (soundCountdownTimer) { clearInterval(soundCountdownTimer); soundCountdownTimer = null; }
       if (soundStopTimer) { clearTimeout(soundStopTimer); soundStopTimer = null; }
       if (soundMediaRecorder && soundMediaRecorder.state !== "inactive") {
@@ -4719,6 +4859,7 @@
           if (ev && ev.data && ev.data.size > 0) soundChunks.push(ev.data);
         };
         rec.onstop = () => {
+          stopSoundWaveform();
           const mime = (rec.mimeType || preferredMime || "audio/webm").split(";")[0];
           const blob = new Blob(soundChunks, { type: mime });
           soundChunks = [];
@@ -4746,6 +4887,7 @@
         state.soundStatusText = "Listening to music playing nearby…";
         rec.start();
         render();
+        startSoundWaveform(stream);
 
         soundCountdownTimer = setInterval(() => {
           state.soundSecondsLeft = Math.max(0, state.soundSecondsLeft - 1);
@@ -8671,6 +8813,12 @@
                 <span class="text-[11px] font-bold uppercase tracking-wider">${state.soundAnalyzing ? t('matchingBtn') : (state.soundListening ? t('stopBtn') : t('listenBtn'))}</span>
               </button>
 
+              ${state.soundListening ? `
+                <div id="sound-waveform-wrap" class="w-full max-w-[280px] px-2.5 py-1.5 rounded-2xl bg-black/60 border border-amber-400/25 shadow-inner">
+                  <canvas id="sound-waveform-canvas" class="w-full h-14 block" aria-label="Live audio waveform"></canvas>
+                </div>
+              ` : ''}
+
               <p id="sound-countdown-label" class="text-xs font-semibold ${state.soundListening || state.soundAnalyzing ? 'text-amber-300' : 'text-zinc-400'}">
                 ${state.soundAnalyzing ? (state.soundStatusText || 'Identifying song & vinyl album…') : (state.soundListening ? `Listening… ${state.soundSecondsLeft}s` : 'Tap microphone to listen for 12 seconds')}
               </p>
@@ -9149,6 +9297,28 @@
                   </a>
                 `).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
               </div>
+              <a id="open-full-album-stream-btn" href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border ${svc.pillClass} text-xs font-semibold transition">
+                <i data-lucide="disc-3" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Open Full Album on ${svc.name}</span>
+                <i data-lucide="external-link" class="w-3 h-3 opacity-80 shrink-0"></i>
+              </a>
+            </div>
+
+            <!-- Streaming Service Switcher -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pl-1.5 sm:pl-2 shrink-0">${t("streamVia")}</span>
+              <div class="grid grid-cols-4 gap-1 flex-1">
+                ${SERVICE_ORDER.map(id => {
+                  const cfg = STREAMING_SERVICES[id];
+                  const active = state.streamingService === id;
+                  return `
+                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10.5px] font-medium transition min-w-0 ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
+                      <span class="truncate">${id === 'apple' ? 'Apple' : cfg.name}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
             </div>
           </div>
         `;
@@ -9499,22 +9669,6 @@
               </div>
             </div>
 
-            <!-- Streaming Service Switcher -->
-            <div class="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-              <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pl-1.5 sm:pl-2 shrink-0">${t("streamVia")}</span>
-              <div class="grid grid-cols-4 gap-1 flex-1">
-                ${SERVICE_ORDER.map(id => {
-                  const cfg = STREAMING_SERVICES[id];
-                  const active = state.streamingService === id;
-                  return `
-                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10.5px] font-medium transition min-w-0 ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
-                      <span class="truncate">${id === 'apple' ? 'Apple' : cfg.name}</span>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-            </div>
           </div>
 
           <!-- iOS 5-Way Segmented Control: Story | Who Plays | Tracks | Pressing | Discogs -->

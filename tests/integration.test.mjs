@@ -6454,6 +6454,7 @@ test("91. YouTube streaming option supports single track and full album URLs acr
       state.selectedAlbumId = "yt1";
       state.streamingService = "youtube";
       state.activeTab = "story";
+      state.storySection = "tracks";
       render();
       const recordHtml = document.getElementById("app-viewport").innerHTML;
       state.activeTab = "settings";
@@ -6701,4 +6702,58 @@ test("97. Listen mode records for 12 seconds to improve melody recognition", () 
   assert.ok(INDEX_HTML.includes("soundSecondsLeft: 12"), "Default soundSecondsLeft should be 12");
   assert.ok(INDEX_HTML.includes("Tap microphone to listen for 12 seconds"), "Listen hint should reflect 12 seconds");
   assert.ok(INDEX_HTML.includes("}, 12000);"), "soundStopTimer should record for 12000ms");
+});
+
+test("98. Listen mode shows live audio waveform canvas while listening", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.activeTab = "scan";
+    state.scanMode = "sound";
+    state.soundListening = false;
+    state.soundAnalyzing = false;
+    render();
+  `);
+  const idleHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!idleHtml.includes('id="sound-waveform-canvas"'), "Waveform canvas should be hidden when not listening");
+
+  evalInApp(`
+    state.soundListening = true;
+    state.soundSecondsLeft = 10;
+    render();
+  `);
+  const liveHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(liveHtml.includes('id="sound-waveform-wrap"'), "Waveform container should appear while listening");
+  assert.ok(liveHtml.includes('id="sound-waveform-canvas"'), "Waveform canvas should render while listening");
+
+  assert.ok(INDEX_HTML.includes("function startSoundWaveform(stream)"), "startSoundWaveform helper should exist");
+  assert.ok(INDEX_HTML.includes("function stopSoundWaveform()"), "stopSoundWaveform helper should exist");
+  assert.ok(/rec\.start\(\);\s*render\(\);\s*startSoundWaveform\(stream\);/.test(INDEX_HTML), "startSoundRecognition should start the waveform after rendering");
+});
+
+test("99. Stream via switcher and Open Full Album button are placed under LP Tracklist in Tracks tab", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    const album = { id: "sv99", title: "Blue Train", artist: "John Coltrane", year: 1957, label: "Blue Note", tracks: [{ side: "A1", title: "Blue Train", length: "10:43" }] };
+    ALBUMS["sv99"] = album;
+    state.crateIds = ["sv99"];
+    state.selectedAlbumId = "sv99";
+    state.streamingService = "spotify";
+    state.activeTab = "story";
+    state.storySection = "pressing";
+    render();
+  `);
+  const pressingHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!pressingHtml.includes("data-stream-service="), "Stream via switcher should not be in Record header/Pressing tab");
+
+  evalInApp(`
+    state.storySection = "tracks";
+    render();
+  `);
+  const tracksHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const tlIdx = tracksHtml.indexOf('id="record-tracklist-section"');
+  const fullAlbumIdx = tracksHtml.indexOf('id="open-full-album-stream-btn"');
+  const svIdx = tracksHtml.indexOf('data-stream-service=');
+  assert.ok(tlIdx !== -1 && fullAlbumIdx > tlIdx, "Open Full Album button should render inside #record-tracklist-section");
+  assert.ok(svIdx > fullAlbumIdx, "Stream via switcher should render below the tracklist and Open Full Album button");
+  assert.ok(tracksHtml.includes("Open Full Album on Spotify"), "Button should display active streaming service name");
 });

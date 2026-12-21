@@ -169,10 +169,12 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fast
 async function recognizeAudioWithAudD(audioBase64) {
   const apiToken = (process.env.AUDD_API_TOKEN || "").trim();
   if (!apiToken || !audioBase64) return null;
+  const cleanBase64 = String(audioBase64).replace(/^data:[^;]+;base64,/, "").trim();
+  if (!cleanBase64) return null;
   try {
     const form = new URLSearchParams();
     form.set("api_token", apiToken);
-    form.set("audio", audioBase64);
+    form.set("audio", cleanBase64);
     form.set("return", "apple_music,spotify");
     const res = await fetchWithTimeout(
       "https://api.audd.io/",
@@ -181,7 +183,7 @@ async function recognizeAudioWithAudD(audioBase64) {
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
         body: form.toString()
       },
-      7500
+      10000
     );
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
