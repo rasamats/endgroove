@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { openScopedBlobStore } from "./lib/blob-store.mjs";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -185,24 +186,59 @@ async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) 
   }
 
   try {
-    const statsRes = await fetchWithTimeout(
-      `https://api.discogs.com/marketplace/stats/${encodeURIComponent(resolvedReleaseId)}?curr_abbr=USD`,
-      { headers }
-    );
-    if (statsRes.ok) {
+    const [statsRes, suggRes] = await Promise.all([
+      fetchWithTimeout(
+        `https://api.discogs.com/marketplace/stats/${encodeURIComponent(resolvedReleaseId)}?curr_abbr=USD`,
+        { headers }
+      ),
+      authHeader
+        ? fetchWithTimeout(
+            `https://api.discogs.com/marketplace/price_suggestions/${encodeURIComponent(resolvedReleaseId)}`,
+            { headers }
+          ).catch(() => null)
+        : Promise.resolve(null)
+    ]);
+
+    let conditionPrices = null;
+    if (suggRes && suggRes.ok) {
+      const sugg = await suggRes.json().catch(() => ({}));
+      const pickGrade = (key) => {
+        const entry = sugg && sugg[key];
+        if (!entry || entry.value == null) return null;
+        const val = Number(entry.value);
+        if (!Number.isFinite(val) || val <= 0) return null;
+        const cur = entry.currency || "USD";
+        return { value: Math.round(val * 100) / 100, currency: cur, formatted: formatMoney(val, cur) };
+      };
+      const parsed = {
+        mint: pickGrade("Mint (M)"),
+        nearMint: pickGrade("Near Mint (NM or M-)"),
+        vgPlus: pickGrade("Very Good Plus (VG+)"),
+        vg: pickGrade("Very Good (VG)")
+      };
+      if (parsed.mint || parsed.nearMint || parsed.vgPlus || parsed.vg) {
+        conditionPrices = parsed;
+      }
+    }
+
+    if (statsRes && statsRes.ok) {
       const stats = await statsRes.json().catch(() => ({}));
-      const lp = stats.lowest_price && stats.lowest_price.value != null
-        ? formatMoney(stats.lowest_price.value, stats.lowest_price.currency || "USD")
+      const lpNum = stats.lowest_price && stats.lowest_price.value != null ? Number(stats.lowest_price.value) : null;
+      const lp = Number.isFinite(lpNum) && lpNum > 0
+        ? formatMoney(lpNum, stats.lowest_price.currency || "USD")
         : "";
       const count = typeof stats.num_for_sale === "number" ? stats.num_for_sale : null;
       return {
         source: "discogs",
         name: "Discogs Marketplace",
         releaseId: resolvedReleaseId,
-        live: Boolean(lp || count !== null),
+        live: Boolean(lp || count !== null || conditionPrices),
         lowestPrice: lp,
+        lowestPriceValue: Number.isFinite(lpNum) && lpNum > 0 ? Math.round(lpNum * 100) / 100 : null,
         numForSale: count,
         currency: (stats.lowest_price && stats.lowest_price.currency) || "USD",
+        conditionPrices,
+        salesHistoryUrl: `https://www.discogs.com/sell/history/${encodeURIComponent(resolvedReleaseId)}`,
         url: marketplaceUrl,
         statusText: count === 0
           ? "0 copies currently for sale"
@@ -520,7 +556,7 @@ async function lookupBandcampRetailer({ searchUrl, artist, title }) {
   return base;
 }
 
-export async function handlePricesRequest(req) {
+export async function handlePricesRequest(req, { historyStore: injectedHistoryStore, storeFactory = null } = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -596,6 +632,63 @@ export async function handlePricesRequest(req) {
   const allStores = [discogs, ebay, amazon, ...retailers];
   const pricedStoresCount = allStores.filter(s => Boolean(s && (s.lowestPrice || s.price))).length;
 
+  const parsePriceNum = (str) => {
+    if (typeof str === "number" && Number.isFinite(str) && str > 0) return Math.round(str * 100) / 100;
+    const m = String(str || "").match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const snap = {
+    date: today,
+    discogsLow: discogs.lowestPriceValue || parsePriceNum(discogs.lowestPrice),
+    nm: discogs.conditionPrices && discogs.conditionPrices.nearMint ? discogs.conditionPrices.nearMint.value : null,
+    vgPlus: discogs.conditionPrices && discogs.conditionPrices.vgPlus ? discogs.conditionPrices.vgPlus.value : null,
+    ebay: parsePriceNum(ebay.lowestPrice),
+    amazon: parsePriceNum(amazon.lowestPrice)
+  };
+
+  const historyKeyRaw = discogs.releaseId
+    ? `rel_${discogs.releaseId}`
+    : `q_${[artist, title].filter(Boolean).join("_").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 80)}`;
+  let priceHistory = [];
+  if (historyKeyRaw && historyKeyRaw !== "q_") {
+    try {
+      const historyStore = await openScopedBlobStore("endgroove-price-history", {
+        reqUrl: req.url,
+        injectedStore: injectedHistoryStore,
+        storeFactory
+      });
+      const prev = (await historyStore.get(historyKeyRaw, { type: "json" })) || [];
+      const list = Array.isArray(prev) ? prev.filter(pt => pt && pt.date) : [];
+      const hasAnyPrice = snap.discogsLow || snap.nm || snap.vgPlus || snap.ebay || snap.amazon;
+      if (hasAnyPrice) {
+        const idxToday = list.findIndex(pt => pt.date === today);
+        if (idxToday >= 0) list[idxToday] = { ...list[idxToday], ...snap };
+        else list.push(snap);
+        list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        priceHistory = list.slice(-90);
+        await historyStore.setJSON(historyKeyRaw, priceHistory);
+      } else {
+        priceHistory = list.slice(-90);
+      }
+    } catch {
+      if (snap.discogsLow || snap.nm || snap.vgPlus || snap.ebay || snap.amazon) {
+        priceHistory = [snap];
+      }
+    }
+  }
+
+  const camelQuery = encodeURIComponent([artist, title, "vinyl"].filter(Boolean).join(" ").trim());
+  const historyLinks = {
+    discogsSalesHistory: discogs.releaseId
+      ? `https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}`
+      : `https://www.discogs.com/search/?q=${qPlain}&type=release`,
+    camelCamelCamel: `https://camelcamelcamel.com/search?sq=${camelQuery}`
+  };
+
   return Response.json({
     ok: true,
     checkedAt: Date.now(),
@@ -604,7 +697,9 @@ export async function handlePricesRequest(req) {
     discogs,
     ebay,
     amazon,
-    retailers
+    retailers,
+    priceHistory,
+    historyLinks
   });
 }
 

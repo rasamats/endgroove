@@ -3034,6 +3034,7 @@ test("Load Full Story: client handles cloud errors gracefully with browser Wikip
 // ============================================================================
 test("Live Camera Viewfinder: streams rear camera video into viewfinder with mode-specific guides, live hints, and torch/flip controls", async () => {
   const { evalInApp, ctx } = createClientHarness();
+  evalInApp(`state.activeTab = "scan";`);
 
   let requestedConstraints = null;
   let trackStopped = false;
@@ -3099,6 +3100,7 @@ test("Live Camera Viewfinder: streams rear camera video into viewfinder with mod
 
 test("Live Camera Viewfinder: shutter frame capture extracts JPEG, stops tracks, and triggers scan", async () => {
   const { evalInApp, ctx } = createClientHarness();
+  evalInApp(`state.activeTab = "scan";`);
 
   let trackStopped = false;
   let drawImageCalled = false;
@@ -3143,6 +3145,7 @@ test("Live Camera Viewfinder: shutter frame capture extracts JPEG, stops tracks,
 
 test("Live Camera Viewfinder: handles denied camera permission gracefully and stops camera when switching to Search or other tabs", async () => {
   const { evalInApp, ctx } = createClientHarness();
+  evalInApp(`state.activeTab = "scan";`);
 
   // 1. Permission denied sets visible cameraError banner while keeping native capture="environment" fallback
   ctx.navigator.mediaDevices = {
@@ -6939,4 +6942,110 @@ test("104. Hot & Spinning shows records listened to right now or recently by fol
   assert.ok(html.includes('id="social-hot-spins-section"'), "Hot & Spinning section should render in Community Feed");
   assert.ok(html.includes("In a Silent Way") && html.includes("Head Hunters"), "Followed spins should render in strip");
   assert.ok(!html.includes("Hidden LP"), "Unfollowed users spins must not render in strip");
+});
+
+test("105. prices.mjs returns Discogs condition-graded sell prices, records daily price history, and renders sparkline + deep links", async () => {
+  const { handlePricesRequest } = await import("../netlify/functions/prices.mjs");
+  const mem = new Map();
+  const fakeHistoryStore = {
+    async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; },
+    async setJSON(k, v) { mem.set(k, JSON.stringify(v)); }
+  };
+  // Seed yesterday's snapshot so we get a 2-day trend
+  mem.set("rel_249504", JSON.stringify([
+    { date: "2026-12-19", discogsLow: 28, vgPlus: 40, nm: 65, ebay: 32, amazon: 35 }
+  ]));
+
+  const origFetch = global.fetch;
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/marketplace/stats/249504")) {
+      return new Response(JSON.stringify({ lowest_price: { value: 30, currency: "USD" }, num_for_sale: 14 }), { status: 200 });
+    }
+    if (u.includes("/marketplace/price_suggestions/249504")) {
+      return new Response(JSON.stringify({
+        "Near Mint (NM or M-)": { value: 72, currency: "USD" },
+        "Very Good Plus (VG+)": { value: 45, currency: "USD" },
+        "Very Good (VG)": { value: 26, currency: "USD" }
+      }), { status: 200 });
+    }
+    return new Response("", { status: 404 });
+  };
+  try {
+    const res = await handlePricesRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          artist: "Miles Davis",
+          title: "Kind of Blue",
+          releaseId: "249504",
+          token: "test-token"
+        })
+      }),
+      { historyStore: fakeHistoryStore }
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.discogs.conditionPrices.nearMint.formatted, "$72.00");
+    assert.equal(data.discogs.conditionPrices.vgPlus.formatted, "$45.00");
+    assert.equal(data.discogs.conditionPrices.vg.formatted, "$26.00");
+    assert.ok(data.priceHistory.length >= 2, "Price history should include prior day + today");
+    assert.ok(data.historyLinks.discogsSalesHistory.includes("/sell/history/249504"));
+    assert.ok(data.historyLinks.camelCamelCamel.includes("camelcamelcamel.com/search?sq="));
+
+    const { evalInApp } = createClientHarness();
+    const html = evalInApp(`(() => {
+      const alb = { id: "ph1", title: "Kind of Blue", artist: "Miles Davis", discogs: { releaseId: "249504" } };
+      ALBUMS["ph1"] = alb;
+      state.albumPricesCache["ph1"] = ${JSON.stringify(data)};
+      return renderAlbumLatestPricesCard(alb);
+    })()`);
+    assert.ok(html.includes('id="discogs-condition-prices"'), "Condition-graded sell values should render");
+    assert.ok(html.includes("$72.00") && html.includes("$45.00") && html.includes("$26.00"));
+    assert.ok(html.includes('id="price-history-sparkline"'), "Price trend sparkline should render");
+    assert.ok(html.includes('id="price-history-links"') && html.includes("Discogs Sales History") && html.includes("CamelCamelCamel"));
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => {
+  const { evalInApp } = createClientHarness();
+  const lookupSeq = evalInApp(`(() => {
+    state.activeTab = "scan";
+    state.scanMode = "cover";
+    state.cameraError = "skip";
+    handleHorizontalTabSwipe(-90, 5);
+    const m1 = state.scanMode;
+    handleHorizontalTabSwipe(-90, 5);
+    const m2 = state.scanMode;
+    handleHorizontalTabSwipe(90, 5);
+    const m3 = state.scanMode;
+    return [m1, m2, m3];
+  })()`);
+  assert.deepEqual(Array.from(lookupSeq), ["sound", "search", "sound"], "Lookup swipe should cycle Scan -> Listen -> Search -> Listen");
+
+  const recordSeq = evalInApp(`(() => {
+    ALBUMS["sw1"] = { id: "sw1", title: "Time Out", artist: "Dave Brubeck", tracks: [], personnel: [], story: [], ratings: { historic: {}, audiophile: {} }, pressing: {}, discogs: {} };
+    state.selectedAlbumId = "sw1";
+    state.activeTab = "story";
+    state.storySection = "pressing";
+    handleHorizontalTabSwipe(-100, 4);
+    const s1 = state.storySection;
+    handleHorizontalTabSwipe(-100, 4);
+    const s2 = state.storySection;
+    handleHorizontalTabSwipe(100, 4);
+    const s3 = state.storySection;
+    // Vertical scroll gesture should NOT switch tabs
+    handleHorizontalTabSwipe(-40, 120);
+    const s4 = state.storySection;
+    return [s1, s2, s3, s4];
+  })()`);
+  assert.deepEqual(Array.from(recordSeq), ["story", "personnel", "story", "story"], "Record swipe should cycle Pressing -> Story -> Who Plays -> Story and ignore vertical swipes");
+});
+
+test("107. Record is the default landing pane on startup", () => {
+  const { evalInApp } = createClientHarness();
+  assert.equal(evalInApp("state.activeTab"), "story", "Default activeTab should be story (Record)");
 });

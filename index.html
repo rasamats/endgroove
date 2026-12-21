@@ -651,8 +651,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.6";
+    const APP_VERSION = "0.1.7";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.7",
+        date: "2026-12-20",
+        notes: [
+          "Added Discogs condition-graded sell prices (NM / VG+ / VG), automatic daily price-history sparkline, and Discogs Sales History + CamelCamelCamel deep links",
+          "Added horizontal swipe navigation between tabs in Lookup (Scan | Listen | Search) and Record (Pressing | Story | Who Plays | Tracks | Discogs)",
+          "Made Record the default landing pane on startup"
+        ]
+      },
       {
         version: "0.1.6",
         date: "2026-12-20",
@@ -1184,7 +1193,7 @@
     ];
 
     const state = {
-      activeTab: "scan", // 'scan' | 'story' | 'crate' (My Shelf) | 'settings'
+      activeTab: "story", // 'story' (Record) | 'scan' (Lookup) | 'crate' (My Shelf) | 'social' | 'settings'
       crates: DEFAULT_CRATES.map(c => ({ ...c })),
       albumCrateMap: {}, // { [albumId]: crateId }
       albumRatings: {}, // { [albumId]: 1..5 } — private per-user vinyl-point ratings
@@ -2285,6 +2294,91 @@
               <span class="text-[11px] text-zinc-200 text-right truncate">${album.pressing.marketRange}</span>
             </div>
           ` : ''}
+
+          ${(() => {
+            const cp = discogs.conditionPrices;
+            const grades = cp ? [
+              { label: "NM / M-", item: cp.nearMint || cp.mint },
+              { label: "VG+", item: cp.vgPlus },
+              { label: "VG", item: cp.vg }
+            ].filter(g => g.item && g.item.formatted) : [];
+            if (!grades.length) return "";
+            return `
+              <div id="discogs-condition-prices" class="space-y-1.5">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Discogs Sell Value by Grade</p>
+                <div class="grid grid-cols-3 gap-1.5">
+                  ${grades.map(g => `
+                    <div class="px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-center">
+                      <p class="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400">${g.label}</p>
+                      <p class="text-xs font-bold font-mono text-amber-300 mt-0.5">${g.item.formatted}</p>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          })()}
+
+          ${(() => {
+            const hist = Array.isArray(p.priceHistory) ? p.priceHistory : [];
+            const pts = hist
+              .map(pt => ({
+                date: pt.date,
+                val: Number(pt.vgPlus || pt.discogsLow || pt.nm || pt.amazon || pt.ebay || 0)
+              }))
+              .filter(pt => Number.isFinite(pt.val) && pt.val > 0);
+            const hl = p.historyLinks || {
+              discogsSalesHistory: (album.discogs && album.discogs.releaseId)
+                ? `https://www.discogs.com/sell/history/${encodeURIComponent(album.discogs.releaseId)}`
+                : `https://www.discogs.com/search/?q=${encodeURIComponent([album.artist, album.title].filter(Boolean).join(" "))}&type=release`,
+              camelCamelCamel: `https://camelcamelcamel.com/search?sq=${encodeURIComponent([album.artist, album.title, "vinyl"].filter(Boolean).join(" "))}`
+            };
+            let sparkHtml = "";
+            if (pts.length >= 2) {
+              const vals = pts.map(pt => pt.val);
+              const minV = Math.min(...vals);
+              const maxV = Math.max(...vals);
+              const span = Math.max(1, maxV - minV);
+              const W = 240;
+              const H = 44;
+              const pad = 4;
+              const coords = pts.map((pt, i) => {
+                const x = pad + (i / (pts.length - 1)) * (W - pad * 2);
+                const y = H - pad - ((pt.val - minV) / span) * (H - pad * 2);
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+              }).join(" ");
+              sparkHtml = `
+                <div id="price-history-sparkline" class="px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 space-y-1">
+                  <div class="flex items-center justify-between text-[10px]">
+                    <span class="font-semibold uppercase tracking-wider text-zinc-400">Price Trend (${pts.length}d)</span>
+                    <span class="font-mono text-amber-300">Low $${minV.toFixed(0)} · High $${maxV.toFixed(0)}</span>
+                  </div>
+                  <svg viewBox="0 0 ${W} ${H}" class="w-full h-11 overflow-visible" aria-label="Price trend sparkline">
+                    <polyline fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${coords}" />
+                  </svg>
+                </div>
+              `;
+            } else if (pts.length === 1) {
+              sparkHtml = `
+                <div id="price-history-sparkline" class="px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 flex items-center justify-between text-[10.5px]">
+                  <span class="text-zinc-400">Price history tracking started (${pts[0].date})</span>
+                  <span class="font-mono font-semibold text-amber-300">$${pts[0].val.toFixed(2)}</span>
+                </div>
+              `;
+            }
+            return `
+              ${sparkHtml}
+              <div id="price-history-links" class="grid grid-cols-2 gap-1.5">
+                <a href="${hl.discogsSalesHistory}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
+                  <span class="truncate">Discogs Sales History</span>
+                  <i data-lucide="trending-up" class="w-3 h-3 text-amber-400 shrink-0"></i>
+                </a>
+                <a href="${hl.camelCamelCamel}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
+                  <span class="truncate">CamelCamelCamel</span>
+                  <i data-lucide="line-chart" class="w-3 h-3 text-amber-400 shrink-0"></i>
+                </a>
+              </div>
+            `;
+          })()}
 
           <!-- Core Marketplaces: Discogs Offerings, eBay, Amazon -->
           <div class="space-y-2">
@@ -14515,6 +14609,65 @@
         }
       });
     }
+
+    const LOOKUP_SWIPE_MODES = ["cover", "sound", "search"];
+    const RECORD_SWIPE_SECTIONS = ["pressing", "story", "personnel", "tracks", "discogs"];
+
+    function handleHorizontalTabSwipe(dx, dy) {
+      if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.35) return false;
+      const step = dx < 0 ? 1 : -1;
+      if (state.activeTab === "scan") {
+        const cur = LOOKUP_SWIPE_MODES.indexOf(state.scanMode);
+        const startIdx = cur >= 0 ? cur : 0;
+        const nextIdx = startIdx + step;
+        if (nextIdx < 0 || nextIdx >= LOOKUP_SWIPE_MODES.length) return false;
+        const nextMode = LOOKUP_SWIPE_MODES[nextIdx];
+        if (nextMode !== "cover") stopLiveCamera(true);
+        if (nextMode !== "sound") stopSoundRecognition(true);
+        state.scanMode = nextMode;
+        render();
+        if (nextMode === "cover" && !state.customPhotoUrl && !state.isScanning && !state.cameraError) {
+          startLiveCamera();
+        }
+        return true;
+      }
+      if (state.activeTab === "story" && state.selectedAlbumId && ALBUMS[state.selectedAlbumId]) {
+        const cur = RECORD_SWIPE_SECTIONS.indexOf(state.storySection);
+        const startIdx = cur >= 0 ? cur : 0;
+        const nextIdx = startIdx + step;
+        if (nextIdx < 0 || nextIdx >= RECORD_SWIPE_SECTIONS.length) return false;
+        state.storySection = RECORD_SWIPE_SECTIONS[nextIdx];
+        render();
+        return true;
+      }
+      return false;
+    }
+
+    (function mountHorizontalSwipeNavigation() {
+      const vp = document.getElementById("app-viewport");
+      if (!vp || typeof vp.addEventListener !== "function") return;
+      let startX = 0;
+      let startY = 0;
+      let tracking = false;
+      vp.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const t = e.target;
+        if (t && typeof t.closest === "function" && t.closest("input, textarea, select, [data-no-swipe], .overflow-x-auto, #shelf-crate-stage, #friend-crate-stage, #lookup-chat-messages")) {
+          tracking = false;
+          return;
+        }
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        tracking = true;
+      }, { passive: true });
+      vp.addEventListener("touchend", (e) => {
+        if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+        tracking = false;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        handleHorizontalTabSwipe(dx, dy);
+      }, { passive: true });
+    })();
 
     // Bottom Tab Bar listeners
     document.querySelectorAll(".tab-btn").forEach(btn => {
