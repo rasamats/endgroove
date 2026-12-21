@@ -380,11 +380,20 @@ function buildFallbackStoryAlbum({
     .concat(Array.isArray(discogsRel?.styles) ? discogsRel.styles : []);
   const genre = genres.slice(0, 2).join(" · ") || "Vinyl";
 
+  const discogsCleanImages = (discogsRel && Array.isArray(discogsRel.images))
+    ? discogsRel.images
+        .map(im => ({ type: String((im && im.type) || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+        .filter(im => im.uri && !im.uri.includes("spacer.gif"))
+    : [];
   const cover =
-    (discogsRel && Array.isArray(discogsRel.images) && discogsRel.images[0] && discogsRel.images[0].uri) ||
+    (discogsCleanImages[0] && discogsCleanImages[0].uri) ||
     (discogsHit && discogsHit.cover_image && !discogsHit.cover_image.includes("spacer.gif") ? discogsHit.cover_image : "") ||
     (itunes && itunes.cover) ||
     "";
+  const backCoverObj = discogsCleanImages.find(im => im.type === "secondary" && im.uri !== cover)
+    || discogsCleanImages.find(im => im.uri !== cover)
+    || null;
+  const backCover = backCoverObj ? backCoverObj.uri : "";
 
   const storyParagraphs = [];
   if (wiki && Array.isArray(wiki.paragraphs) && wiki.paragraphs.length) {
@@ -439,6 +448,7 @@ function buildFallbackStoryAlbum({
     catalogNo,
     genre,
     cover,
+    backCover,
     accent: "#f59e0b",
     tagline: firstSentence,
     story: storyParagraphs,

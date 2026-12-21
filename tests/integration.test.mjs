@@ -7242,3 +7242,155 @@ test("108. Collector record transfers move records across shelves and reconcile 
   assert.ok(aboutHtml.includes("Record Set Studio"), "About section should credit Record Set Studio");
   assert.ok(aboutHtml.includes("All rights reserved"), "About section should include copyright notice");
 });
+
+// ============================================================================
+// 109. 3D Crate View: Slimmer Scrubber, Larger Covers & In-Place DOM Transitions
+// ============================================================================
+test("3D Crate view uses larger covers, slimmer scrubber, and reconciles sleeve DOM nodes in place for smooth transitions", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes("width: 204px;") && html.includes("height: 204px;"), "3D crate sleeves should be enlarged to 204x204px");
+  assert.ok(html.includes("will-change: transform, opacity;"), "3D crate sleeves should hint GPU compositing via will-change");
+  assert.ok(html.includes("height: 3px;"), "3D crate scrubber track should be slimmed to 3px");
+  assert.ok(html.includes("function reconcileCrateSleevesDom("), "reconcileCrateSleevesDom helper should exist");
+  assert.ok(html.includes("function preloadCrateCoversAround("), "preloadCrateCoversAround helper should exist");
+
+  const { evalInApp } = createClientHarness();
+  const result = evalInApp(`(() => {
+    const sampleAlbums = [
+      { id: "c1", title: "Album One", artist: "Artist A", cover: "https://example.com/1.jpg" },
+      { id: "c2", title: "Album Two", artist: "Artist B", cover: "https://example.com/2.jpg" },
+      { id: "c3", title: "Album Three", artist: "Artist C", cover: "https://example.com/3.jpg" }
+    ];
+    sampleAlbums.forEach(a => { ALBUMS[a.id] = a; });
+    state.activeTab = "crate";
+    state.crateViewMode = "3d";
+    state.crateCoverIndex = 0;
+    state.crateIds = sampleAlbums.map(a => a.id);
+    const renderedHtml = renderCrateFlowHtml(sampleAlbums);
+
+    // Build a minimal real-DOM-compatible node tree to verify in-place reconciliation preserves DOM nodes
+    const makeEl = (tag) => {
+      const attrs = {};
+      const cls = new Set();
+      const node = {
+        tagName: tag.toUpperCase(),
+        style: {},
+        children: [],
+        innerHTML: "",
+        get firstChild() { return this.children[0] || null; },
+        set className(v) { cls.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => cls.add(c)); },
+        get className() { return Array.from(cls).join(" "); },
+        classList: {
+          add: (c) => cls.add(c),
+          remove: (c) => cls.delete(c),
+          contains: (c) => cls.has(c),
+          toggle: (c, force) => { if (force === undefined) { cls.has(c) ? cls.delete(c) : cls.add(c); } else if (force) { cls.add(c); } else { cls.delete(c); } }
+        },
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        getAttribute: (k) => (k in attrs ? attrs[k] : null),
+        appendChild: (child) => { child.parentNode = node; node.children.push(child); return child; },
+        insertBefore: (child, ref) => { child.parentNode = node; const i = node.children.indexOf(ref); if (i >= 0) node.children.splice(i, 0, child); else node.children.unshift(child); return child; },
+        remove: () => { if (node.parentNode) { const i = node.parentNode.children.indexOf(node); if (i >= 0) node.parentNode.children.splice(i, 1); } },
+        querySelector: (sel) => {
+          const target = sel.replace(/^\./, "");
+          return node.children.find(c => c.classList.contains(target)) || null;
+        }
+      };
+      return node;
+    };
+    const origCreate = document.createElement;
+    document.createElement = makeEl;
+    try {
+      const track = makeEl("div");
+      reconcileCrateSleevesDom(track, sampleAlbums, 0);
+      const sleeve1Before = track.children.find(c => c.getAttribute("data-crate-sleeve-idx") === "1");
+      sleeve1Before.__sentinel = "kept";
+      reconcileCrateSleevesDom(track, sampleAlbums, 1);
+      const sleeve1After = track.children.find(c => c.getAttribute("data-crate-sleeve-idx") === "1");
+      return {
+        preserved: Boolean(sleeve1After && sleeve1After.__sentinel === "kept"),
+        isCenter: Boolean(sleeve1After && sleeve1After.classList.contains("is-center")),
+        compactBtns: renderedHtml.includes("w-6 h-6")
+      };
+    } finally {
+      document.createElement = origCreate;
+    }
+  })()`);
+  assert.equal(result.preserved, true, "Moving between 3D records must update existing sleeve DOM nodes in place instead of recreating innerHTML");
+  assert.equal(result.isCenter, true, "Target sleeve should gain .is-center class in place");
+  assert.equal(result.compactBtns, true, "Prev/next scrubber buttons should use compact w-6 h-6 sizing");
+});
+
+// ============================================================================
+// 110. Record View: Double-Tap Album Artwork Flips to Back Cover
+// ============================================================================
+test("Double-tapping album artwork in Record view flips to Discogs back cover and flips back", async () => {
+  const { default: handleDiscogsRequest } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/releases/249504")) {
+      return new Response(JSON.stringify({
+        title: "Kind of Blue",
+        artists: [{ name: "Miles Davis" }],
+        year: 1959,
+        images: [
+          { type: "primary", uri: "https://img.discogs.com/front.jpg" },
+          { type: "secondary", uri: "https://img.discogs.com/back.jpg" }
+        ]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const res = await handleDiscogsRequest(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "release", releaseId: "249504" })
+    }));
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.release.cover, "https://img.discogs.com/front.jpg");
+    assert.equal(data.release.backCover, "https://img.discogs.com/back.jpg");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  const { evalInApp } = createClientHarness();
+  const flipRes = await evalInApp(`(async () => {
+    const id = "test-back-cover-1";
+    ALBUMS[id] = {
+      id,
+      title: "Kind of Blue",
+      artist: "Miles Davis",
+      year: "1959",
+      label: "Columbia",
+      catalogNo: "CS 8163",
+      genre: "Jazz",
+      cover: "https://img.discogs.com/front-sleeve.jpg",
+      backCover: "https://img.discogs.com/back-sleeve.jpg",
+      tagline: "Modal jazz landmark.",
+      story: ["Recorded in 1959."],
+      tracks: [],
+      personnel: [],
+      pressing: {}
+    };
+    state.activeTab = "story";
+    state.selectedAlbumId = id;
+    render();
+    const beforeHtml = document.getElementById("app-viewport").innerHTML;
+    await toggleRecordCoverSide(id);
+    const flippedHtml = document.getElementById("app-viewport").innerHTML;
+    await toggleRecordCoverSide(id);
+    const restoredHtml = document.getElementById("app-viewport").innerHTML;
+    return {
+      beforeFront: beforeHtml.includes('data-cover-side="front"'),
+      afterBack: flippedHtml.includes('data-cover-side="back"') && flippedHtml.includes("record-cover-flipper relative z-10 is-flipped"),
+      hasBackImg: flippedHtml.includes("https://img.discogs.com/back-sleeve.jpg"),
+      restoredFront: restoredHtml.includes('data-cover-side="front"')
+    };
+  })()`);
+  assert.equal(flipRes.beforeFront, true);
+  assert.equal(flipRes.afterBack, true);
+  assert.equal(flipRes.hasBackImg, true);
+  assert.equal(flipRes.restoredFront, true);
+});

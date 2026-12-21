@@ -418,16 +418,17 @@
     }
     .crate-flow-track {
       position: relative;
-      height: 228px;
+      height: 256px;
       transform-style: preserve-3d;
     }
     .crate-sleeve {
       position: absolute;
-      top: 16px;
+      top: 12px;
       left: 50%;
-      width: 168px;
-      height: 168px;
-      margin-left: -84px;
+      width: 204px;
+      height: 204px;
+      margin-left: -102px;
+      will-change: transform, opacity;
       transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.24s ease;
       cursor: pointer;
     }
@@ -454,10 +455,10 @@
     }
     .crate-sleeve-vinyl {
       position: absolute;
-      top: 8px;
+      top: 10px;
       right: 4px;
-      width: 152px;
-      height: 152px;
+      width: 184px;
+      height: 184px;
       border-radius: 9999px;
       background: radial-gradient(circle, #18181b 0 21%, #f59e0b 21.5% 23%, #18181b 23.5% 24.5%, #09090b 25% 100%);
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -494,7 +495,7 @@
     #friend-shelf-crate-scrubber {
       -webkit-appearance: none;
       appearance: none;
-      height: 6px;
+      height: 3px;
       border-radius: 9999px;
       background: rgba(63, 63, 70, 0.75);
       outline: none;
@@ -503,8 +504,8 @@
     #friend-shelf-crate-scrubber::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 18px;
-      height: 18px;
+      width: 12px;
+      height: 12px;
       border-radius: 9999px;
       background: #fbbf24;
       border: 2px solid #09090b;
@@ -512,12 +513,35 @@
     }
     #shelf-crate-scrubber::-moz-range-thumb,
     #friend-shelf-crate-scrubber::-moz-range-thumb {
-      width: 18px;
-      height: 18px;
+      width: 12px;
+      height: 12px;
       border-radius: 9999px;
       background: #fbbf24;
       border: 2px solid #09090b;
       cursor: pointer;
+    }
+    .record-cover-scene {
+      perspective: 700px;
+      touch-action: manipulation;
+    }
+    .record-cover-flipper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transition: transform 0.48s cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+    .record-cover-flipper.is-flipped {
+      transform: rotateY(180deg);
+    }
+    .record-cover-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .record-cover-face-back {
+      transform: rotateY(180deg);
     }
     /* Full-screen Cover Flow when phone is rotated to landscape */
     @media (orientation: landscape) and (max-height: 540px) {
@@ -651,8 +675,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.11";
+    const APP_VERSION = "0.1.12";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.12",
+        date: "2026-12-21",
+        notes: [
+          "Enlarged 3D Crate album sleeves, slimmed the horizontal scrubber bar, and replaced innerHTML rebuilds with smooth GPU-composited in-place DOM transitions + cover preloading",
+          "Double-tap album artwork in Record view to flip and inspect the back cover (pulled from Discogs release imagery)"
+        ]
+      },
       {
         version: "0.1.11",
         date: "2026-12-21",
@@ -1365,6 +1397,8 @@
       crateGroupBy: "none", // 'none' | 'artist' | 'genre' | 'crate' | 'label' | 'year' | 'discogs'
       crateViewMode: "list", // 'list' | 'crate'
       crateCoverIndex: 0,
+      recordCoverFlipped: {},
+      recordBackCoverLoading: {},
       discogsSyncBusyId: null,
       customPhotoUrl: null,
       customPhotoBase64: null,
@@ -4625,8 +4659,17 @@
             const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
             if (r.ok) {
               const d = await r.json();
-              const firstImg = Array.isArray(d.images) && d.images[0] ? (d.images[0].uri || d.images[0].uri150 || "") : "";
-              const relCover = (firstImg && !firstImg.includes("spacer.gif")) ? firstImg : (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+              const relImages = Array.isArray(d.images)
+                ? d.images
+                    .map(im => ({ type: String((im && im.type) || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+                    .filter(im => im.uri && !im.uri.includes("spacer.gif"))
+                : [];
+              const firstImg = relImages[0] ? relImages[0].uri : "";
+              const relCover = firstImg || (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+              const backImgObj = relImages.find(im => im.type === "secondary" && im.uri !== relCover)
+                || relImages.find(im => im.uri !== relCover)
+                || null;
+              const relBackCover = backImgObj ? backImgObj.uri : "";
               const relArtists = Array.isArray(d.artists) && d.artists.length ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ") : "";
               const relFirstLabel = Array.isArray(d.labels) && d.labels[0] ? d.labels[0] : {};
               const relGenres = [].concat(Array.isArray(d.genres) ? d.genres : []).concat(Array.isArray(d.styles) ? d.styles : []);
@@ -4638,6 +4681,7 @@
                 catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
                 genre: relGenres.slice(0, 2).join(" · "),
                 cover: relCover,
+                backCover: relBackCover,
                 masterId: d.master_id ? String(d.master_id) : "",
                 tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
                   side: tr.position || String(i + 1),
@@ -4733,6 +4777,9 @@
           if (relData.genre && (!updated.genre || updated.genre === "Vinyl LP")) updated.genre = relData.genre;
           if (relData.cover && (!updated.cover || updated.cover === VINYL_FALLBACK_SVG || updated.cover.startsWith("data:image/svg+xml"))) {
             updated.cover = relData.cover;
+          }
+          if (relData.backCover && !updated.backCover) {
+            updated.backCover = relData.backCover;
           }
           if (relData.masterId && updated.discogs && !updated.discogs.masterId) {
             updated.discogs = { ...updated.discogs, masterId: String(relData.masterId), masterUrl: `https://www.discogs.com/master/${relData.masterId}` };
@@ -9968,6 +10015,113 @@
       `;
     }
 
+    async function fetchAlbumBackCover(album) {
+      if (!album) return "";
+      if (typeof album.backCover === "string" && album.backCover.trim()) return album.backCover.trim();
+      let relId = (album.discogs && album.discogs.releaseId) ? String(album.discogs.releaseId).trim() : "";
+      const cloudAvailable = isCloudAuthAvailable();
+
+      if (!relId && (album.title || album.artist)) {
+        const q = [album.artist, album.title].filter(Boolean).join(" ").trim();
+        if (q && cloudAvailable) {
+          try {
+            const sRes = await fetch("/.netlify/functions/discogs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "search", query: q, ...getDiscogsAuthPayload() })
+            });
+            if (sRes.ok) {
+              const sJson = await sRes.json().catch(() => null);
+              const firstHit = sJson && Array.isArray(sJson.results) && sJson.results[0];
+              if (firstHit && firstHit.releaseId) relId = String(firstHit.releaseId);
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (!relId) return "";
+
+      if (cloudAvailable) {
+        try {
+          const r = await fetch("/.netlify/functions/discogs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "release", releaseId: relId, ...getDiscogsAuthPayload() })
+          });
+          if (r.ok) {
+            const j = await r.json().catch(() => null);
+            if (j && j.ok && j.release && j.release.backCover) {
+              album.backCover = j.release.backCover;
+              if (ALBUMS[album.id]) ALBUMS[album.id].backCover = j.release.backCover;
+              return j.release.backCover;
+            }
+          }
+        } catch (e) {}
+      }
+
+      try {
+        const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
+        if (r.ok) {
+          const d = await r.json().catch(() => null);
+          const imgs = (d && Array.isArray(d.images))
+            ? d.images
+                .map(im => ({ type: String((im && im.type) || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+                .filter(im => im.uri && !im.uri.includes("spacer.gif"))
+            : [];
+          const front = album.cover || (imgs[0] && imgs[0].uri) || "";
+          const back = imgs.find(im => im.type === "secondary" && im.uri !== front)
+            || imgs.find(im => im.uri !== front)
+            || null;
+          if (back && back.uri) {
+            album.backCover = back.uri;
+            if (ALBUMS[album.id]) ALBUMS[album.id].backCover = back.uri;
+            return back.uri;
+          }
+        }
+      } catch (e) {}
+      return "";
+    }
+
+    async function toggleRecordCoverSide(albumId) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return;
+      if (!state.recordCoverFlipped) state.recordCoverFlipped = {};
+      if (!state.recordBackCoverLoading) state.recordBackCoverLoading = {};
+
+      if (state.recordCoverFlipped[albumId]) {
+        state.recordCoverFlipped[albumId] = false;
+        render();
+        return;
+      }
+
+      if (alb.backCover) {
+        state.recordCoverFlipped[albumId] = true;
+        render();
+        showToast("Back cover — double-tap to flip back");
+        return;
+      }
+
+      if (state.recordBackCoverLoading[albumId]) return;
+      state.recordBackCoverLoading[albumId] = true;
+      render();
+      try {
+        const backUrl = await fetchAlbumBackCover(alb);
+        state.recordBackCoverLoading[albumId] = false;
+        if (backUrl) {
+          state.recordCoverFlipped[albumId] = true;
+          render();
+          showToast("Back cover — double-tap to flip back");
+        } else {
+          render();
+          showToast("No back cover photo available for this pressing");
+        }
+      } catch (e) {
+        state.recordBackCoverLoading[albumId] = false;
+        render();
+        showToast("Could not load back cover right now");
+      }
+    }
+
     function renderStoryView() {
       const rawSelected = state.selectedAlbumId ? ALBUMS[state.selectedAlbumId] : null;
       if (!rawSelected && state.sharedAlbumLoading) {
@@ -10460,12 +10614,26 @@
               </div>
             </div>
 
-            <!-- Cover + Peeking Spinning Vinyl -->
+            <!-- Cover + Peeking Spinning Vinyl (double-tap to flip to back cover) -->
             <div class="flex items-center gap-4">
-              <div class="relative w-28 h-28 shrink-0 mr-4">
+              ${(() => {
+                const isFlipped = Boolean(state.recordCoverFlipped && state.recordCoverFlipped[album.id] && album.backCover);
+                const isLoadingBack = Boolean(state.recordBackCoverLoading && state.recordBackCoverLoading[album.id]);
+                return `
+              <div id="record-hero-cover" data-album-id="${album.id}" data-cover-side="${isFlipped ? 'back' : 'front'}" title="Double-tap to flip to back cover" role="button" tabindex="0" aria-label="Album cover. Double-tap to view back cover." class="record-cover-scene relative w-28 h-28 shrink-0 mr-4 cursor-pointer select-none">
                 <div class="absolute top-1 -right-6 w-[104px] h-[104px] rounded-full vinyl-grooves vinyl-spin shadow-xl border border-zinc-800"></div>
-                <img src="${album.cover}" alt="${album.title}" class="relative z-10 w-28 h-28 rounded-xl object-cover shadow-2xl border border-white/10" />
-              </div>
+                <div class="record-cover-flipper relative z-10 ${isFlipped ? 'is-flipped' : ''}">
+                  <div class="record-cover-face">
+                    <img src="${album.cover}" alt="${album.title}" draggable="false" class="w-28 h-28 rounded-xl object-cover shadow-2xl border border-white/10" />
+                  </div>
+                  <div class="record-cover-face record-cover-face-back">
+                    <img src="${album.backCover || album.cover}" alt="${album.title} (back cover)" draggable="false" class="w-28 h-28 rounded-xl object-cover shadow-2xl border border-amber-400/40" />
+                    <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-zinc-950/80 border border-amber-400/40 text-[8.5px] font-bold uppercase tracking-wider text-amber-300">Back</span>
+                  </div>
+                </div>
+                ${isLoadingBack ? `<div class="absolute inset-0 z-20 rounded-xl bg-zinc-950/70 flex items-center justify-center"><span class="text-[10px] font-semibold text-amber-300">Loading…</span></div>` : ''}
+              </div>`;
+              })()}
               <div class="min-w-0 flex-1 pl-2">
                 <div class="flex items-center gap-1.5 flex-wrap mb-1">
                   <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-[10px] font-semibold text-zinc-300">${album.year}</span>
@@ -11273,11 +11441,112 @@
       return parts.join("");
     }
 
+    const _preloadedCrateCovers = new Set();
+    function preloadCrateCoversAround(albums, centerIdx) {
+      if (typeof Image === "undefined" || !Array.isArray(albums) || albums.length === 0) return;
+      const start = Math.max(0, centerIdx - (CRATE_FLOW_RADIUS + 2));
+      const end = Math.min(albums.length - 1, centerIdx + (CRATE_FLOW_RADIUS + 2));
+      for (let i = start; i <= end; i++) {
+        const src = albums[i] && albums[i].cover;
+        if (src && /^https?:\/\//i.test(src) && !_preloadedCrateCovers.has(src)) {
+          _preloadedCrateCovers.add(src);
+          try {
+            const img = new Image();
+            img.decoding = "async";
+            img.src = src;
+          } catch (e) {}
+        }
+      }
+    }
+
+    function reconcileCrateSleevesDom(trackEl, albums, centerIdx) {
+      if (!trackEl || !Array.isArray(albums) || albums.length === 0) return;
+      if (!trackEl.children || typeof trackEl.appendChild !== "function" || typeof document.createElement !== "function") {
+        trackEl.innerHTML = buildCrateSleevesWindowHtml(albums, centerIdx);
+        return;
+      }
+      const start = Math.max(0, centerIdx - CRATE_FLOW_RADIUS);
+      const end = Math.min(albums.length - 1, centerIdx + CRATE_FLOW_RADIUS);
+      const existingByIdx = new Map();
+      Array.from(trackEl.children).forEach(el => {
+        const idxAttr = el.getAttribute && el.getAttribute("data-crate-sleeve-idx");
+        if (idxAttr == null) {
+          el.remove();
+          return;
+        }
+        const idxNum = Number(idxAttr);
+        if (idxNum < start || idxNum > end || !albums[idxNum] || el.getAttribute("data-crate-album-id") !== albums[idxNum].id) {
+          el.remove();
+        } else {
+          existingByIdx.set(idxNum, el);
+        }
+      });
+
+      for (let idx = start; idx <= end; idx++) {
+        const alb = albums[idx];
+        const offset = idx - centerIdx;
+        const style = getCrateSleeveTransform(offset);
+        const cover = alb.cover || VINYL_FALLBACK_SVG;
+        const isCenter = offset === 0;
+        let el = existingByIdx.get(idx);
+        if (el) {
+          el.style.transform = style.transform;
+          el.style.opacity = String(style.opacity);
+          el.style.zIndex = String(style.zIndex);
+          el.classList.toggle("is-center", isCenter);
+          const hasVinyl = el.querySelector(".crate-sleeve-vinyl");
+          const hasRefl = el.querySelector(".crate-sleeve-reflection");
+          if (isCenter) {
+            if (!hasVinyl) {
+              const v = document.createElement("div");
+              v.className = "crate-sleeve-vinyl";
+              v.setAttribute("aria-hidden", "true");
+              el.insertBefore(v, el.firstChild);
+            }
+            if (!hasRefl) {
+              const r = document.createElement("div");
+              r.className = "crate-sleeve-reflection";
+              r.setAttribute("aria-hidden", "true");
+              const rImg = document.createElement("img");
+              rImg.src = cover;
+              rImg.alt = "";
+              rImg.draggable = false;
+              rImg.decoding = "async";
+              rImg.className = "w-full h-full object-cover";
+              r.appendChild(rImg);
+              el.appendChild(r);
+            }
+          } else {
+            if (hasVinyl) hasVinyl.remove();
+            if (hasRefl) hasRefl.remove();
+          }
+        } else {
+          const wrap = document.createElement("div");
+          wrap.className = `crate-sleeve ${isCenter ? "is-center" : ""}`;
+          wrap.setAttribute("data-crate-sleeve-idx", String(idx));
+          wrap.setAttribute("data-crate-album-id", alb.id);
+          wrap.style.transform = style.transform;
+          wrap.style.opacity = String(style.opacity);
+          wrap.style.zIndex = String(style.zIndex);
+          wrap.innerHTML = `
+            ${isCenter ? '<div class="crate-sleeve-vinyl" aria-hidden="true"></div>' : ''}
+            <div class="crate-sleeve-card">
+              <img src="${cover}" alt="${escapeStoryText(alb.title || '')}" draggable="false" decoding="async" class="w-full h-full object-cover bg-zinc-800 pointer-events-none" />
+              <div class="crate-sleeve-sheen"></div>
+            </div>
+            ${isCenter ? `<div class="crate-sleeve-reflection" aria-hidden="true"><img src="${cover}" alt="" draggable="false" decoding="async" class="w-full h-full object-cover" /></div>` : ''}
+          `;
+          trackEl.appendChild(wrap);
+        }
+      }
+    }
+
     function renderCrateFlowHtml(albums) {
       if (!Array.isArray(albums) || albums.length === 0) return "";
       const maxIdx = albums.length - 1;
       const centerIdx = Math.max(0, Math.min(maxIdx, Number(state.crateCoverIndex) || 0));
       state.crateCoverIndex = centerIdx;
+      preloadCrateCoversAround(albums, centerIdx);
       const active = albums[centerIdx];
       const activeRating = Number(state.albumRatings[active.id] || 0);
       const activeCrateObj = state.crates.find(c => c.id === getAlbumCrateId(active.id));
@@ -11287,18 +11556,18 @@
 
       return `
         <div id="shelf-crate-flow" class="space-y-3">
-          <div id="shelf-crate-stage" tabindex="0" aria-label="Swipe through record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-2 pt-3 pb-4 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+          <div id="shelf-crate-stage" tabindex="0" aria-label="Swipe through record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
             <div id="shelf-crate-track" class="crate-flow-track">
               ${sleevesHtml}
             </div>
 
-            <div class="mt-2 px-2 flex items-center gap-2.5">
-              <button type="button" id="shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            <div class="mt-1 px-2 flex items-center gap-2">
+              <button type="button" id="shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
               </button>
               <input id="shelf-crate-scrubber" type="range" min="0" max="${maxIdx}" value="${centerIdx}" aria-label="Flip through crate" class="flex-1" ${maxIdx === 0 ? 'disabled' : ''} />
-              <button type="button" id="shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              <button type="button" id="shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
@@ -11333,8 +11602,9 @@
       state.crateCoverIndex = clamped;
       const trackEl = document.getElementById("shelf-crate-track");
       if (trackEl) {
-        trackEl.innerHTML = buildCrateSleevesWindowHtml(albums, clamped);
+        reconcileCrateSleevesDom(trackEl, albums, clamped);
       }
+      preloadCrateCoversAround(albums, clamped);
       const scrubber = document.getElementById("shelf-crate-scrubber");
       if (scrubber) scrubber.value = String(clamped);
       const prevBtn = document.getElementById("shelf-crate-prev-btn");
@@ -11997,22 +12267,23 @@
       const activeRating = Number((viewing.albumRatings && viewing.albumRatings[active.id]) || 0);
       const crateName = getFriendAlbumCrateName(viewing, active.id);
       const onMyShelf = state.crateIds.includes(active.id);
+      preloadCrateCoversAround(albums, centerIdx);
       const sleevesHtml = buildCrateSleevesWindowHtml(albums, centerIdx);
 
       return `
         <div id="friend-shelf-crate-flow" class="space-y-3">
-          <div id="friend-shelf-crate-stage" tabindex="0" aria-label="Swipe through friend's record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-2 pt-3 pb-4 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+          <div id="friend-shelf-crate-stage" tabindex="0" aria-label="Swipe through friend's record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
             <div id="friend-shelf-crate-track" class="crate-flow-track">
               ${sleevesHtml}
             </div>
 
-            <div class="mt-2 px-2 flex items-center gap-2.5">
-              <button type="button" id="friend-shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            <div class="mt-1 px-2 flex items-center gap-2">
+              <button type="button" id="friend-shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
               </button>
               <input id="friend-shelf-crate-scrubber" type="range" min="0" max="${maxIdx}" value="${centerIdx}" aria-label="Flip through friend's crate" class="flex-1" ${maxIdx === 0 ? 'disabled' : ''} />
-              <button type="button" id="friend-shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              <button type="button" id="friend-shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
@@ -12050,7 +12321,8 @@
       const clamped = Math.max(0, Math.min(albums.length - 1, Number(nextIdx) || 0));
       state.friendShelfCoverIndex = clamped;
       const trackEl = document.getElementById("friend-shelf-crate-track");
-      if (trackEl) trackEl.innerHTML = buildCrateSleevesWindowHtml(albums, clamped);
+      if (trackEl) reconcileCrateSleevesDom(trackEl, albums, clamped);
+      preloadCrateCoversAround(albums, clamped);
       const scrubber = document.getElementById("friend-shelf-crate-scrubber");
       if (scrubber) scrubber.value = String(clamped);
       const prevBtn = document.getElementById("friend-shelf-crate-prev-btn");
@@ -14213,6 +14485,26 @@
       }
 
       // Story controls
+      const heroCoverEl = document.getElementById("record-hero-cover");
+      if (heroCoverEl) {
+        const albumIdForFlip = heroCoverEl.dataset.albumId || state.selectedAlbumId;
+        let lastCoverTapTs = 0;
+        heroCoverEl.addEventListener("touchend", (e) => {
+          const now = Date.now();
+          if (now - lastCoverTapTs > 0 && now - lastCoverTapTs <= 320) {
+            e.preventDefault();
+            lastCoverTapTs = 0;
+            toggleRecordCoverSide(albumIdForFlip);
+          } else {
+            lastCoverTapTs = now;
+          }
+        }, { passive: false });
+        heroCoverEl.addEventListener("dblclick", (e) => {
+          e.preventDefault();
+          toggleRecordCoverSide(albumIdForFlip);
+        });
+      }
+
       const backBtn = document.getElementById("back-to-scan");
       if (backBtn) {
         backBtn.addEventListener("click", () => {

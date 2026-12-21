@@ -370,10 +370,17 @@ export default async (req) => {
       if (!res.ok) {
         return Response.json({ error: d.message || `Discogs release lookup failed (${res.status})` }, { status: res.status });
       }
-      const firstImage = Array.isArray(d.images) && d.images[0] ? (d.images[0].uri || d.images[0].uri150 || "") : "";
-      const relCover = (firstImage && !firstImage.includes("spacer.gif"))
-        ? firstImage
-        : (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+      const relImages = Array.isArray(d.images)
+        ? d.images
+            .map(im => ({ type: String(im && im.type || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+            .filter(im => im.uri && !im.uri.includes("spacer.gif"))
+        : [];
+      const firstImage = relImages[0] ? relImages[0].uri : "";
+      const relCover = firstImage || (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+      const backImageObj = relImages.find(im => im.type === "secondary" && im.uri !== relCover)
+        || relImages.find(im => im.uri !== relCover)
+        || null;
+      const relBackCover = backImageObj ? backImageObj.uri : "";
       const relArtists = Array.isArray(d.artists) && d.artists.length
         ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ")
         : "";
@@ -389,6 +396,8 @@ export default async (req) => {
           catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
           genre: relGenres.slice(0, 2).join(" · "),
           cover: relCover,
+          backCover: relBackCover,
+          images: relImages.slice(0, 6).map(im => im.uri),
           masterId: d.master_id ? String(d.master_id) : "",
           tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
             side: tr.position || String(i + 1),
