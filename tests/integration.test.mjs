@@ -6278,38 +6278,35 @@ test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed
   assert.equal(goodDelJson.posts.length, 0);
 });
 
-test("87. Lookup screens show rotating mode-specific usage tips when empty and hide them once identified", () => {
+test("87. Usage tips moved to Settings with mode switcher and rotating tip card, freeing Lookup space for chat", () => {
   const { evalInApp } = createClientHarness();
   for (const mode of ["cover", "pressing", "barcode", "sound", "search"]) {
     evalInApp(`
-      state.activeTab = "scan";
-      state.scanMode = "${mode}";
-      state.lastIdentifiedAlbumId = null;
-      state.scanError = null;
+      state.activeTab = "settings";
+      state.settingsTipMode = "${mode}";
       state.lookupTipIndex = 0;
       render();
     `);
     const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-    assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render in ${mode} mode when empty`);
-    assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in ${mode} mode`);
+    assert.ok(html.includes('id="settings-tips-card"'), `Settings tips card must render in ${mode} mode`);
+    assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render inside Settings in ${mode} mode`);
+    assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in Settings`);
     const beforeTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
     evalInApp(`rotateLookupTip(1);`);
     const afterTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
     assert.notEqual(afterTitle, beforeTitle, `Rotating tips must advance text in ${mode} mode`);
   }
 
-  // Hide tips when an album is identified
   evalInApp(`
-    ALBUMS["tip_test_1"] = { id: "tip_test_1", title: "Test LP", artist: "Test Artist", year: 1970, cover: "" };
     state.activeTab = "scan";
     state.scanMode = "cover";
-    state.lastIdentifiedAlbumId = "tip_test_1";
+    state.lastIdentifiedAlbumId = null;
     state.scanError = null;
     render();
   `);
-  const identifiedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(identifiedHtml.includes('id="identified-album-card"'), "Identified card must render when album is matched");
-  assert.ok(!identifiedHtml.includes('id="lookup-tips-card"'), "Tips card must hide when an album is identified");
+  const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!scanHtml.includes('id="lookup-tips-card"'), "Tips card must no longer clutter Lookup tab");
+  assert.ok(scanHtml.includes('id="lookup-chat-card"'), "Record Chat card must occupy freed Lookup space");
 });
 
 test("88. Community rename, Feed Clear & Jump to Latest controls, and ownership-safe social.mjs clear action", async () => {
@@ -6552,4 +6549,76 @@ test("93. Friend's Shelf matches main Shelf browsing features including virtuali
   assert.equal(res.afterIdx, 1);
   assert.equal(res.afterTitle, "Blue Train");
   assert.equal(res.afterCounter, "2 / 2");
+});
+
+test("94. Record Chat supports scrolling, voice controls, user AI credentials in Settings, direct OpenAI/Gemini dispatch, and netlify/functions/chat.mjs", async () => {
+  const { evalInApp } = createClientHarness();
+  const uiRes = evalInApp(`
+    (() => {
+      state.activeTab = "scan";
+      state.chatMessages = [
+        { role: "user", text: "Recommend a modal jazz LP" },
+        { role: "assistant", text: "Try 'Miles Davis - Kind of Blue' for classic modal jazz." }
+      ];
+      state.chatExpanded = false;
+      render();
+      const scanHtml = document.getElementById("app-viewport").innerHTML;
+
+      state.activeTab = "settings";
+      state.chatProvider = "openai";
+      render();
+      const settingsHtml = document.getElementById("app-viewport").innerHTML;
+      return {
+        hasChatCard: scanHtml.includes('id="lookup-chat-card"'),
+        hasScrollBox: scanHtml.includes('id="lookup-chat-messages"') && scanHtml.includes("overflow-y-auto"),
+        hasMic: scanHtml.includes('id="lookup-chat-mic-btn"'),
+        hasTts: scanHtml.includes('id="lookup-chat-tts-btn"'),
+        hasExpand: scanHtml.includes('id="lookup-chat-expand-btn"'),
+        hasClear: scanHtml.includes('id="lookup-chat-clear-btn"'),
+        hasSearchChip: scanHtml.includes('data-chat-search-query="Miles Davis - Kind of Blue"'),
+        settingsHasAiCard: settingsHtml.includes('id="settings-ai-chat-card"'),
+        settingsHasKeyInput: settingsHtml.includes('id="settings-chat-api-key"'),
+        settingsHasVoiceToggle: settingsHtml.includes('id="settings-chat-voice-toggle"')
+      };
+    })()
+  `);
+  assert.equal(uiRes.hasChatCard, true);
+  assert.equal(uiRes.hasScrollBox, true);
+  assert.equal(uiRes.hasMic, true);
+  assert.equal(uiRes.hasTts, true);
+  assert.equal(uiRes.hasExpand, true);
+  assert.equal(uiRes.hasClear, true);
+  assert.equal(uiRes.hasSearchChip, true);
+  assert.equal(uiRes.settingsHasAiCard, true);
+  assert.equal(uiRes.settingsHasKeyInput, true);
+  assert.equal(uiRes.settingsHasVoiceToggle, true);
+
+  // Test chat.mjs serverless handler (mocked fetch)
+  const chatMod = await import("../netlify/functions/chat.mjs");
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    assert.ok(String(url).includes("api.anthropic.com/v1/messages"));
+    assert.equal(init.headers["x-api-key"], "sk-ant-test");
+    assert.equal(body.messages[0].content, "Find me a blue cover jazz record");
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "Check out 'John Coltrane - Blue Train'." }] }), { status: 200 });
+  };
+  try {
+    const req = new Request("https://endgroove.test/.netlify/functions/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "anthropic",
+        apiKey: "sk-ant-test",
+        messages: [{ role: "user", text: "Find me a blue cover jazz record" }]
+      })
+    });
+    const res = await chatMod.default(req);
+    const data = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.ok(data.reply.includes("Blue Train"));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

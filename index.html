@@ -1110,6 +1110,19 @@
       soundError: "",
       lastRecognizedTrack: "",
       lookupTipIndex: 0,
+      settingsTipMode: "cover",
+      chatProvider: "gemini", // 'gemini' | 'openai' | 'anthropic' | 'custom'
+      chatApiKey: "",
+      chatBaseUrl: "",
+      chatModel: "",
+      chatShowKey: false,
+      chatMessages: [],
+      chatDraft: "",
+      chatBusy: false,
+      chatError: "",
+      chatExpanded: false,
+      chatVoiceReplies: false,
+      chatListening: false,
       selectedAlbumId: null,
       sampleClassicDraftIds: [],
       scanMode: "cover", // 'cover' | 'pressing' | 'barcode' | 'search'
@@ -7887,8 +7900,463 @@
       return LOOKUP_TIPS[mode] || LOOKUP_TIPS.cover;
     }
 
-    function renderLookupTipsCard() {
-      const tips = getLookupTipsForMode(state.scanMode);
+    const AI_CHAT_CONFIG_KEY = "endgroove_ai_chat_config_v1";
+    const AI_CHAT_HISTORY_KEY = "endgroove_chat_history_v1";
+    const AI_CHAT_PROVIDERS = {
+      gemini: { id: "gemini", name: "Gemini", fullName: "Google Gemini", defaultModel: "gemini-3.5-flash-lite", placeholderKey: "AIza..." },
+      openai: { id: "openai", name: "OpenAI", fullName: "OpenAI / ChatGPT", defaultModel: "gpt-4o-mini", placeholderKey: "sk-..." },
+      anthropic: { id: "anthropic", name: "Claude", fullName: "Anthropic / Claude", defaultModel: "claude-3-5-haiku-latest", placeholderKey: "sk-ant-..." },
+      custom: { id: "custom", name: "Custom", fullName: "Custom (Ollama / OpenAI-compatible)", defaultModel: "llama3.2", placeholderKey: "Optional API key" }
+    };
+    const CHAT_SYSTEM_PROMPT = "You are Endgroove's vinyl record finder assistant. Help collectors identify vinyl records from partial descriptions, lyrics, cover clues, labels, matrix numbers, or moods. Recommend specific pressings, artists, albums, and catalog numbers concisely for mobile reading or speech. When suggesting a specific record to look up, format it as 'Artist - Album Title'.";
+    const CHAT_STARTERS = [
+      "Modal jazz LP from the late 50s",
+      "Blue Note album with blue cover",
+      "Best value classic rock pressing"
+    ];
+
+    function loadChatConfigAndHistory() {
+      try {
+        const rawCfg = localStorage.getItem(AI_CHAT_CONFIG_KEY);
+        if (rawCfg) {
+          const cfg = JSON.parse(rawCfg);
+          if (cfg && typeof cfg === "object") {
+            if (cfg.provider && AI_CHAT_PROVIDERS[cfg.provider]) state.chatProvider = cfg.provider;
+            if (typeof cfg.apiKey === "string") state.chatApiKey = cfg.apiKey;
+            if (typeof cfg.baseUrl === "string") state.chatBaseUrl = cfg.baseUrl;
+            if (typeof cfg.model === "string") state.chatModel = cfg.model;
+            if (typeof cfg.voiceReplies === "boolean") state.chatVoiceReplies = cfg.voiceReplies;
+          }
+        }
+      } catch {}
+      try {
+        const rawHist = localStorage.getItem(AI_CHAT_HISTORY_KEY);
+        if (rawHist) {
+          const parsed = JSON.parse(rawHist);
+          if (Array.isArray(parsed)) {
+            state.chatMessages = parsed.filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string").slice(-40);
+          }
+        }
+      } catch {}
+    }
+
+    function saveChatConfig() {
+      try {
+        localStorage.setItem(AI_CHAT_CONFIG_KEY, JSON.stringify({
+          provider: state.chatProvider,
+          apiKey: state.chatApiKey,
+          baseUrl: state.chatBaseUrl,
+          model: state.chatModel,
+          voiceReplies: Boolean(state.chatVoiceReplies)
+        }));
+      } catch {}
+    }
+
+    function saveChatHistory() {
+      try {
+        localStorage.setItem(AI_CHAT_HISTORY_KEY, JSON.stringify((state.chatMessages || []).slice(-40)));
+      } catch {}
+    }
+
+    function extractChatRecordQueries(text) {
+      if (!text || typeof text !== "string") return [];
+      const found = [];
+      const re = /['"“]([A-Za-z0-9&.,'() ]{2,42}\s[-–]\s[A-Za-z0-9&.,'()!? ]{2,48})['"”]/g;
+      let m;
+      while ((m = re.exec(text)) !== null && found.length < 3) {
+        const q = m[1].replace(/\s–\s/, " - ").trim();
+        if (!found.includes(q)) found.push(q);
+      }
+      return found;
+    }
+
+    function speakChatReply(text) {
+      if (!state.chatVoiceReplies) return;
+      if (typeof window === "undefined" || !window.speechSynthesis || typeof SpeechSynthesisUtterance !== "function") return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(String(text || "").slice(0, 600));
+        utter.rate = 1.02;
+        utter.onend = () => {
+          if (state.chatVoiceReplies && state.activeTab === "scan" && window.__chatVoiceLoop) {
+            startChatVoiceInput(true);
+          }
+        };
+        window.speechSynthesis.speak(utter);
+      } catch {}
+    }
+
+    function stopChatSpeech() {
+      try {
+        if (typeof window !== "undefined" && window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {}
+    }
+
+    let __chatRecognition = null;
+    function startChatVoiceInput(fromLoop = false) {
+      const SR = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+      if (!SR) {
+        state.chatError = "Voice input isn't supported in this browser. Try Safari/Chrome or type your question.";
+        render();
+        return;
+      }
+      if (state.chatListening && __chatRecognition) {
+        if (typeof window !== "undefined") window.__chatVoiceLoop = false;
+        try { __chatRecognition.stop(); } catch {}
+        state.chatListening = false;
+        render();
+        return;
+      }
+      stopChatSpeech();
+      if (typeof window !== "undefined") window.__chatVoiceLoop = Boolean(state.chatVoiceReplies || fromLoop);
+      try {
+        const rec = new SR();
+        __chatRecognition = rec;
+        rec.lang = (navigator && navigator.language) || "en-US";
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+        state.chatListening = true;
+        state.chatError = "";
+        render();
+
+        let finalText = "";
+        rec.onresult = (event) => {
+          let interim = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const chunk = event.results[i][0]?.transcript || "";
+            if (event.results[i].isFinal) finalText += chunk;
+            else interim += chunk;
+          }
+          const combined = (finalText + interim).trim();
+          state.chatDraft = combined;
+          const inp = document.getElementById("lookup-chat-input");
+          if (inp) inp.value = combined;
+        };
+        rec.onerror = (ev) => {
+          state.chatListening = false;
+          if (ev && ev.error && ev.error !== "no-speech" && ev.error !== "aborted") {
+            state.chatError = `Voice error: ${ev.error}`;
+          }
+          render();
+        };
+        rec.onend = () => {
+          state.chatListening = false;
+          __chatRecognition = null;
+          if (finalText.trim()) {
+            sendLookupChatMessage(finalText.trim());
+          } else {
+            render();
+          }
+        };
+        rec.start();
+      } catch (e) {
+        state.chatListening = false;
+        state.chatError = "Couldn't start microphone. Check microphone permissions.";
+        render();
+      }
+    }
+
+    async function dispatchChatToAgent(messages) {
+      const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
+      const apiKey = (state.chatApiKey || "").trim();
+      const model = (state.chatModel || "").trim() || AI_CHAT_PROVIDERS[provider].defaultModel;
+      const baseUrl = (state.chatBaseUrl || "").trim().replace(/\/+$/, "");
+
+      if (provider === "gemini" && apiKey) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const contents = messages.slice(-16).map(m => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.text }]
+        }));
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: CHAT_SYSTEM_PROMPT }] },
+            contents,
+            generationConfig: { temperature: 0.6, maxOutputTokens: 450 }
+          })
+        });
+        if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+        const data = await res.json();
+        const text = (data?.candidates?.[0]?.content?.parts || [])
+          .filter(p => !p.thought && typeof p.text === "string")
+          .map(p => p.text)
+          .join("")
+          .trim();
+        if (!text) throw new Error("Empty response from Gemini.");
+        return text;
+      }
+
+      if ((provider === "openai" || provider === "custom")) {
+        const endpoint = provider === "custom"
+          ? (baseUrl ? `${baseUrl}/chat/completions` : "")
+          : "https://api.openai.com/v1/chat/completions";
+        if (!endpoint) throw new Error("Set your Custom Base URL in Settings → AI Chat Agent.");
+        if (provider === "openai" && !apiKey) throw new Error("Add your OpenAI API key in Settings → AI Chat Agent.");
+        const headers = { "Content-Type": "application/json" };
+        if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: CHAT_SYSTEM_PROMPT },
+              ...messages.slice(-16).map(m => ({ role: m.role, content: m.text }))
+            ],
+            temperature: 0.6,
+            max_tokens: 450
+          })
+        });
+        if (!res.ok) throw new Error(`${provider === "openai" ? "OpenAI" : "Custom AI"} HTTP ${res.status}`);
+        const data = await res.json();
+        const text = (data?.choices?.[0]?.message?.content || "").trim();
+        if (!text) throw new Error("Empty response from AI provider.");
+        return text;
+      }
+
+      // Anthropic (CORS-safe proxy) or Gemini server fallback
+      const res = await fetch("/.netlify/functions/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, apiKey, model, messages: messages.slice(-16) })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Chat failed (HTTP ${res.status})`);
+      }
+      return String(data.reply || "").trim();
+    }
+
+    async function sendLookupChatMessage(overrideText) {
+      const text = String(overrideText !== undefined ? overrideText : state.chatDraft || "").trim();
+      if (!text || state.chatBusy) return;
+      stopChatSpeech();
+      state.chatMessages = [
+        ...(state.chatMessages || []),
+        { role: "user", text, ts: Date.now() }
+      ].slice(-40);
+      state.chatDraft = "";
+      state.chatError = "";
+      state.chatBusy = true;
+      saveChatHistory();
+      render();
+      scrollLookupChatToBottom();
+
+      try {
+        const reply = await dispatchChatToAgent(state.chatMessages);
+        state.chatMessages = [
+          ...state.chatMessages,
+          { role: "assistant", text: reply, ts: Date.now() }
+        ].slice(-40);
+        saveChatHistory();
+        state.chatBusy = false;
+        render();
+        scrollLookupChatToBottom();
+        speakChatReply(reply);
+      } catch (err) {
+        state.chatBusy = false;
+        state.chatError = (err && err.message) ? err.message : "Could not reach your chat agent.";
+        render();
+        scrollLookupChatToBottom();
+      }
+    }
+
+    function scrollLookupChatToBottom() {
+      const box = document.getElementById("lookup-chat-messages");
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+
+    function renderLookupChatCard() {
+      const providerCfg = AI_CHAT_PROVIDERS[state.chatProvider] || AI_CHAT_PROVIDERS.gemini;
+      const hasUserKey = Boolean((state.chatApiKey || "").trim() || (state.chatProvider === "custom" && (state.chatBaseUrl || "").trim()));
+      const msgs = state.chatMessages || [];
+      const heightClass = state.chatExpanded ? "max-h-[340px] min-h-[220px]" : "max-h-[168px] min-h-[108px]";
+
+      const messagesHtml = msgs.length === 0
+        ? `
+          <div class="space-y-2 py-1">
+            <p class="text-[11px] text-zinc-400 leading-snug">Describe a cover, lyric, pressing clue, or vibe to find records using <span class="text-zinc-200 font-semibold">${providerCfg.name}</span>${hasUserKey ? ' (your key)' : ''}.</p>
+            <div class="flex flex-wrap gap-1.5">
+              ${CHAT_STARTERS.map(s => `<button type="button" data-chat-starter="${escapeStoryText(s)}" class="chat-starter-btn px-2 py-1 rounded-full bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 text-[10px] text-zinc-300 transition">${escapeStoryText(s)}</button>`).join("")}
+            </div>
+          </div>
+        `
+        : msgs.map((m) => {
+            const isUser = m.role === "user";
+            const queries = isUser ? [] : extractChatRecordQueries(m.text);
+            return `
+              <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
+                <div class="max-w-[88%] rounded-2xl px-2.5 py-1.5 text-[11.5px] leading-snug ${isUser ? 'bg-amber-400 text-zinc-950 font-medium rounded-br-sm' : 'bg-zinc-950/80 border border-zinc-800/80 text-zinc-100 rounded-bl-sm'}">
+                  <p class="whitespace-pre-wrap break-words">${escapeStoryText(m.text)}</p>
+                  ${queries.length ? `
+                    <div class="mt-1.5 flex flex-wrap gap-1">
+                      ${queries.map(q => `<button type="button" data-chat-search-query="${escapeStoryText(q)}" class="chat-search-query-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[9.5px] font-semibold text-amber-300 transition"><i data-lucide="search" class="w-2.5 h-2.5"></i><span>${escapeStoryText(q)}</span></button>`).join("")}
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join("");
+
+      return `
+        <div id="lookup-chat-card" role="region" aria-label="Record finder chat" class="mt-2 w-full rounded-2xl bg-zinc-900/90 border border-zinc-800/80 overflow-hidden flex flex-col">
+          <div class="px-3 py-2 border-b border-zinc-800/80 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <div class="w-5 h-5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+                <i data-lucide="sparkles" class="w-3 h-3"></i>
+              </div>
+              <span class="text-[11px] font-bold text-white truncate">Record Chat</span>
+              <span id="lookup-chat-provider-badge" class="px-1.5 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[9px] font-semibold text-zinc-300 shrink-0">${providerCfg.name}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="lookup-chat-tts-btn" title="${state.chatVoiceReplies ? 'Mute voice replies' : 'Speak replies aloud'}" aria-label="${state.chatVoiceReplies ? 'Mute voice replies' : 'Speak replies aloud'}" aria-pressed="${state.chatVoiceReplies ? 'true' : 'false'}" class="p-1.5 rounded-lg transition ${state.chatVoiceReplies ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40' : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'}">
+                <i data-lucide="${state.chatVoiceReplies ? 'volume-2' : 'volume-x'}" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" id="lookup-chat-expand-btn" title="${state.chatExpanded ? 'Collapse chat' : 'Expand chat'}" aria-label="${state.chatExpanded ? 'Collapse chat' : 'Expand chat'}" class="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition">
+                <i data-lucide="${state.chatExpanded ? 'minimize-2' : 'maximize-2'}" class="w-3.5 h-3.5"></i>
+              </button>
+              ${msgs.length > 0 ? `
+                <button type="button" id="lookup-chat-clear-btn" title="Clear chat" aria-label="Clear chat" class="p-1.5 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              ` : ''}
+              <button type="button" id="lookup-chat-settings-btn" title="Configure AI agent & key" aria-label="Configure AI agent & key" class="p-1.5 rounded-lg text-zinc-400 hover:text-amber-300 hover:bg-zinc-800 transition">
+                <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="lookup-chat-messages" class="px-3 py-2 space-y-2 overflow-y-auto overscroll-contain ${heightClass}">
+            ${messagesHtml}
+            ${state.chatBusy ? `
+              <div class="flex justify-start">
+                <div class="rounded-2xl px-2.5 py-1.5 bg-zinc-950/80 border border-zinc-800/80 text-[11px] text-zinc-400 inline-flex items-center gap-1.5">
+                  <i data-lucide="loader-2" class="w-3 h-3 animate-spin text-amber-400"></i>
+                  <span>Thinking…</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          ${state.chatError ? `
+            <div id="lookup-chat-error" class="mx-2.5 mb-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/15 border border-red-500/35 text-[10.5px] text-red-200 flex items-center justify-between gap-2">
+              <span class="min-w-0 break-words">${escapeStoryText(state.chatError)}</span>
+              <button type="button" id="lookup-chat-error-settings-btn" class="text-[10px] font-semibold text-amber-300 underline shrink-0">Setup</button>
+            </div>
+          ` : ''}
+
+          <form id="lookup-chat-form" class="p-2 border-t border-zinc-800/80 flex items-center gap-1.5">
+            <button type="button" id="lookup-chat-mic-btn" title="${state.chatListening ? 'Stop listening' : 'Voice input'}" aria-label="${state.chatListening ? 'Stop listening' : 'Voice input'}" aria-pressed="${state.chatListening ? 'true' : 'false'}" class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition ${state.chatListening ? 'bg-red-500 text-white animate-pulse' : 'bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-zinc-300'}">
+              <i data-lucide="${state.chatListening ? 'mic-off' : 'mic'}" class="w-3.5 h-3.5"></i>
+            </button>
+            <input
+              id="lookup-chat-input"
+              type="text"
+              value="${escapeStoryText(state.chatDraft || '')}"
+              placeholder="${state.chatListening ? 'Listening…' : 'Ask to find a record…'}"
+              autocomplete="off"
+              class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+            />
+            <button type="submit" id="lookup-chat-send-btn" ${state.chatBusy ? 'disabled' : ''} aria-label="Send message" class="w-8 h-8 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-zinc-950 flex items-center justify-center shrink-0 transition">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            </button>
+          </form>
+        </div>
+      `;
+    }
+
+    function renderSettingsAiChatCard() {
+      const providerCfg = AI_CHAT_PROVIDERS[state.chatProvider] || AI_CHAT_PROVIDERS.gemini;
+      return `
+        <div id="settings-ai-chat-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+              <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">AI Chat Agent</span>
+            </div>
+            <span class="text-[10px] font-medium text-emerald-300">Stored locally</span>
+          </div>
+          <p class="text-[11px] text-zinc-400 leading-snug">
+            Connect your own AI provider and API key for Record Chat on the Lookup screen. Keys stay on this device only (browsers cannot reuse logged-in web app sessions).
+          </p>
+          <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+            ${Object.values(AI_CHAT_PROVIDERS).map(p => `
+              <button type="button" data-chat-provider="${p.id}" class="chat-provider-btn py-1.5 px-1 rounded-lg text-[10.5px] font-medium transition truncate ${state.chatProvider === p.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">${p.name}</button>
+            `).join("")}
+          </div>
+          <div class="space-y-2">
+            <div class="relative">
+              <input
+                id="settings-chat-api-key"
+                type="${state.chatShowKey ? 'text' : 'password'}"
+                value="${escapeStoryText(state.chatApiKey || '')}"
+                placeholder="${providerCfg.fullName} API key (${providerCfg.placeholderKey})"
+                autocomplete="off"
+                class="w-full pl-3 pr-10 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+              />
+              <button type="button" id="settings-chat-toggle-key-btn" aria-label="${state.chatShowKey ? 'Hide API key' : 'Show API key'}" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white">
+                <i data-lucide="${state.chatShowKey ? 'eye-off' : 'eye'}" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            ${state.chatProvider === "custom" ? `
+              <input
+                id="settings-chat-base-url"
+                type="url"
+                value="${escapeStoryText(state.chatBaseUrl || '')}"
+                placeholder="OpenAI-compatible base URL (e.g. http://localhost:11434/v1)"
+                class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+              />
+            ` : ''}
+            <input
+              id="settings-chat-model"
+              type="text"
+              value="${escapeStoryText(state.chatModel || '')}"
+              placeholder="Model (default: ${providerCfg.defaultModel})"
+              class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+              <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
+              <span>Speak chat replies aloud</span>
+            </label>
+            <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">Clear key</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettingsTipsCard() {
+      const mode = state.settingsTipMode || "cover";
+      const modes = [
+        { id: "cover", label: "Cover" },
+        { id: "pressing", label: "Label" },
+        { id: "barcode", label: "Barcode" },
+        { id: "sound", label: "Listen" },
+        { id: "search", label: "Search" }
+      ];
+      return `
+        <div id="settings-tips-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="lightbulb" class="w-4 h-4 text-amber-400"></i>
+            <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Lookup Tips</span>
+          </div>
+          <div class="grid grid-cols-5 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+            ${modes.map(m => `
+              <button type="button" data-settings-tip-mode="${m.id}" class="settings-tip-mode-btn py-1 px-1 rounded-lg text-[10px] font-medium transition truncate ${mode === m.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">${m.label}</button>
+            `).join("")}
+          </div>
+          ${renderLookupTipsCard(mode)}
+        </div>
+      `;
+    }
+
+    function renderLookupTipsCard(modeOverride) {
+      const tips = getLookupTipsForMode(modeOverride || state.settingsTipMode || state.scanMode);
       const idx = ((Number(state.lookupTipIndex) || 0) % tips.length + tips.length) % tips.length;
       const tip = tips[idx];
       const dotsHtml = tips.map((_, i) =>
@@ -7921,7 +8389,7 @@
     }
 
     function rotateLookupTip(step = 1) {
-      const tips = getLookupTipsForMode(state.scanMode);
+      const tips = getLookupTipsForMode(state.settingsTipMode || state.scanMode);
       state.lookupTipIndex = ((Number(state.lookupTipIndex) || 0) + step + tips.length) % tips.length;
       const tip = tips[state.lookupTipIndex];
       const titleEl = document.getElementById("lookup-tip-title");
@@ -7944,10 +8412,10 @@
         clearInterval(window.__endgrooveTipTimer);
         window.__endgrooveTipTimer = null;
       }
-      if (state.activeTab !== "scan" || !document.getElementById("lookup-tips-card")) return;
+      if (state.activeTab !== "settings" || !document.getElementById("lookup-tips-card")) return;
       if (typeof setInterval !== "function") return;
       const tid = setInterval(() => {
-        if (state.activeTab !== "scan" || !document.getElementById("lookup-tips-card")) {
+        if (state.activeTab !== "settings" || !document.getElementById("lookup-tips-card")) {
           clearInterval(tid);
           if (window.__endgrooveTipTimer === tid) window.__endgrooveTipTimer = null;
           return;
@@ -8326,7 +8794,8 @@
                   <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 </div>
               </button>
-            ` : (!state.scanError ? renderLookupTipsCard() : '')}
+            ` : ''}
+            ${renderLookupChatCard()}
           </div>
         </div>
       `;
@@ -11164,6 +11633,10 @@
               </div>
             </div>
 
+            ${renderSettingsAiChatCard()}
+
+            ${renderSettingsTipsCard()}
+
             <!-- Send Feedback (Bug Reports & Suggestions) -->
             <div id="settings-send-feedback-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -11433,6 +11906,146 @@
           render();
         });
       }
+      document.querySelectorAll(".settings-tip-mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.settingsTipMode = btn.dataset.settingsTipMode || "cover";
+          state.lookupTipIndex = 0;
+          render();
+        });
+      });
+
+      document.querySelectorAll(".chat-provider-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const p = btn.dataset.chatProvider;
+          if (p && AI_CHAT_PROVIDERS[p]) {
+            state.chatProvider = p;
+            state.chatModel = "";
+            saveChatConfig();
+            render();
+          }
+        });
+      });
+
+      const settingsChatKeyInp = document.getElementById("settings-chat-api-key");
+      if (settingsChatKeyInp) {
+        settingsChatKeyInp.addEventListener("input", (e) => {
+          state.chatApiKey = e.target.value;
+          saveChatConfig();
+        });
+      }
+      const settingsChatToggleKey = document.getElementById("settings-chat-toggle-key-btn");
+      if (settingsChatToggleKey) {
+        settingsChatToggleKey.addEventListener("click", () => {
+          state.chatShowKey = !state.chatShowKey;
+          render();
+        });
+      }
+      const settingsChatBaseUrl = document.getElementById("settings-chat-base-url");
+      if (settingsChatBaseUrl) {
+        settingsChatBaseUrl.addEventListener("input", (e) => {
+          state.chatBaseUrl = e.target.value;
+          saveChatConfig();
+        });
+      }
+      const settingsChatModel = document.getElementById("settings-chat-model");
+      if (settingsChatModel) {
+        settingsChatModel.addEventListener("input", (e) => {
+          state.chatModel = e.target.value;
+          saveChatConfig();
+        });
+      }
+      const settingsChatVoiceToggle = document.getElementById("settings-chat-voice-toggle");
+      if (settingsChatVoiceToggle) {
+        settingsChatVoiceToggle.addEventListener("change", (e) => {
+          state.chatVoiceReplies = Boolean(e.target.checked);
+          saveChatConfig();
+        });
+      }
+      const settingsChatClearKey = document.getElementById("settings-chat-clear-key-btn");
+      if (settingsChatClearKey) {
+        settingsChatClearKey.addEventListener("click", () => {
+          state.chatApiKey = "";
+          state.chatBaseUrl = "";
+          state.chatModel = "";
+          saveChatConfig();
+          render();
+          showToast("Cleared AI chat credentials");
+        });
+      }
+
+      const lookupChatForm = document.getElementById("lookup-chat-form");
+      if (lookupChatForm) {
+        lookupChatForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          sendLookupChatMessage();
+        });
+      }
+      const lookupChatInput = document.getElementById("lookup-chat-input");
+      if (lookupChatInput) {
+        lookupChatInput.addEventListener("input", (e) => {
+          state.chatDraft = e.target.value;
+        });
+      }
+      const lookupChatMicBtn = document.getElementById("lookup-chat-mic-btn");
+      if (lookupChatMicBtn) {
+        lookupChatMicBtn.addEventListener("click", () => startChatVoiceInput(false));
+      }
+      const lookupChatTtsBtn = document.getElementById("lookup-chat-tts-btn");
+      if (lookupChatTtsBtn) {
+        lookupChatTtsBtn.addEventListener("click", () => {
+          state.chatVoiceReplies = !state.chatVoiceReplies;
+          if (!state.chatVoiceReplies) stopChatSpeech();
+          saveChatConfig();
+          render();
+        });
+      }
+      const lookupChatExpandBtn = document.getElementById("lookup-chat-expand-btn");
+      if (lookupChatExpandBtn) {
+        lookupChatExpandBtn.addEventListener("click", () => {
+          state.chatExpanded = !state.chatExpanded;
+          render();
+          scrollLookupChatToBottom();
+        });
+      }
+      const lookupChatClearBtn = document.getElementById("lookup-chat-clear-btn");
+      if (lookupChatClearBtn) {
+        lookupChatClearBtn.addEventListener("click", () => {
+          state.chatMessages = [];
+          state.chatError = "";
+          stopChatSpeech();
+          saveChatHistory();
+          render();
+        });
+      }
+      const openChatSettings = () => {
+        state.activeTab = "settings";
+        render();
+        const el = document.getElementById("settings-ai-chat-card");
+        if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+      const lookupChatSettingsBtn = document.getElementById("lookup-chat-settings-btn");
+      if (lookupChatSettingsBtn) lookupChatSettingsBtn.addEventListener("click", openChatSettings);
+      const lookupChatErrSettingsBtn = document.getElementById("lookup-chat-error-settings-btn");
+      if (lookupChatErrSettingsBtn) lookupChatErrSettingsBtn.addEventListener("click", openChatSettings);
+
+      document.querySelectorAll(".chat-starter-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const q = btn.dataset.chatStarter;
+          if (q) sendLookupChatMessage(q);
+        });
+      });
+      document.querySelectorAll(".chat-search-query-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const q = btn.dataset.chatSearchQuery;
+          if (q) {
+            state.scanMode = "search";
+            state.searchQuery = q;
+            render();
+            if (typeof runCatalogSearch === "function") runCatalogSearch();
+          }
+        });
+      });
+
       const lookupTipNextBtn = document.getElementById("lookup-tip-next-btn");
       if (lookupTipNextBtn) {
         lookupTipNextBtn.addEventListener("click", () => {
@@ -13215,6 +13828,7 @@
     updateClock();
     // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
     handleSharedAlbumLink();
+    loadChatConfigAndHistory();
     render();
     if (state.username && canCallCloudApi()) {
       pullCloudShelf(state.username, true);
