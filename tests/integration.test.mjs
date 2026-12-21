@@ -6385,7 +6385,8 @@ test("89. My Shelf supports iTunes-style Crate view with swipable 3D record slee
   `);
   const crateHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(crateHtml.includes('id="shelf-crate-flow"'), "Crate flow stage must render in Crate mode");
-  assert.ok(crateHtml.includes('id="shelf-crate-scrubber"'), "Crate flow must include scrubber slider");
+  assert.ok(!crateHtml.includes('id="shelf-crate-scrubber"'), "Crate flow must omit bottom scrubber slider");
+  assert.ok(crateHtml.includes('id="shelf-crate-prev-btn"') && crateHtml.includes('id="shelf-crate-next-btn"'), "Crate flow must include left/right side arrow buttons");
   assert.ok(crateHtml.includes('class="crate-sleeve is-center"'), "First sleeve must be centered");
   assert.ok(crateHtml.includes("Kind of Blue"), "Caption must display centered album title");
 
@@ -6541,7 +6542,7 @@ test("93. Friend's Shelf matches main Shelf browsing features including virtuali
         listHasShare: listHtml.includes('data-share-crate-album="fr1"'),
         listHasAudiophile: listHtml.includes("Audiophile 9.4"),
         crateHasStage: crateHtml.includes('id="friend-shelf-crate-stage"'),
-        crateHasScrubber: crateHtml.includes('id="friend-shelf-crate-scrubber"'),
+        crateHasSideArrows: crateHtml.includes('id="friend-shelf-crate-prev-btn"') && crateHtml.includes('id="friend-shelf-crate-next-btn"') && !crateHtml.includes('id="friend-shelf-crate-scrubber"'),
         crateHasSaveBtn: crateHtml.includes('id="friend-shelf-crate-save-btn"'),
         afterIdx: state.friendShelfCoverIndex,
         afterTitle: document.getElementById("friend-shelf-crate-title").textContent,
@@ -6553,7 +6554,7 @@ test("93. Friend's Shelf matches main Shelf browsing features including virtuali
   assert.equal(res.listHasShare, true);
   assert.equal(res.listHasAudiophile, true);
   assert.equal(res.crateHasStage, true);
-  assert.equal(res.crateHasScrubber, true);
+  assert.equal(res.crateHasSideArrows, true);
   assert.equal(res.crateHasSaveBtn, true);
   assert.equal(res.afterIdx, 1);
   assert.equal(res.afterTitle, "Blue Train");
@@ -7091,9 +7092,27 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
   assert.deepEqual(Array.from(recordSeq), ["story", "personnel", "story", "story"], "Record swipe should cycle Pressing -> Story -> Who Plays -> Story and ignore vertical swipes");
 });
 
-test("107. Record is the default landing pane on startup", () => {
-  const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("state.activeTab"), "story", "Default activeTab should be story (Record)");
+test("107. Default landing pane starts in Settings when no account is logged in, and Lookup for established clients", () => {
+  const fresh = createClientHarness();
+  assert.equal(fresh.evalInApp("state.activeTab"), "settings", "Clients with no logged in accounts must start in Settings");
+
+  const establishedEndgroove = createClientHarness({
+    initialStorage: {
+      endgroove_auth_session_v1: JSON.stringify({
+        user: { id: "u1", handle: "vinylpro", nickname: "Vinyl Pro" },
+        token: "tok_abc"
+      })
+    }
+  });
+  assert.equal(establishedEndgroove.evalInApp("state.activeTab"), "scan", "Established Endgroove clients must start in Lookup (scan)");
+
+  const establishedDiscogs = createClientHarness({
+    initialStorage: {
+      endgroove_discogs_user_v1: "crate_digger",
+      endgroove_discogs_token_v1: "discogs_tok_123"
+    }
+  });
+  assert.equal(establishedDiscogs.evalInApp("state.activeTab"), "scan", "Clients with a connected Discogs account must start in Lookup (scan)");
 });
 
 test("108. Collector record transfers move records across shelves and reconcile with Discogs (including first-time Discogs removal)", async () => {
@@ -7250,7 +7269,7 @@ test("3D Crate view uses larger covers, slimmer scrubber, and reconciles sleeve 
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   assert.ok(html.includes("width: 204px;") && html.includes("height: 204px;"), "3D crate sleeves should be enlarged to 204x204px");
   assert.ok(html.includes("will-change: transform, opacity;"), "3D crate sleeves should hint GPU compositing via will-change");
-  assert.ok(html.includes("height: 3px;"), "3D crate scrubber track should be slimmed to 3px");
+  assert.ok(!html.includes('id="shelf-crate-scrubber"'), "Bottom 3D crate scrubber should be replaced by side arrows");
   assert.ok(html.includes("function reconcileCrateSleevesDom("), "reconcileCrateSleevesDom helper should exist");
   assert.ok(html.includes("function preloadCrateCoversAround("), "preloadCrateCoversAround helper should exist");
 
@@ -7310,7 +7329,7 @@ test("3D Crate view uses larger covers, slimmer scrubber, and reconciles sleeve 
       return {
         preserved: Boolean(sleeve1After && sleeve1After.__sentinel === "kept"),
         isCenter: Boolean(sleeve1After && sleeve1After.classList.contains("is-center")),
-        compactBtns: renderedHtml.includes("w-6 h-6")
+        sideArrowsOnly: renderedHtml.includes('id="shelf-crate-prev-btn"') && renderedHtml.includes('id="shelf-crate-next-btn"') && !renderedHtml.includes('id="shelf-crate-scrubber"')
       };
     } finally {
       document.createElement = origCreate;
@@ -7318,7 +7337,7 @@ test("3D Crate view uses larger covers, slimmer scrubber, and reconciles sleeve 
   })()`);
   assert.equal(result.preserved, true, "Moving between 3D records must update existing sleeve DOM nodes in place instead of recreating innerHTML");
   assert.equal(result.isCenter, true, "Target sleeve should gain .is-center class in place");
-  assert.equal(result.compactBtns, true, "Prev/next scrubber buttons should use compact w-6 h-6 sizing");
+  assert.equal(result.sideArrowsOnly, true, "3D view should use left/right side arrow buttons without bottom scrubber");
 });
 
 // ============================================================================
@@ -7557,4 +7576,146 @@ test("Expanded Album Art lightbox supports pinch-to-zoom scaling (1x-4x) and dis
   assert.equal(res.clampedMax, 4);
   assert.equal(res.clampedMin, 1);
   assert.equal(res.hasHint, true);
+});
+
+// ============================================================================
+// 113. Single-Tap Lightbox, Flip Transition & Thumbnail Front/Back State Reuse
+// ============================================================================
+test("113. Single-tap opens lightbox, flip transitions animate between front/back, and closing lightbox reuses last side in Record thumbnail", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const id = "thumb-sync-1";
+    ALBUMS[id] = {
+      id,
+      title: "A Love Supreme",
+      artist: "John Coltrane",
+      year: "1965",
+      label: "Impulse!",
+      genre: "Jazz",
+      cover: "https://img.discogs.com/als-front.jpg",
+      backCover: "https://img.discogs.com/als-back.jpg",
+      tagline: "Spiritual jazz milestone.",
+      story: ["Recorded Dec 1964."],
+      tracks: [],
+      personnel: [],
+      pressing: {}
+    };
+    state.activeTab = "story";
+    state.selectedAlbumId = id;
+    render();
+    const initialHtml = document.getElementById("app-viewport").innerHTML;
+
+    // Open lightbox and flip to Back cover
+    openRecordArtLightbox(id);
+    setRecordArtLightboxSide(1);
+    const flippedBackHtml = document.getElementById("app-viewport").innerHTML;
+
+    // Close lightbox -> Record thumbnail must now show back cover
+    closeRecordArtLightbox();
+    const afterBackCloseHtml = document.getElementById("app-viewport").innerHTML;
+
+    // Reopen lightbox -> starts on Back cover, flip to Front, close -> Record thumbnail returns to Front
+    openRecordArtLightbox(id);
+    const reopenedSide = state.artLightbox.side;
+    setRecordArtLightboxSide(0);
+    const flippedFrontHtml = document.getElementById("app-viewport").innerHTML;
+    closeRecordArtLightbox();
+    const afterFrontCloseHtml = document.getElementById("app-viewport").innerHTML;
+
+    return {
+      singleTapTitle: initialHtml.includes('title="Tap to expand album art"'),
+      hasFlipBackClass: flippedBackHtml.includes("is-flipping-back"),
+      thumbShowsBack: afterBackCloseHtml.includes('data-cover-side="back"') && afterBackCloseHtml.includes("https://img.discogs.com/als-back.jpg"),
+      reopenedOnBack: reopenedSide === 1,
+      hasFlipFrontClass: flippedFrontHtml.includes("is-flipping-front"),
+      thumbBackToFront: afterFrontCloseHtml.includes('data-cover-side="front"') && afterFrontCloseHtml.includes("https://img.discogs.com/als-front.jpg")
+    };
+  })()`);
+  assert.equal(res.singleTapTitle, true, "Record cover should indicate single-tap to expand");
+  assert.equal(res.hasFlipBackClass, true, "Flipping to back cover should apply flip transition class");
+  assert.equal(res.thumbShowsBack, true, "Closing lightbox from Back should reuse Back cover in Record thumbnail");
+  assert.equal(res.reopenedOnBack, true, "Reopening lightbox should resume on the last viewed side");
+  assert.equal(res.hasFlipFrontClass, true, "Flipping to front cover should apply flip transition class");
+  assert.equal(res.thumbBackToFront, true, "Closing lightbox from Front should restore Front cover in Record thumbnail");
+});
+
+// ============================================================================
+// 114. Gemini Story Mode Disables Thinking Overhead to Prevent Timeouts
+// ============================================================================
+test("114. Gemini story generation disables thinkingBudget and caps maxOutputTokens to prevent timeouts", async () => {
+  const { default: handleIdentify } = await import("../netlify/functions/identify.mjs");
+  const origKey = process.env.GEMINI_API_KEY;
+  const origFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = "mock-gemini-story-key";
+  let capturedGenConfig = null;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("generativelanguage.googleapis.com")) {
+      const body = JSON.parse(init.body);
+      capturedGenConfig = body.generationConfig;
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                artist: "Miles Davis",
+                title: "Kind of Blue",
+                year: "1959",
+                label: "Columbia",
+                story: ["Paragraph 1.", "Paragraph 2."]
+              })
+            }]
+          }
+        }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const res = await handleIdentify(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "story",
+        artist: "Miles Davis",
+        title: "Kind of Blue",
+        year: "1959",
+        label: "Columbia"
+      })
+    }));
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.ok(capturedGenConfig, "Must send generationConfig to Gemini");
+    assert.deepEqual(capturedGenConfig.thinkingConfig, { thinkingBudget: 0 }, "Story mode must disable thinking overhead to prevent timeouts");
+    assert.equal(capturedGenConfig.maxOutputTokens, 1800, "Story mode must cap maxOutputTokens");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origKey;
+  }
+});
+
+// ============================================================================
+// 115. Landscape 3D View Minimal Mode (Drag Down / Drag Up)
+// ============================================================================
+test("115. Landscape 3D view supports toggling full-screen minimal mode to hide/restore per-album info", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    ALBUMS["ls1"] = { id: "ls1", title: "Bitches Brew", artist: "Miles Davis", year: 1970, label: "Columbia", cover: "" };
+    state.crateIds = ["ls1"];
+    state.activeTab = "crate";
+    state.crateViewMode = "crate";
+    setCrateLandscapeMinimal(true);
+    render();
+    const minimalHtml = document.getElementById("app-viewport").innerHTML;
+    setCrateLandscapeMinimal(false);
+    render();
+    const restoredHtml = document.getElementById("app-viewport").innerHTML;
+    return {
+      hasMinimalClass: minimalHtml.includes('id="shelf-crate-flow" class="space-y-3 crate-landscape-minimal"'),
+      restoredNoMinimal: !restoredHtml.includes("crate-landscape-minimal")
+    };
+  })()`);
+  assert.equal(res.hasMinimalClass, true, "Dragging down should apply crate-landscape-minimal class");
+  assert.equal(res.restoredNoMinimal, true, "Dragging up should remove crate-landscape-minimal class and restore album info");
 });

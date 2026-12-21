@@ -89,20 +89,24 @@ function parseGeminiJson(rawText) {
   }
 }
 
-async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fastMode = false }) {
+async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fastMode = false, storyMode = false }) {
   const models = getGeminiModelCandidates({ isVision });
   let lastError = "Gemini API request failed";
   let lastStatus = 502;
-  const deadline = Date.now() + (fastMode ? 20000 : 22000);
+  const deadline = Date.now() + (fastMode ? 20000 : (storyMode ? 20000 : 22000));
 
   for (const model of models) {
     const remainingMs = deadline - Date.now();
     if (remainingMs < 1500) break;
-    const perModelTimeout = Math.min(remainingMs, fastMode ? 7500 : (isVision ? 10000 : 9000));
+    const perModelTimeout = Math.min(remainingMs, fastMode ? 7500 : (storyMode ? 12000 : (isVision ? 10000 : 9000)));
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
     const baseGenConfig = {
       responseMimeType: "application/json",
-      ...(fastMode ? { maxOutputTokens: 1200, temperature: 0.2, thinkingConfig: { thinkingBudget: 0 } } : {})
+      ...(fastMode
+        ? { maxOutputTokens: 1200, temperature: 0.2, thinkingConfig: { thinkingBudget: 0 } }
+        : (storyMode
+          ? { maxOutputTokens: 1800, temperature: 0.35, thinkingConfig: { thinkingBudget: 0 } }
+          : {}))
     };
     try {
       let gemRes = await fetchWithTimeout(
@@ -123,7 +127,11 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fast
       if (!gemRes.ok && gemRes.status === 400 && baseGenConfig.thinkingConfig) {
         const retryRemaining = deadline - Date.now();
         if (retryRemaining >= 1500) {
-          const retryConfig = { responseMimeType: "application/json", maxOutputTokens: 1200, temperature: 0.2 };
+          const retryConfig = {
+            responseMimeType: "application/json",
+            maxOutputTokens: baseGenConfig.maxOutputTokens || 1200,
+            temperature: typeof baseGenConfig.temperature === "number" ? baseGenConfig.temperature : 0.2
+          };
           gemRes = await fetchWithTimeout(
             url,
             {
@@ -134,7 +142,7 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fast
                 generationConfig: retryConfig
               })
             },
-            Math.min(retryRemaining, 7500)
+            Math.min(retryRemaining, storyMode ? 10000 : 7500)
           );
           gemData = await gemRes.json().catch(() => ({}));
         }
@@ -635,6 +643,7 @@ Album: "${reqTitle}"
 Year: "${reqYear || ""}"
 Label: "${reqLabel || ""}"
 Catalog #: "${reqCatalogNo || ""}"
+Be concise and vivid: keep story paragraphs 2-3 sentences each, up to 6 key personnel, up to 4 similar albums, and omit filler.
 Write all descriptive prose fields in the user's language: "${language}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`
@@ -710,7 +719,8 @@ ${fastScanSchemaSpec}`);
         geminiKey,
         parts,
         isVision: !isStoryOnly,
-        fastMode: !isStoryOnly
+        fastMode: !isStoryOnly,
+        storyMode: isStoryOnly
       });
       if (gemResult.ok) {
         recognitionSource = isSoundScan ? `gemini-audio:${gemResult.model}` : `gemini:${gemResult.model}`;

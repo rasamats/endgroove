@@ -491,44 +491,39 @@
     body.theme-day .crate-sleeve-reflection {
       opacity: 0.14;
     }
-    #shelf-crate-scrubber,
-    #friend-shelf-crate-scrubber {
-      -webkit-appearance: none;
-      appearance: none;
-      height: 3px;
-      border-radius: 9999px;
-      background: rgba(63, 63, 70, 0.75);
-      outline: none;
-    }
-    #shelf-crate-scrubber::-webkit-slider-thumb,
-    #friend-shelf-crate-scrubber::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 12px;
-      height: 12px;
-      border-radius: 9999px;
-      background: #fbbf24;
-      border: 2px solid #09090b;
-      cursor: pointer;
-    }
-    #shelf-crate-scrubber::-moz-range-thumb,
-    #friend-shelf-crate-scrubber::-moz-range-thumb {
-      width: 12px;
-      height: 12px;
-      border-radius: 9999px;
-      background: #fbbf24;
-      border: 2px solid #09090b;
-      cursor: pointer;
+    .crate-landscape-handle {
+      display: none;
     }
     #record-art-lightbox {
       touch-action: none;
     }
+    #record-art-lightbox-stage {
+      perspective: 1100px;
+    }
     #record-art-lightbox-card {
       transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.22s ease;
       will-change: transform, opacity;
+      transform-style: preserve-3d;
+    }
+    @keyframes lightboxFlipToBack {
+      0% { transform: perspective(1100px) rotateY(-82deg) scale(0.92); opacity: 0.35; }
+      100% { transform: perspective(1100px) rotateY(0deg) scale(1); opacity: 1; }
+    }
+    @keyframes lightboxFlipToFront {
+      0% { transform: perspective(1100px) rotateY(82deg) scale(0.92); opacity: 0.35; }
+      100% { transform: perspective(1100px) rotateY(0deg) scale(1); opacity: 1; }
+    }
+    #record-art-lightbox-card.is-flipping-back {
+      animation: lightboxFlipToBack 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+    #record-art-lightbox-card.is-flipping-front {
+      animation: lightboxFlipToFront 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
     }
     /* Full-screen Cover Flow when phone is rotated to landscape */
     @media (orientation: landscape) and (max-height: 540px) {
+      .crate-landscape-handle {
+        display: flex;
+      }
       #shelf-crate-flow,
       #friend-shelf-crate-flow {
         position: fixed;
@@ -537,9 +532,9 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        gap: 0.5rem;
+        gap: 0.45rem;
         margin: 0 !important;
-        padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+        padding: 0.45rem max(0.75rem, env(safe-area-inset-right)) max(0.45rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
         background: #09090b;
       }
       body.theme-day #shelf-crate-flow,
@@ -554,29 +549,56 @@
         flex-direction: column;
         justify-content: center;
         border-radius: 1rem;
-        padding-top: 0.5rem;
-        padding-bottom: 0.5rem;
+        padding-top: 0.4rem;
+        padding-bottom: 0.4rem;
+        touch-action: none;
       }
       #shelf-crate-track,
       #friend-shelf-crate-track {
-        height: 210px;
+        height: 214px;
+        transition: height 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
       }
       #shelf-crate-flow .crate-sleeve,
       #friend-shelf-crate-flow .crate-sleeve {
         top: 6px;
-        width: 176px;
-        height: 176px;
-        margin-left: -88px;
+        width: 180px;
+        height: 180px;
+        margin-left: -90px;
       }
       #shelf-crate-flow .crate-sleeve-vinyl,
       #friend-shelf-crate-flow .crate-sleeve-vinyl {
-        width: 160px;
-        height: 160px;
+        width: 162px;
+        height: 162px;
       }
       #shelf-crate-caption,
       #friend-shelf-crate-caption {
-        padding: 0.55rem 0.9rem;
+        padding: 0.5rem 0.9rem;
         margin: 0;
+        transition: opacity 0.22s ease, transform 0.22s ease;
+      }
+      #shelf-crate-flow.crate-landscape-minimal,
+      #friend-shelf-crate-flow.crate-landscape-minimal {
+        gap: 0;
+      }
+      #shelf-crate-flow.crate-landscape-minimal #shelf-crate-caption,
+      #friend-shelf-crate-flow.crate-landscape-minimal #friend-shelf-crate-caption {
+        display: none;
+      }
+      #shelf-crate-flow.crate-landscape-minimal #shelf-crate-track,
+      #friend-shelf-crate-flow.crate-landscape-minimal #friend-shelf-crate-track {
+        height: min(76vh, 300px);
+      }
+      #shelf-crate-flow.crate-landscape-minimal .crate-sleeve,
+      #friend-shelf-crate-flow.crate-landscape-minimal .crate-sleeve {
+        top: 12px;
+        width: 224px;
+        height: 224px;
+        margin-left: -112px;
+      }
+      #shelf-crate-flow.crate-landscape-minimal .crate-sleeve-vinyl,
+      #friend-shelf-crate-flow.crate-landscape-minimal .crate-sleeve-vinyl {
+        width: 200px;
+        height: 200px;
       }
     }
   </style>
@@ -659,8 +681,18 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.16";
+    const APP_VERSION = "0.1.17";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.17",
+        date: "2026-12-21",
+        notes: [
+          "Single-tap album artwork in Record view to open the expanded viewer, with 3D flip transitions between Front & Back covers and remembering the last viewed side on the Record thumbnail",
+          "Fixed Gemini liner-notes story timeouts by disabling thinking overhead and tuning token/timeout budgets for story generation",
+          "Updated startup landing pane: opens Settings when no account is logged in, and Lookup for established clients",
+          "Replaced the 3D Crate bottom scrollbar with compact left/right edge arrows, and added drag-down/drag-up in landscape 3D view to hide or restore per-album info"
+        ]
+      },
       {
         version: "0.1.16",
         date: "2026-12-21",
@@ -1270,7 +1302,9 @@
     ];
 
     const state = {
-      activeTab: "story", // 'story' (Record) | 'scan' (Lookup) | 'crate' (My Shelf) | 'social' | 'settings'
+      activeTab: "settings", // 'story' (Record) | 'scan' (Lookup) | 'crate' (My Shelf) | 'social' | 'settings'
+      recordCoverSideById: {}, // { [albumId]: 0 (front) | 1 (back) }
+      crateLandscapeMinimal: false, // landscape 3D view: true hides per-album caption for full-screen 3D
       crates: DEFAULT_CRATES.map(c => ({ ...c })),
       albumCrateMap: {}, // { [albumId]: crateId }
       albumRatings: {}, // { [albumId]: 1..5 } — private per-user vinyl-point ratings
@@ -4045,7 +4079,7 @@
         }
       } catch (e) {}
       handleAuthOAuthHash();
-      handleDiscogsOAuthHash();
+      const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("hashchange", () => {
           const authHandled = handleAuthOAuthHash();
@@ -4069,7 +4103,7 @@
             const savedSvc = localStorage.getItem("endgroove_service_v1");
             if (savedSvc && STREAMING_SERVICES[savedSvc]) state.streamingService = savedSvc;
             loadDiscogsAuthLocal();
-    const savedDiscogsCol = localStorage.getItem("endgroove_discogs_col_v1");
+            const savedDiscogsCol = localStorage.getItem("endgroove_discogs_col_v1");
             if (savedDiscogsCol) {
               const parsedCol = JSON.parse(savedDiscogsCol);
               if (Array.isArray(parsedCol)) state.discogsCollectionIds = parsedCol.filter(id => Boolean(ALBUMS[id]));
@@ -4078,8 +4112,25 @@
         } catch (e) {
           // Ignore storage errors
         }
+        if (!discogsOAuthHandledOnBoot) {
+          state.activeTab = getDefaultLandingTab();
+        }
       }
     })();
+
+    function hasLoggedInAccount() {
+      return Boolean(
+        (state.authUser && state.authToken) ||
+        state.username ||
+        state.discogsOAuthToken ||
+        state.discogsToken ||
+        state.discogsUsername
+      );
+    }
+
+    function getDefaultLandingTab() {
+      return hasLoggedInAccount() ? "scan" : "settings";
+    }
 
     function getServiceConfig() {
       return STREAMING_SERVICES[state.streamingService] || STREAMING_SERVICES.apple;
@@ -10230,7 +10281,8 @@
       const alb = ALBUMS[albumId];
       if (!alb) return;
       const needsFetch = !alb.backCover && !_backCoverCheckedIds.has(albumId);
-      state.artLightbox = { albumId, side: 0, loadingBack: needsFetch };
+      const savedSide = state.recordCoverSideById[albumId] === 1 ? 1 : 0;
+      state.artLightbox = { albumId, side: savedSide, flipDir: "", loadingBack: needsFetch };
       render();
       if (needsFetch) {
         prefetchAlbumBackCover(alb).finally(() => {
@@ -10246,6 +10298,10 @@
 
     function closeRecordArtLightbox() {
       if (!state.artLightbox) return;
+      const { albumId, side } = state.artLightbox;
+      if (albumId) {
+        state.recordCoverSideById[albumId] = side === 1 ? 1 : 0;
+      }
       state.artLightbox = null;
       render();
     }
@@ -10255,6 +10311,8 @@
       const nextSide = side === 1 ? 1 : 0;
       if (state.artLightbox.side === nextSide) return;
       state.artLightbox.side = nextSide;
+      state.artLightbox.flipDir = nextSide === 1 ? "to-back" : "to-front";
+      state.recordCoverSideById[state.artLightbox.albumId] = nextSide;
       const alb = ALBUMS[state.artLightbox.albumId];
       if (nextSide === 1 && alb && !alb.backCover && !_backCoverCheckedIds.has(alb.id) && !state.artLightbox.loadingBack) {
         state.artLightbox.loadingBack = true;
@@ -10293,7 +10351,7 @@
           </div>
 
           <div id="record-art-lightbox-stage" class="flex-1 flex items-center justify-center overflow-hidden py-4">
-            <div id="record-art-lightbox-card" class="w-full max-w-[92vw] max-h-[68vh] aspect-square flex items-center justify-center">
+            <div id="record-art-lightbox-card" class="w-full max-w-[92vw] max-h-[68vh] aspect-square flex items-center justify-center ${lb.flipDir === 'to-back' ? 'is-flipping-back' : (lb.flipDir === 'to-front' ? 'is-flipping-front' : '')}">
               ${!isBack ? `
                 <img src="${frontUrl}" alt="${escapeStoryText(alb.title || '')} (front cover)" draggable="false" class="w-full h-full rounded-2xl object-contain shadow-2xl border border-zinc-800 bg-zinc-900" />
               ` : (backUrl ? `
@@ -10815,12 +10873,18 @@
               </div>
             </div>
 
-            <!-- Cover + Peeking Spinning Vinyl (double-tap to open expanded viewer) -->
+            <!-- Cover + Peeking Spinning Vinyl (single tap to open expanded viewer; remembers Front/Back) -->
             <div class="flex items-center gap-4">
-              <div id="record-hero-cover" data-album-id="${album.id}" title="Double-tap to expand album art" role="button" tabindex="0" aria-label="Album cover. Double-tap to expand." class="relative w-28 h-28 shrink-0 mr-4 cursor-pointer select-none" style="touch-action: manipulation;">
+              ${(() => {
+                const heroShowsBack = state.recordCoverSideById[album.id] === 1 && Boolean(album.backCover);
+                const heroCoverSrc = heroShowsBack ? album.backCover : album.cover;
+                return `
+              <div id="record-hero-cover" data-album-id="${album.id}" data-cover-side="${heroShowsBack ? 'back' : 'front'}" title="Tap to expand album art" role="button" tabindex="0" aria-label="Album cover (${heroShowsBack ? 'back' : 'front'}). Tap to expand." class="relative w-28 h-28 shrink-0 mr-4 cursor-pointer select-none" style="touch-action: manipulation;">
                 <div class="absolute top-1 -right-6 w-[104px] h-[104px] rounded-full vinyl-grooves vinyl-spin shadow-xl border border-zinc-800"></div>
-                <img src="${album.cover}" alt="${album.title}" draggable="false" class="relative z-10 w-28 h-28 rounded-xl object-cover shadow-2xl border border-white/10" />
-              </div>
+                <img src="${heroCoverSrc}" alt="${album.title}${heroShowsBack ? ' (back cover)' : ''}" draggable="false" class="relative z-10 w-28 h-28 rounded-xl object-cover shadow-2xl border ${heroShowsBack ? 'border-amber-400/50' : 'border-white/10'}" />
+                ${heroShowsBack ? `<span class="absolute bottom-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-md bg-zinc-950/80 border border-zinc-800 text-[9px] font-bold uppercase tracking-wider text-amber-300">Back</span>` : ''}
+              </div>`;
+              })()}
               <div class="min-w-0 flex-1 pl-2">
                 <div class="flex items-center gap-1.5 flex-wrap mb-1">
                   <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-[10px] font-semibold text-zinc-300">${album.year}</span>
@@ -11742,20 +11806,19 @@
       const sleevesHtml = buildCrateSleevesWindowHtml(albums, centerIdx);
 
       return `
-        <div id="shelf-crate-flow" class="space-y-3">
-          <div id="shelf-crate-stage" tabindex="0" aria-label="Swipe through record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+        <div id="shelf-crate-flow" class="space-y-3${state.crateLandscapeMinimal ? ' crate-landscape-minimal' : ''}">
+          <div id="shelf-crate-stage" tabindex="0" aria-label="Swipe through record sleeves" class="crate-flow-stage relative rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+            <button type="button" id="shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="absolute left-1.5 top-1/2 -translate-y-1/2 z-30 w-7 h-7 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-25 transition shadow-md">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
             <div id="shelf-crate-track" class="crate-flow-track">
               ${sleevesHtml}
             </div>
-
-            <div class="mt-1 px-2 flex items-center gap-2">
-              <button type="button" id="shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
-              </button>
-              <input id="shelf-crate-scrubber" type="range" min="0" max="${maxIdx}" value="${centerIdx}" aria-label="Flip through crate" class="flex-1" ${maxIdx === 0 ? 'disabled' : ''} />
-              <button type="button" id="shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-              </button>
+            <button type="button" id="shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 w-7 h-7 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-25 transition shadow-md">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+            <div class="crate-landscape-handle items-center justify-center pt-1 pointer-events-none" aria-hidden="true">
+              <span class="w-9 h-1 rounded-full bg-zinc-700"></span>
             </div>
           </div>
 
@@ -11781,6 +11844,15 @@
           </div>
         </div>
       `;
+    }
+
+    function setCrateLandscapeMinimal(minimal) {
+      const next = Boolean(minimal);
+      state.crateLandscapeMinimal = next;
+      ["shelf-crate-flow", "friend-shelf-crate-flow"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("crate-landscape-minimal", next);
+      });
     }
 
     function applyCrateFlowIndex(nextIdx, albums) {
@@ -12458,20 +12530,19 @@
       const sleevesHtml = buildCrateSleevesWindowHtml(albums, centerIdx);
 
       return `
-        <div id="friend-shelf-crate-flow" class="space-y-3">
-          <div id="friend-shelf-crate-stage" tabindex="0" aria-label="Swipe through friend's record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+        <div id="friend-shelf-crate-flow" class="space-y-3${state.crateLandscapeMinimal ? ' crate-landscape-minimal' : ''}">
+          <div id="friend-shelf-crate-stage" tabindex="0" aria-label="Swipe through friend's record sleeves" class="crate-flow-stage relative rounded-3xl border border-zinc-800/80 overflow-hidden px-1.5 pt-2 pb-2 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+            <button type="button" id="friend-shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="absolute left-1.5 top-1/2 -translate-y-1/2 z-30 w-7 h-7 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-25 transition shadow-md">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
             <div id="friend-shelf-crate-track" class="crate-flow-track">
               ${sleevesHtml}
             </div>
-
-            <div class="mt-1 px-2 flex items-center gap-2">
-              <button type="button" id="friend-shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
-              </button>
-              <input id="friend-shelf-crate-scrubber" type="range" min="0" max="${maxIdx}" value="${centerIdx}" aria-label="Flip through friend's crate" class="flex-1" ${maxIdx === 0 ? 'disabled' : ''} />
-              <button type="button" id="friend-shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-6 h-6 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
-                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-              </button>
+            <button type="button" id="friend-shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 w-7 h-7 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-25 transition shadow-md">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+            <div class="crate-landscape-handle items-center justify-center pt-1 pointer-events-none" aria-hidden="true">
+              <span class="w-9 h-1 rounded-full bg-zinc-700"></span>
             </div>
           </div>
 
@@ -14543,27 +14614,58 @@
         }
 
         let dragStartX = null;
+        let dragStartY = null;
         let dragMoved = false;
+        let verticalToggled = false;
         let wheelAccum = 0;
 
         friendCrateStage.addEventListener("pointerdown", (e) => {
-          if (e.target && (e.target.closest("#friend-shelf-crate-scrubber") || e.target.closest("button"))) return;
+          if (e.target && e.target.closest && e.target.closest("button")) return;
           dragStartX = e.clientX;
+          dragStartY = e.clientY;
           dragMoved = false;
+          verticalToggled = false;
         });
         friendCrateStage.addEventListener("pointermove", (e) => {
           if (dragStartX === null) return;
           const dx = e.clientX - dragStartX;
-          if (Math.abs(dx) > 10) dragMoved = true;
-          if (Math.abs(dx) >= 48) {
+          const dy = dragStartY !== null ? (e.clientY - dragStartY) : 0;
+          if (Math.abs(dx) > 10 || Math.abs(dy) > 10) dragMoved = true;
+          if (!verticalToggled && Math.abs(dy) >= 36 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+            verticalToggled = true;
+            setCrateLandscapeMinimal(dy > 0);
+            dragStartY = e.clientY;
+            return;
+          }
+          if (!verticalToggled && Math.abs(dx) >= 48) {
             const step = dx < 0 ? 1 : -1;
             applyFriendCrateFlowIndex(state.friendShelfCoverIndex + step, viewing, flowAlbums);
             dragStartX = e.clientX;
           }
         });
-        const endFriendDrag = () => { dragStartX = null; };
+        const endFriendDrag = () => { dragStartX = null; dragStartY = null; verticalToggled = false; };
         friendCrateStage.addEventListener("pointerup", endFriendDrag);
         friendCrateStage.addEventListener("pointercancel", endFriendDrag);
+
+        const friendCaptionEl = document.getElementById("friend-shelf-crate-caption");
+        if (friendCaptionEl) {
+          let capStartY = null;
+          friendCaptionEl.addEventListener("pointerdown", (e) => {
+            if (e.target && e.target.closest && e.target.closest("button")) return;
+            capStartY = e.clientY;
+          });
+          friendCaptionEl.addEventListener("pointermove", (e) => {
+            if (capStartY === null) return;
+            const dy = e.clientY - capStartY;
+            if (dy >= 30) {
+              setCrateLandscapeMinimal(true);
+              capStartY = null;
+            }
+          });
+          const endFriendCapDrag = () => { capStartY = null; };
+          friendCaptionEl.addEventListener("pointerup", endFriendCapDrag);
+          friendCaptionEl.addEventListener("pointercancel", endFriendCapDrag);
+        }
 
         friendCrateStage.addEventListener("wheel", (e) => {
           const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
@@ -14685,20 +14787,15 @@
           if (ALBUMS[albumIdForArt].backCover) preloadBackCoverImage(ALBUMS[albumIdForArt].backCover);
           else if (!_backCoverCheckedIds.has(albumIdForArt)) prefetchAlbumBackCover(ALBUMS[albumIdForArt]);
         }
-        let lastCoverTapTs = 0;
-        heroCoverEl.addEventListener("touchend", (e) => {
-          const now = Date.now();
-          if (now - lastCoverTapTs > 0 && now - lastCoverTapTs <= 320) {
-            e.preventDefault();
-            lastCoverTapTs = 0;
-            openRecordArtLightbox(albumIdForArt);
-          } else {
-            lastCoverTapTs = now;
-          }
-        }, { passive: false });
-        heroCoverEl.addEventListener("dblclick", (e) => {
+        heroCoverEl.addEventListener("click", (e) => {
           e.preventDefault();
           openRecordArtLightbox(albumIdForArt);
+        });
+        heroCoverEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openRecordArtLightbox(albumIdForArt);
+          }
         });
       }
 
@@ -15461,27 +15558,58 @@
         }
 
         let dragStartX = null;
+        let dragStartY = null;
         let dragMoved = false;
+        let verticalToggled = false;
         let wheelAccum = 0;
 
         crateFlowStage.addEventListener("pointerdown", (e) => {
-          if (e.target && (e.target.closest("#shelf-crate-scrubber") || e.target.closest("button"))) return;
+          if (e.target && e.target.closest && e.target.closest("button")) return;
           dragStartX = e.clientX;
+          dragStartY = e.clientY;
           dragMoved = false;
+          verticalToggled = false;
         });
         crateFlowStage.addEventListener("pointermove", (e) => {
           if (dragStartX === null) return;
           const dx = e.clientX - dragStartX;
-          if (Math.abs(dx) > 10) dragMoved = true;
-          if (Math.abs(dx) >= 48) {
+          const dy = dragStartY !== null ? (e.clientY - dragStartY) : 0;
+          if (Math.abs(dx) > 10 || Math.abs(dy) > 10) dragMoved = true;
+          if (!verticalToggled && Math.abs(dy) >= 36 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+            verticalToggled = true;
+            setCrateLandscapeMinimal(dy > 0);
+            dragStartY = e.clientY;
+            return;
+          }
+          if (!verticalToggled && Math.abs(dx) >= 48) {
             const step = dx < 0 ? 1 : -1;
             applyCrateFlowIndex(state.crateCoverIndex + step, flowAlbums);
             dragStartX = e.clientX;
           }
         });
-        const endDrag = () => { dragStartX = null; };
+        const endDrag = () => { dragStartX = null; dragStartY = null; verticalToggled = false; };
         crateFlowStage.addEventListener("pointerup", endDrag);
         crateFlowStage.addEventListener("pointercancel", endDrag);
+
+        const shelfCaptionEl = document.getElementById("shelf-crate-caption");
+        if (shelfCaptionEl) {
+          let capStartY = null;
+          shelfCaptionEl.addEventListener("pointerdown", (e) => {
+            if (e.target && e.target.closest && e.target.closest("button")) return;
+            capStartY = e.clientY;
+          });
+          shelfCaptionEl.addEventListener("pointermove", (e) => {
+            if (capStartY === null) return;
+            const dy = e.clientY - capStartY;
+            if (dy >= 30) {
+              setCrateLandscapeMinimal(true);
+              capStartY = null;
+            }
+          });
+          const endCapDrag = () => { capStartY = null; };
+          shelfCaptionEl.addEventListener("pointerup", endCapDrag);
+          shelfCaptionEl.addEventListener("pointercancel", endCapDrag);
+        }
 
         crateFlowStage.addEventListener("wheel", (e) => {
           const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
