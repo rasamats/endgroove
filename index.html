@@ -651,8 +651,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.2";
+    const APP_VERSION = "0.1.3";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.3",
+        date: "2026-12-20",
+        notes: [
+          "Remember last picked Shelf view settings (sort, direction, crate, genre, label, Discogs filter, group by, list/crate mode) per user",
+          "Made Pressing the default tab whenever opening a record"
+        ]
+      },
       {
         version: "0.1.2",
         date: "2026-12-20",
@@ -1226,7 +1234,7 @@
       sharedAlbumBanner: null, // { albumId, sharedBy, note, rating, crateName }
       sharedAlbumLoading: false,
       shareModal: null, // { albumId, note, url, shareId, loading, copied, igGenerating, igNotice, postingToFeed }
-      storySection: "story", // 'story' | 'personnel' | 'pressing' | 'discogs'
+      storySection: "pressing", // 'pressing' | 'story' | 'personnel' | 'tracks' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal' | 'youtube'
       themeMode: "auto", // 'day' | 'night' | 'auto'
       language: "auto", // 'auto' or any ISO client system language code
@@ -1451,6 +1459,72 @@
       return false;
     }
 
+    function shelfViewPrefsKey(user) {
+      const clean = sanitizeUsername(user);
+      return clean ? `endgroove_shelf_view_prefs_v1_${clean}` : "endgroove_shelf_view_prefs_v1_guest";
+    }
+
+    function getDefaultShelfViewPrefs() {
+      return {
+        activeCrateFilter: "all",
+        crateSortBy: "added",
+        crateSortDir: "asc",
+        crateGenreFilter: "all",
+        crateLabelFilter: "all",
+        crateDiscogsFilter: "all",
+        crateGroupBy: "none",
+        crateViewMode: "list"
+      };
+    }
+
+    function getShelfViewPrefs() {
+      return {
+        activeCrateFilter: state.activeCrateFilter || "all",
+        crateSortBy: state.crateSortBy || "added",
+        crateSortDir: state.crateSortDir === "desc" ? "desc" : "asc",
+        crateGenreFilter: state.crateGenreFilter || "all",
+        crateLabelFilter: state.crateLabelFilter || "all",
+        crateDiscogsFilter: ["all", "synced", "unsynced"].includes(state.crateDiscogsFilter) ? state.crateDiscogsFilter : "all",
+        crateGroupBy: state.crateGroupBy || "none",
+        crateViewMode: state.crateViewMode === "crate" ? "crate" : "list"
+      };
+    }
+
+    function applyShelfViewPrefs(rawPrefs) {
+      const d = getDefaultShelfViewPrefs();
+      const p = rawPrefs && typeof rawPrefs === "object" ? rawPrefs : {};
+      state.activeCrateFilter = typeof p.activeCrateFilter === "string" && p.activeCrateFilter ? p.activeCrateFilter : d.activeCrateFilter;
+      state.crateSortBy = typeof p.crateSortBy === "string" && p.crateSortBy ? p.crateSortBy : d.crateSortBy;
+      state.crateSortDir = p.crateSortDir === "desc" ? "desc" : (p.crateSortDir === "asc" ? "asc" : d.crateSortDir);
+      state.crateGenreFilter = typeof p.crateGenreFilter === "string" && p.crateGenreFilter ? p.crateGenreFilter : d.crateGenreFilter;
+      state.crateLabelFilter = typeof p.crateLabelFilter === "string" && p.crateLabelFilter ? p.crateLabelFilter : d.crateLabelFilter;
+      state.crateDiscogsFilter = ["all", "synced", "unsynced"].includes(p.crateDiscogsFilter) ? p.crateDiscogsFilter : d.crateDiscogsFilter;
+      state.crateGroupBy = typeof p.crateGroupBy === "string" && p.crateGroupBy ? p.crateGroupBy : d.crateGroupBy;
+      state.crateViewMode = p.crateViewMode === "crate" ? "crate" : (p.crateViewMode === "list" ? "list" : d.crateViewMode);
+    }
+
+    function saveShelfViewPrefsFor(user = state.currentUser) {
+      try {
+        localStorage.setItem(shelfViewPrefsKey(user), JSON.stringify(getShelfViewPrefs()));
+      } catch (e) {}
+    }
+
+    function loadShelfViewPrefsFor(user = state.currentUser, fallbackPrefs = null) {
+      try {
+        const raw = localStorage.getItem(shelfViewPrefsKey(user));
+        if (raw) {
+          applyShelfViewPrefs(JSON.parse(raw));
+          return true;
+        }
+      } catch (e) {}
+      if (fallbackPrefs && typeof fallbackPrefs === "object") {
+        applyShelfViewPrefs(fallbackPrefs);
+        return true;
+      }
+      applyShelfViewPrefs(getDefaultShelfViewPrefs());
+      return false;
+    }
+
     function loadLocalShelfFor(user) {
       try {
         loadDiscogsAuthLocal();
@@ -1482,11 +1556,13 @@
           if (parsed.streamingService && STREAMING_SERVICES[parsed.streamingService]) {
             state.streamingService = parsed.streamingService;
           }
+          loadShelfViewPrefsFor(user, parsed.shelfViewPrefs);
           return true;
         }
       } catch (e) {
         // Ignore storage errors
       }
+      loadShelfViewPrefsFor(user);
       return false;
     }
 
@@ -1502,6 +1578,7 @@
         following: state.following,
         sharedFeed: state.sharedFeed.slice(0, 50),
         streamingService: state.streamingService,
+        shelfViewPrefs: getShelfViewPrefs(),
         importedAlbums: compactMap,
         updatedAt: Date.now()
       };
@@ -4603,7 +4680,7 @@
       if (!albumId || !ALBUMS[albumId]) return;
       state.selectedAlbumId = albumId;
       state.activeTab = "story";
-      state.storySection = "story";
+      state.storySection = "pressing";
       render();
       const vp = document.getElementById("app-viewport");
       if (vp) vp.scrollTop = 0;
@@ -4820,7 +4897,7 @@
         state.soundStatusText = "";
         state.soundError = "";
         persistCrate();
-        state.storySection = "story";
+        state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
         render();
@@ -7502,7 +7579,7 @@
           if (targetId) {
             state.selectedAlbumId = targetId;
             state.activeTab = "story";
-            state.storySection = "story";
+            state.storySection = "pressing";
             Promise.resolve().then(() => openAlbumStory(targetId));
             return true;
           }
@@ -7523,7 +7600,7 @@
             if (targetId) {
               state.selectedAlbumId = targetId;
               state.activeTab = "story";
-              state.storySection = "story";
+              state.storySection = "pressing";
               Promise.resolve().then(() => openAlbumStory(targetId));
               return true;
             }
@@ -13389,6 +13466,7 @@
       document.querySelectorAll("[data-crate-filter]").forEach(btn => {
         btn.addEventListener("click", () => {
           state.activeCrateFilter = btn.dataset.crateFilter;
+          saveShelfViewPrefsFor();
           render();
         });
       });
@@ -13611,6 +13689,7 @@
         state.crateGroupBy = "none";
         state.crateSortBy = "added";
         state.crateSortDir = "asc";
+        saveShelfViewPrefsFor();
         render();
       };
 
@@ -13631,6 +13710,7 @@
           } else {
             state.crateSortDir = "asc";
           }
+          saveShelfViewPrefsFor();
           render();
         });
       }
@@ -13639,6 +13719,7 @@
       if (shelfSortDirBtn) {
         shelfSortDirBtn.addEventListener("click", () => {
           state.crateSortDir = state.crateSortDir === "desc" ? "asc" : "desc";
+          saveShelfViewPrefsFor();
           render();
         });
       }
@@ -13647,6 +13728,7 @@
       if (shelfGenreFilter) {
         shelfGenreFilter.addEventListener("change", (e) => {
           state.crateGenreFilter = e.target.value || "all";
+          saveShelfViewPrefsFor();
           render();
         });
       }
@@ -13655,6 +13737,7 @@
       if (shelfLabelFilter) {
         shelfLabelFilter.addEventListener("change", (e) => {
           state.crateLabelFilter = e.target.value || "all";
+          saveShelfViewPrefsFor();
           render();
         });
       }
@@ -13662,6 +13745,7 @@
       document.querySelectorAll(".shelf-view-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           state.crateViewMode = btn.dataset.shelfView === "crate" ? "crate" : "list";
+          saveShelfViewPrefsFor();
           render();
         });
       });
@@ -13683,7 +13767,7 @@
             if (aid && ALBUMS[aid]) {
               state.selectedAlbumId = aid;
               state.activeTab = "story";
-              state.storySection = "story";
+              state.storySection = "pressing";
               render();
             }
           });
@@ -13735,7 +13819,7 @@
             if (cur) {
               state.selectedAlbumId = cur.id;
               state.activeTab = "story";
-              state.storySection = "story";
+              state.storySection = "pressing";
               render();
             }
           }
@@ -13751,7 +13835,7 @@
             if (aid && ALBUMS[aid]) {
               state.selectedAlbumId = aid;
               state.activeTab = "story";
-              state.storySection = "story";
+              state.storySection = "pressing";
               render();
             }
           } else {
@@ -13764,6 +13848,7 @@
       if (shelfGroupBySelect) {
         shelfGroupBySelect.addEventListener("change", (e) => {
           state.crateGroupBy = e.target.value || "none";
+          saveShelfViewPrefsFor();
           render();
         });
       }
@@ -13771,6 +13856,7 @@
       document.querySelectorAll(".shelf-discogs-filter-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           state.crateDiscogsFilter = btn.dataset.discogsFilter || "all";
+          saveShelfViewPrefsFor();
           render();
         });
       });

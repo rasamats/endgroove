@@ -4563,7 +4563,8 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   assert.ok(recCloudState.viewportHtml.includes("Lena &lt;script&gt;x&lt;/script&gt;"), "Shared banner must HTML-escape untrusted sender metadata");
   assert.ok(!recCloudState.viewportHtml.includes("<script>x</script>"), "Raw script tags must never be injected into banner HTML");
   assert.ok(recCloudState.viewportHtml.includes("https://i.discogs.com/black-focus.jpg"), "Artwork must render in Story view");
-  assert.ok(recCloudState.viewportHtml.includes("Yussef Dayes and Kamaal Williams"), "Full story must render immediately");
+  const recStoryHtml = recipientCloud.evalInApp(`state.storySection = "story"; renderStoryView();`);
+  assert.ok(recStoryHtml.includes("Yussef Dayes and Kamaal Williams"), "Full story must render immediately");
   const recPressingHtml = recipientCloud.evalInApp(`state.storySection = "pressing"; renderStoryView();`);
   assert.ok(recPressingHtml.includes("https://www.discogs.com/release/773311"), "Discogs release link must be enabled in Pressing tab");
   assert.equal(priceFetchCalled, true, "Opening shared album must trigger marketplace price lookup");
@@ -6756,4 +6757,81 @@ test("99. Stream via switcher and Open Full Album button are placed under LP Tra
   assert.ok(tlIdx !== -1 && fullAlbumIdx > tlIdx, "Open Full Album button should render inside #record-tracklist-section");
   assert.ok(svIdx > fullAlbumIdx, "Stream via switcher should render below the tracklist and Open Full Album button");
   assert.ok(tracksHtml.includes("Open Full Album on Spotify"), "Button should display active streaming service name");
+});
+
+test("100. Shelf view settings (sort, direction, filters, groupBy, viewMode) persist per user", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.currentUser = "alice";
+    state.activeCrateFilter = "crate_jazz";
+    state.crateSortBy = "year";
+    state.crateSortDir = "desc";
+    state.crateGenreFilter = "Jazz";
+    state.crateLabelFilter = "Blue Note";
+    state.crateDiscogsFilter = "synced";
+    state.crateGroupBy = "label";
+    state.crateViewMode = "crate";
+    saveShelfViewPrefsFor("alice");
+
+    state.currentUser = "bob";
+    state.activeCrateFilter = "all";
+    state.crateSortBy = "artist";
+    state.crateSortDir = "asc";
+    state.crateGenreFilter = "Rock";
+    state.crateLabelFilter = "all";
+    state.crateDiscogsFilter = "unsynced";
+    state.crateGroupBy = "none";
+    state.crateViewMode = "list";
+    saveShelfViewPrefsFor("bob");
+  `);
+
+  evalInApp(`loadShelfViewPrefsFor("alice");`);
+  const alice = evalInApp(`getShelfViewPrefs()`);
+  assert.deepEqual(JSON.parse(JSON.stringify(alice)), {
+    activeCrateFilter: "crate_jazz",
+    crateSortBy: "year",
+    crateSortDir: "desc",
+    crateGenreFilter: "Jazz",
+    crateLabelFilter: "Blue Note",
+    crateDiscogsFilter: "synced",
+    crateGroupBy: "label",
+    crateViewMode: "crate"
+  });
+
+  evalInApp(`loadShelfViewPrefsFor("bob");`);
+  const bob = evalInApp(`getShelfViewPrefs()`);
+  assert.deepEqual(JSON.parse(JSON.stringify(bob)), {
+    activeCrateFilter: "all",
+    crateSortBy: "artist",
+    crateSortDir: "asc",
+    crateGenreFilter: "Rock",
+    crateLabelFilter: "all",
+    crateDiscogsFilter: "unsynced",
+    crateGroupBy: "none",
+    crateViewMode: "list"
+  });
+
+  evalInApp(`loadShelfViewPrefsFor("charlie");`);
+  const charlie = evalInApp(`getShelfViewPrefs()`);
+  assert.deepEqual(JSON.parse(JSON.stringify(charlie)), {
+    activeCrateFilter: "all",
+    crateSortBy: "added",
+    crateSortDir: "asc",
+    crateGenreFilter: "all",
+    crateLabelFilter: "all",
+    crateDiscogsFilter: "all",
+    crateGroupBy: "none",
+    crateViewMode: "list"
+  });
+});
+
+test("101. Pressing is the default tab in the Record section", () => {
+  const { evalInApp } = createClientHarness();
+  const initialSection = evalInApp(`state.storySection`);
+  assert.equal(initialSection, "pressing", "Initial storySection should be pressing");
+  assert.equal(
+    INDEX_HTML.includes('state.storySection = "story";'),
+    false,
+    "No record-open flow should reset storySection back to story"
+  );
 });
