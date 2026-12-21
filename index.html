@@ -642,6 +642,19 @@
 
   <script>
     const APP_VERSION = "0.0.1";
+    const APP_CHANGELOG = [
+      {
+        version: "0.0.1",
+        date: "2026-12-20",
+        notes: [
+          "Added YouTube as a streaming option for single tracks and full albums",
+          "Started app versioning in Settings with release notes and automatic build stamping",
+          "Added virtualized 3D Crate view in My Shelf with full-screen landscape support",
+          "Added on-device barcode detection before server AI lookup and cost-first Gemini fallback",
+          "Renamed Network to Community with Clear feed and Jump to latest controls"
+        ]
+      }
+    ];
     const BUILD_COMMIT_SHA = "336c1d37a9f599bb6d36f76e2bf67e68e07cb120";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
@@ -11064,6 +11077,33 @@
                       <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">v${APP_VERSION}</span>
                       <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300">${shaShort}</span>
                     </div>
+                  </div>
+
+                  <!-- App Version & Release Notes -->
+                  <div id="settings-version-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Version</span>
+                      <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">v${APP_VERSION}</span>
+                    </div>
+                    <details id="settings-changelog-details" class="group">
+                      <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200 transition">
+                        <span>Release Notes</span>
+                        <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-amber-400 transition group-open:rotate-180"></i>
+                      </summary>
+                      <div class="mt-2 pt-2 border-t border-zinc-800/80 space-y-2.5">
+                        ${APP_CHANGELOG.map(entry => `
+                          <div class="space-y-1">
+                            <div class="flex items-center justify-between gap-2 text-[10.5px]">
+                              <span class="font-mono font-semibold text-zinc-200">v${entry.version}</span>
+                              <span class="text-zinc-500">${entry.date}</span>
+                            </div>
+                            <ul class="space-y-1 pl-3.5 list-disc text-[11px] text-zinc-400 leading-snug">
+                              ${entry.notes.map(n => `<li>${n}</li>`).join("")}
+                            </ul>
+                          </div>
+                        `).join("")}
+                      </div>
+                    </details>
                   </div>
 
                   <!-- Build Commit SHA-1 -->

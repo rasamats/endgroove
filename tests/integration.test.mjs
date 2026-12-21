@@ -6488,11 +6488,17 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
       return {
         version: APP_VERSION,
         hasBadge: settingsHtml.includes('id="app-version-badge"'),
-        hasVersionText: settingsHtml.includes(">v0.0.1<")
+        hasVersionCard: settingsHtml.includes('id="settings-version-card"'),
+        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v0.0.1<"),
+        hasChangelog: settingsHtml.includes('id="settings-changelog-details"') && settingsHtml.includes("Release Notes"),
+        changelogHasYt: settingsHtml.includes("YouTube as a streaming option")
       };
     })()
   `);
   assert.equal(res.version, "0.0.1");
   assert.equal(res.hasBadge, true);
-  assert.equal(res.hasVersionText, true);
+  assert.equal(res.hasVersionCard, true);
+  assert.equal(res.hasVersionValue, true);
+  assert.equal(res.hasChangelog, true);
+  assert.equal(res.changelogHasYt, true);
 });
