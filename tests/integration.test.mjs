@@ -6872,6 +6872,24 @@ test("103. Cleared Community feed stays empty across reloads and cloud syncs", (
   ]).map(p => p.id)`);
   assert.deepEqual(Array.from(filtered), ["new2"], "Cloud sync filter should only allow posts created after feedClearedAt");
 
+  // Verify signed-in user using state.username (real app field, without state.currentUser) persists Clear Feed across reload
+  evalInApp(`
+    delete state.currentUser;
+    state.username = "rasamats";
+    state.feedClearedAt = 9000;
+    saveFeedClearedAtFor();
+    state.sharedFeed = [
+      { id: "stale1", username: "other", createdAt: 8000, albumTitle: "Stale Post" },
+      { id: "fresh1", username: "other", createdAt: 10000, albumTitle: "Fresh Post" }
+    ];
+    saveLocalShelfFor("rasamats");
+    state.feedClearedAt = 0;
+    state.sharedFeed = [];
+    loadLocalShelfFor("rasamats");
+  `);
+  assert.equal(evalInApp(`state.feedClearedAt`), 9000, "feedClearedAt must reload using state.username key");
+  assert.deepEqual(Array.from(evalInApp(`getAllSocialPosts().map(p => p.id)`)), ["fresh1"], "getAllSocialPosts must filter out posts at or before feedClearedAt");
+
   // Switching to another user resets to their own watermark
   evalInApp(`loadFeedClearedAtFor("charlie", 0);`);
   assert.equal(evalInApp(`state.feedClearedAt`), 0, "Different user should have independent feedClearedAt");

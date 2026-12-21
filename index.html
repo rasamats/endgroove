@@ -651,8 +651,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.9";
+    const APP_VERSION = "0.1.10";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.10",
+        date: "2026-12-21",
+        notes: [
+          "Fixed Clear feed not sticking across reloads by keying feedClearedAt and Shelf view prefs on state.username, syncing feedClearedAt to cloud shelf, and filtering in getAllSocialPosts()"
+        ]
+      },
       {
         version: "0.1.9",
         date: "2026-12-20",
@@ -1554,13 +1561,13 @@
       state.crateViewMode = p.crateViewMode === "crate" ? "crate" : (p.crateViewMode === "list" ? "list" : d.crateViewMode);
     }
 
-    function saveShelfViewPrefsFor(user = state.currentUser) {
+    function saveShelfViewPrefsFor(user = (state.username || state.currentUser || "")) {
       try {
         localStorage.setItem(shelfViewPrefsKey(user), JSON.stringify(getShelfViewPrefs()));
       } catch (e) {}
     }
 
-    function loadShelfViewPrefsFor(user = state.currentUser, fallbackPrefs = null) {
+    function loadShelfViewPrefsFor(user = (state.username || state.currentUser || ""), fallbackPrefs = null) {
       try {
         const raw = localStorage.getItem(shelfViewPrefsKey(user));
         if (raw) {
@@ -1581,7 +1588,7 @@
       return clean ? `endgroove_feed_cleared_at_v1_${clean}` : "endgroove_feed_cleared_at_v1_guest";
     }
 
-    function saveFeedClearedAtFor(user = state.currentUser, ts = state.feedClearedAt) {
+    function saveFeedClearedAtFor(user = (state.username || state.currentUser || ""), ts = state.feedClearedAt) {
       const val = Math.max(0, Number(ts) || 0);
       try {
         if (val > 0) localStorage.setItem(feedClearedAtKey(user), String(val));
@@ -1589,7 +1596,7 @@
       } catch (e) {}
     }
 
-    function loadFeedClearedAtFor(user = state.currentUser, fallbackTs = 0) {
+    function loadFeedClearedAtFor(user = (state.username || state.currentUser || ""), fallbackTs = 0) {
       try {
         const raw = localStorage.getItem(feedClearedAtKey(user));
         if (raw) {
@@ -1758,6 +1765,15 @@
             }
             if (data.streamingService && STREAMING_SERVICES[data.streamingService]) {
               state.streamingService = data.streamingService;
+            }
+            if (Number(data.feedClearedAt) > 0) {
+              state.feedClearedAt = Math.max(Number(state.feedClearedAt) || 0, Number(data.feedClearedAt) || 0);
+              saveFeedClearedAtFor(user, state.feedClearedAt);
+              state.sharedFeed = filterFeedForUser(state.sharedFeed);
+            }
+            if (data.shelfViewPrefs && typeof data.shelfViewPrefs === "object" && !localStorage.getItem(shelfViewPrefsKey(user))) {
+              applyShelfViewPrefs(data.shelfViewPrefs);
+              saveShelfViewPrefsFor(user);
             }
             saveLocalShelfFor(user);
             state.syncStatus = "synced";
@@ -3529,6 +3545,8 @@
             profilePublic: Boolean(state.profilePublic),
             following: state.following,
             sharedFeed: state.sharedFeed.slice(0, 50),
+            feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
+            shelfViewPrefs: getShelfViewPrefs(),
             streamingService: state.streamingService,
             importedAlbums: compactImportedAlbumsMap(state.importedAlbums)
           })
@@ -6799,9 +6817,9 @@
     }
 
     function getAllSocialPosts() {
-      const userPosts = Array.isArray(state.sharedFeed) ? state.sharedFeed : [];
+      const userPosts = filterFeedForUser(Array.isArray(state.sharedFeed) ? state.sharedFeed : []);
       const seen = new Set(userPosts.map(p => p.id));
-      const seeded = getSeededSocialFeed().filter(p => !seen.has(p.id));
+      const seeded = filterFeedForUser(getSeededSocialFeed()).filter(p => !seen.has(p.id));
       return [...userPosts, ...seeded].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     }
 
