@@ -651,8 +651,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.0.4";
+    const APP_VERSION = "0.0.5";
     const APP_CHANGELOG = [
+      {
+        version: "0.0.5",
+        date: "2026-12-20",
+        notes: [
+          "Increased Listen recording duration from 6 to 12 seconds for better melody recognition",
+          "Moved Upload tab all the way to the right in Lookup mode bar (Scan | Listen | Search | Upload)",
+          "Made the Clear button always visible in the Lookup header (disabled when nothing to clear)"
+        ]
+      },
       {
         version: "0.0.4",
         date: "2026-12-20",
@@ -1140,7 +1149,7 @@
       bulkEditCountry: "",
       soundListening: false,
       soundAnalyzing: false,
-      soundSecondsLeft: 6,
+      soundSecondsLeft: 12,
       soundStatusText: "",
       soundError: "",
       lastRecognizedTrack: "",
@@ -4608,7 +4617,7 @@
         soundChunks = [];
         state.soundListening = false;
         state.soundAnalyzing = false;
-        state.soundSecondsLeft = 6;
+        state.soundSecondsLeft = 12;
         state.soundStatusText = "";
       }
     }
@@ -4726,7 +4735,7 @@
         };
 
         state.soundListening = true;
-        state.soundSecondsLeft = 6;
+        state.soundSecondsLeft = 12;
         state.soundStatusText = "Listening to music playing nearby…";
         rec.start();
         render();
@@ -4739,7 +4748,7 @@
 
         soundStopTimer = setTimeout(() => {
           stopSoundRecognition(false);
-        }, 6000);
+        }, 12000);
       } catch (err) {
         state.soundListening = false;
         const name = err && err.name ? err.name : "";
@@ -8613,27 +8622,21 @@
                 <h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>
               </div>
             </div>
-            ${hasLookupContext ? `
-              <button type="button" id="clear-lookup-context-btn" title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 text-[11px] font-medium text-zinc-300 hover:text-amber-300 transition shrink-0">
-                <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
-                <span>${t("clearContext")}</span>
-              </button>
-            ` : ''}
+            <button type="button" id="clear-lookup-context-btn" ${hasLookupContext ? '' : 'disabled'} title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-[11px] font-medium transition shrink-0 ${hasLookupContext ? 'hover:bg-zinc-800 text-zinc-200 hover:text-amber-300' : 'opacity-45 text-zinc-500 cursor-not-allowed'}">
+              <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+              <span>${t("clearContext")}</span>
+            </button>
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
           <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
-          <!-- Lookup Top Mode Bar: Scan | Upload | Listen | Search -->
+          <!-- Lookup Top Mode Bar: Scan | Listen | Search | Upload -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="scan" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("scanMode")}</span>
             </button>
-            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
-              <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>${t("uploadMode")}</span>
-            </label>
             <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("listenMode")}</span>
@@ -8642,6 +8645,10 @@
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("searchMode")}</span>
             </button>
+            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${t("uploadMode")}</span>
+            </label>
           </div>
 
           ${isSoundMode ? `
@@ -8658,7 +8665,7 @@
               </button>
 
               <p id="sound-countdown-label" class="text-xs font-semibold ${state.soundListening || state.soundAnalyzing ? 'text-amber-300' : 'text-zinc-400'}">
-                ${state.soundAnalyzing ? (state.soundStatusText || 'Identifying song & vinyl album…') : (state.soundListening ? `Listening… ${state.soundSecondsLeft}s` : 'Tap microphone to listen for 6 seconds')}
+                ${state.soundAnalyzing ? (state.soundStatusText || 'Identifying song & vinyl album…') : (state.soundListening ? `Listening… ${state.soundSecondsLeft}s` : 'Tap microphone to listen for 12 seconds')}
               </p>
 
               ${state.soundError ? `

@@ -973,13 +973,13 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   // Standalone top-right Search button removed
   assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
 
-  // Top Lookup bar: Scan, Upload, Listen, Search in exact order
+  // Top Lookup bar: Scan, Listen, Search, Upload in exact order
   const iTopScan = coverHtml.indexOf('<span>Scan</span>');
-  const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
   const iTopSound = coverHtml.indexOf('data-scan-mode="sound"');
   const iTopSearch = coverHtml.indexOf('data-scan-mode="search"');
-  assert.ok(iTopScan > 0 && iTopLib > iTopScan && iTopSound > iTopLib && iTopSearch > iTopSound,
-    "Top Lookup bar must render Scan, Upload, Listen, Search in exact order");
+  const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
+  assert.ok(iTopScan > 0 && iTopSound > iTopScan && iTopSearch > iTopSound && iTopLib > iTopSearch,
+    "Top Lookup bar must render Scan, Listen, Search, Upload in exact order");
 
   // Viewfinder sub-modes: Cover Art, Label & Deadwax, Barcode in exact order
   const subStart = coverHtml.indexOf('id="vf-scan-submodes"');
@@ -6673,7 +6673,7 @@ test("95. Lookup context Clear button resets photo/errors/search/chat and all 8 
     chat: 0
   });
   const htmlCleared = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(!htmlCleared.includes('id="clear-lookup-context-btn"'), "Clear button hides once context is empty");
+  assert.ok(htmlCleared.includes('id="clear-lookup-context-btn" disabled'), "Clear button stays visible and disabled once context is empty");
 
   // Verify translations across all 8 languages for key buttons
   for (const lang of ["en", "ru", "es", "fr", "de", "it", "pt", "ja"]) {
@@ -6695,4 +6695,10 @@ test("96. Upload uses extension-only accept filter and live scan capture trigger
     /async function captureLiveCameraFrame\(\)[\s\S]{0,260}playCameraShutterSound\(\)/.test(INDEX_HTML),
     "captureLiveCameraFrame should invoke playCameraShutterSound()"
   );
+});
+
+test("97. Listen mode records for 12 seconds to improve melody recognition", () => {
+  assert.ok(INDEX_HTML.includes("soundSecondsLeft: 12"), "Default soundSecondsLeft should be 12");
+  assert.ok(INDEX_HTML.includes("Tap microphone to listen for 12 seconds"), "Listen hint should reflect 12 seconds");
+  assert.ok(INDEX_HTML.includes("}, 12000);"), "soundStopTimer should record for 12000ms");
 });
