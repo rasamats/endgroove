@@ -118,22 +118,47 @@ export default async (req) => {
     }
 
     if (action === "remove") {
-      if (!authHeader || !username || !releaseId || !instanceId) {
-        return Response.json({ error: "Missing Discogs auth, username, releaseId, or instanceId" }, { status: 400 });
+      if (!authHeader || !username || !releaseId) {
+        return Response.json({ error: "Missing Discogs auth, username, or releaseId" }, { status: 400 });
       }
       const u = encodeURIComponent(username);
-      const fid = Number(folderId) || 1;
       const rid = encodeURIComponent(String(releaseId));
-      const iid = encodeURIComponent(String(instanceId));
+      let resolvedFolderId = Number(folderId) || 1;
+      let resolvedInstanceId = instanceId ? String(instanceId).trim() : "";
+
+      // Auto-lookup the first matching collection instance when instanceId isn't provided
+      if (!resolvedInstanceId) {
+        const lookupRes = await fetch(
+          `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
+          { headers }
+        );
+        if (!lookupRes.ok) {
+          const errData = await lookupRes.json().catch(() => ({}));
+          return Response.json({ error: errData.message || `Discogs collection lookup failed (${lookupRes.status})` }, { status: lookupRes.status });
+        }
+        const lookupData = await lookupRes.json().catch(() => ({}));
+        const copies = Array.isArray(lookupData.releases) ? lookupData.releases : [];
+        if (copies.length === 0) {
+          return Response.json({ ok: true, alreadyRemoved: true, removedInstanceId: null });
+        }
+        const firstCopy = copies[0];
+        resolvedInstanceId = String(firstCopy.instance_id || "");
+        if (firstCopy.folder_id != null) resolvedFolderId = Number(firstCopy.folder_id) || 1;
+        if (!resolvedInstanceId) {
+          return Response.json({ error: "Could not resolve Discogs collection instance_id for this release" }, { status: 422 });
+        }
+      }
+
+      const iid = encodeURIComponent(resolvedInstanceId);
       const res = await fetch(
-        `https://api.discogs.com/users/${u}/collection/folders/${fid}/releases/${rid}/instances/${iid}`,
+        `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}`,
         { method: "DELETE", headers }
       );
       if (!res.ok && res.status !== 204) {
         const data = await res.json().catch(() => ({}));
         return Response.json({ error: data.message || `Discogs remove failed (${res.status})` }, { status: res.status });
       }
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, removedInstanceId: resolvedInstanceId, folderId: resolvedFolderId });
     }
 
     if (action === "import") {

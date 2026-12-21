@@ -651,8 +651,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.7";
+    const APP_VERSION = "0.1.8";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.8",
+        date: "2026-12-20",
+        notes: [
+          "Added collector-to-collector Record Transfers (Offer a record or Ask for a record from a friend's shelf) with atomic shelf move on accept",
+          "Added Discogs Reconciliation flow for completed transfers, including first-time confirmed removal of 1 copy from your Discogs collection",
+          "Updated Settings → About with Record Set Studio credit and copyright notice"
+        ]
+      },
       {
         version: "0.1.7",
         date: "2026-12-20",
@@ -1247,6 +1256,8 @@
       sharedFeed: [], // shared album posts
       feedClearedAt: 0, // per-user watermark so cleared posts stay hidden
       recentSpins: [], // recent listen/spin events across community
+      transfers: [], // collector-to-collector record transfer tickets
+      transferModal: null, // { type: "offer"|"ask", albumId, albumSnapshot, targetUser, note, busy, error }
       editingPostId: null,
       editingPostNote: "",
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
@@ -8020,6 +8031,391 @@
       return items.slice(0, 12);
     }
 
+    function getMyTransferHandle() {
+      return sanitizeUsername(state.username || state.currentUser || "");
+    }
+
+    function loadLocalTransfersFor(user = getMyTransferHandle()) {
+      const u = sanitizeUsername(user);
+      if (!u) return;
+      try {
+        const raw = localStorage.getItem(`endgroove_transfers_v1_${u}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) state.transfers = parsed;
+        }
+      } catch (e) {}
+    }
+
+    function saveLocalTransfersFor(user = getMyTransferHandle()) {
+      const u = sanitizeUsername(user);
+      if (!u) return;
+      try {
+        localStorage.setItem(`endgroove_transfers_v1_${u}`, JSON.stringify((state.transfers || []).slice(0, 100)));
+      } catch (e) {}
+    }
+
+    function getPendingTransferActionCount() {
+      const me = getMyTransferHandle();
+      if (!me) return 0;
+      return (Array.isArray(state.transfers) ? state.transfers : []).filter(tr => {
+        if (!tr) return false;
+        if (tr.status === "pending") {
+          const expectedResponder = tr.type === "offer" ? tr.toUser : tr.fromUser;
+          return expectedResponder === me;
+        }
+        if (tr.status === "accepted") {
+          if (tr.fromUser === me && tr.discogsRemovalStatus === "pending") return true;
+          if (tr.toUser === me && tr.discogsAddStatus === "pending") return true;
+        }
+        return false;
+      }).length;
+    }
+
+    async function refreshTransfersFromCloud() {
+      const me = getMyTransferHandle();
+      if (!me || !canCallCloudApi()) return;
+      try {
+        const res = await fetch(`/.netlify/functions/transfers?user=${encodeURIComponent(me)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.transfers)) {
+            state.transfers = data.transfers;
+            saveLocalTransfersFor(me);
+            if (state.activeTab === "social") render();
+          }
+        }
+      } catch (e) {}
+    }
+
+    function openTransferModal({ type = "offer", albumId = "", targetUser = "" } = {}) {
+      const alb = albumId ? ALBUMS[albumId] : null;
+      if (!alb) return;
+      const me = getMyTransferHandle();
+      if (!me) {
+        showToast("Sign in to transfer records with collectors");
+        openAuthModal("signin");
+        return;
+      }
+      state.transferModal = {
+        type: type === "ask" ? "ask" : "offer",
+        albumId: alb.id,
+        albumSnapshot: {
+          id: alb.id,
+          title: alb.title,
+          artist: alb.artist,
+          year: alb.year || "",
+          label: alb.label || "",
+          catalogNo: alb.catalogNo || "",
+          genre: alb.genre || "",
+          cover: (alb.cover && /^https?:\/\//i.test(alb.cover)) ? alb.cover : "",
+          discogs: {
+            releaseId: (alb.discogs && alb.discogs.releaseId) || "",
+            masterId: (alb.discogs && alb.discogs.masterId) || ""
+          }
+        },
+        targetUser: sanitizeUsername(targetUser),
+        note: "",
+        busy: false,
+        error: ""
+      };
+      render();
+    }
+
+    function closeTransferModal() {
+      state.transferModal = null;
+      render();
+    }
+
+    async function submitTransferRequest() {
+      const tm = state.transferModal;
+      if (!tm || tm.busy) return;
+      const me = getMyTransferHandle();
+      const target = sanitizeUsername(tm.targetUser);
+      if (!me) {
+        tm.error = "Please sign in first.";
+        render();
+        return;
+      }
+      if (!target) {
+        tm.error = "Enter or pick a collector @username.";
+        render();
+        return;
+      }
+      if (target === me) {
+        tm.error = "You cannot transfer a record to yourself.";
+        render();
+        return;
+      }
+      tm.busy = true;
+      tm.error = "";
+      render();
+
+      if (canCallCloudApi()) {
+        try {
+          const headers = { "Content-Type": "application/json" };
+          if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
+          const res = await fetch("/.netlify/functions/transfers", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              action: "create",
+              type: tm.type,
+              initiator: me,
+              counterparty: target,
+              album: tm.albumSnapshot,
+              note: tm.note
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            tm.busy = false;
+            tm.error = data.error || `Transfer request failed (${res.status})`;
+            render();
+            return;
+          }
+          if (Array.isArray(data.transfers)) state.transfers = data.transfers;
+          else if (data.transfer) state.transfers = [data.transfer, ...(state.transfers || [])];
+          saveLocalTransfersFor(me);
+          state.transferModal = null;
+          state.socialSection = "transfers";
+          state.activeTab = "social";
+          showToast(tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`);
+          render();
+          return;
+        } catch (err) {
+          tm.busy = false;
+          tm.error = "Network error sending transfer request.";
+          render();
+          return;
+        }
+      }
+
+      const now = Date.now();
+      const fromUser = tm.type === "offer" ? me : target;
+      const toUser = tm.type === "offer" ? target : me;
+      const ticket = {
+        id: `xfer_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        type: tm.type,
+        initiator: me,
+        fromUser,
+        toUser,
+        albumId: tm.albumId,
+        albumSnapshot: tm.albumSnapshot,
+        releaseId: (tm.albumSnapshot.discogs && tm.albumSnapshot.discogs.releaseId) || "",
+        note: tm.note || "",
+        status: "pending",
+        discogsRemovalStatus: "pending",
+        discogsAddStatus: "pending",
+        createdAt: now,
+        updatedAt: now
+      };
+      state.transfers = [ticket, ...(state.transfers || [])];
+      saveLocalTransfersFor(me);
+      state.transferModal = null;
+      state.socialSection = "transfers";
+      state.activeTab = "social";
+      showToast(tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`);
+      render();
+    }
+
+    async function respondToTransfer(transferId, decision) {
+      const me = getMyTransferHandle();
+      if (!me || !transferId) return;
+      const existing = (state.transfers || []).find(t => t && t.id === transferId);
+      if (!existing) return;
+
+      let updatedTicket = null;
+      if (canCallCloudApi()) {
+        try {
+          const headers = { "Content-Type": "application/json" };
+          if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
+          const res = await fetch("/.netlify/functions/transfers", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ action: "respond", transferId, actor: me, decision })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            showToast(data.error || "Could not update transfer");
+            return;
+          }
+          if (Array.isArray(data.transfers)) state.transfers = data.transfers;
+          updatedTicket = data.transfer || existing;
+        } catch (err) {
+          showToast("Network error updating transfer");
+          return;
+        }
+      } else {
+        updatedTicket = { ...existing, status: decision === "accept" ? "accepted" : (decision === "decline" ? "declined" : "cancelled"), updatedAt: Date.now() };
+        state.transfers = (state.transfers || []).map(t => (t && t.id === transferId ? updatedTicket : t));
+      }
+
+      if (decision === "accept" && updatedTicket) {
+        if (updatedTicket.fromUser === me) {
+          state.crateIds = state.crateIds.filter(id => id !== updatedTicket.albumId);
+          state.discogsCollectionIds = state.discogsCollectionIds.filter(id => id !== updatedTicket.albumId);
+          if (state.albumCrateMap) delete state.albumCrateMap[updatedTicket.albumId];
+          persistCrate();
+        } else if (updatedTicket.toUser === me) {
+          if (updatedTicket.albumSnapshot && !ALBUMS[updatedTicket.albumId]) {
+            const norm = normalizeImportedAlbum(updatedTicket.albumSnapshot);
+            ALBUMS[updatedTicket.albumId] = norm;
+            state.importedAlbums[updatedTicket.albumId] = norm;
+          }
+          if (!state.crateIds.includes(updatedTicket.albumId)) {
+            state.crateIds.unshift(updatedTicket.albumId);
+          }
+          persistCrate();
+        }
+        showToast("Record moved! Reconcile with Discogs below.");
+      } else {
+        showToast(decision === "decline" ? "Transfer declined" : "Transfer cancelled");
+      }
+      saveLocalTransfersFor(me);
+      render();
+    }
+
+    async function reconcileTransferDiscogs(transferId, side, skip = false) {
+      const me = getMyTransferHandle();
+      const tr = (state.transfers || []).find(t => t && t.id === transferId);
+      if (!me || !tr) return;
+
+      if (!skip) {
+        if (side === "remove") {
+          const ok = (typeof confirm === "function")
+            ? confirm(`Remove 1 copy of "${tr.albumSnapshot.title}" from your Discogs collection?`)
+            : true;
+          if (!ok) return;
+        }
+        const relId = tr.releaseId || (tr.albumSnapshot && tr.albumSnapshot.discogs && tr.albumSnapshot.discogs.releaseId) || "";
+        if (!relId) {
+          showToast("No Discogs Release ID linked — you can skip Discogs reconciliation.");
+          return;
+        }
+        const authPayload = getDiscogsAuthPayload();
+        if (!authPayload.username || (!authPayload.token && !authPayload.oauthToken)) {
+          showToast("Connect your Discogs account in Settings first.");
+          return;
+        }
+        if (canCallCloudApi()) {
+          try {
+            const dRes = await fetch("/.netlify/functions/discogs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: side === "remove" ? "remove" : "add",
+                releaseId: relId,
+                ...authPayload
+              })
+            });
+            const dData = await dRes.json().catch(() => ({}));
+            if (!dRes.ok || !dData.ok) {
+              showToast(dData.error || `Discogs ${side} failed`);
+              return;
+            }
+            if (side === "add" && !state.discogsCollectionIds.includes(tr.albumId)) {
+              state.discogsCollectionIds.push(tr.albumId);
+              persistCrate();
+            } else if (side === "remove") {
+              state.discogsCollectionIds = state.discogsCollectionIds.filter(id => id !== tr.albumId);
+              persistCrate();
+            }
+          } catch (err) {
+            showToast(`Network error during Discogs ${side}`);
+            return;
+          }
+        }
+      }
+
+      const result = skip ? "skipped" : "done";
+      if (canCallCloudApi()) {
+        try {
+          const headers = { "Content-Type": "application/json" };
+          if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
+          const res = await fetch("/.netlify/functions/transfers", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ action: "reconcile", transferId, actor: me, side, result })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && Array.isArray(data.transfers)) {
+            state.transfers = data.transfers;
+          }
+        } catch (e) {}
+      } else {
+        state.transfers = (state.transfers || []).map(t => {
+          if (!t || t.id !== transferId) return t;
+          const next = { ...t };
+          if (side === "remove") next.discogsRemovalStatus = result;
+          if (side === "add") next.discogsAddStatus = result;
+          if (next.discogsRemovalStatus !== "pending" && next.discogsAddStatus !== "pending") next.status = "completed";
+          return next;
+        });
+      }
+      saveLocalTransfersFor(me);
+      showToast(skip ? "Skipped Discogs update" : (side === "remove" ? "Removed 1 copy from Discogs" : "Added to your Discogs collection"));
+      render();
+    }
+
+    function renderTransferModalHtml() {
+      const tm = state.transferModal;
+      if (!tm) return "";
+      const isOffer = tm.type === "offer";
+      const candidates = Array.from(new Set([
+        ...(Array.isArray(state.following) ? state.following : []),
+        ...(Array.isArray(state.publicDirectoryUsers) ? state.publicDirectoryUsers.map(u => u && u.username).filter(Boolean) : [])
+      ])).filter(u => sanitizeUsername(u) && sanitizeUsername(u) !== getMyTransferHandle());
+
+      return `
+        <div id="transfer-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div id="transfer-modal-card" class="w-full max-w-sm rounded-3xl bg-zinc-900 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <i data-lucide="arrow-left-right" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                <h2 class="text-sm font-bold text-white truncate">${isOffer ? 'Offer Record to Collector' : 'Ask Collector for Record'}</h2>
+              </div>
+              <button type="button" id="transfer-modal-close-btn" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-950/80 border border-zinc-800/80">
+              <img src="${tm.albumSnapshot.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(tm.albumSnapshot.title)}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
+              <div class="min-w-0">
+                <p class="eg-title text-xs font-bold text-white truncate">${escapeHtml(tm.albumSnapshot.title)}</p>
+                <p class="text-[11px] text-amber-400 truncate">${escapeHtml(tm.albumSnapshot.artist)}${tm.albumSnapshot.year ? ' · ' + escapeHtml(tm.albumSnapshot.year) : ''}</p>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <label for="transfer-target-input" class="block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">${isOffer ? 'Recipient @username' : 'Owner @username'}</label>
+              <input id="transfer-target-input" type="text" value="${escapeHtml(tm.targetUser || '')}" ${!isOffer && tm.targetUser ? 'readonly' : ''} placeholder="e.g. jazzcat" class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+              ${isOffer && candidates.length > 0 ? `
+                <div class="flex flex-wrap gap-1.5 pt-0.5">
+                  ${candidates.slice(0, 6).map(u => `
+                    <button type="button" data-pick-transfer-user="${escapeHtml(u)}" class="pick-transfer-user-btn px-2 py-1 rounded-full text-[10.5px] font-medium border transition ${sanitizeUsername(tm.targetUser) === sanitizeUsername(u) ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/80 border-zinc-800 text-zinc-300 hover:border-amber-400/50'}">@${escapeHtml(u)}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="transfer-note-input" class="block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Note (optional)</label>
+              <textarea id="transfer-note-input" rows="2" placeholder="${isOffer ? 'Gift, trade, or passing this pressing along…' : 'Would love to trade or buy this pressing…'}" class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400">${escapeHtml(tm.note || '')}</textarea>
+            </div>
+
+            ${tm.error ? `<p class="text-[11px] text-rose-400">${escapeHtml(tm.error)}</p>` : ''}
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" id="transfer-modal-cancel-btn" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">${t("cancel")}</button>
+              <button type="button" id="transfer-modal-submit-btn" ${tm.busy ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">${tm.busy ? 'Sending…' : (isOffer ? 'Send Offer' : 'Send Request')}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     async function refreshSocialData() {
       if (!canCallCloudApi()) return;
       try {
@@ -8051,6 +8447,7 @@
             changed = true;
           }
         }
+        refreshTransfersFromCloud();
         if (changed && state.activeTab === "social") render();
       } catch (e) {}
     }
@@ -10059,6 +10456,12 @@
                   <i data-lucide="share-2" class="w-3 h-3"></i>
                   <span>${t("shareBtn")}</span>
                 </button>
+                ${inCrate ? `
+                  <button type="button" id="story-offer-transfer-btn" data-offer-transfer-album="${album.id}" title="Offer this record to another collector" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-zinc-200 transition shrink-0">
+                    <i data-lucide="arrow-left-right" class="w-3 h-3 text-amber-400"></i>
+                    <span>Transfer</span>
+                  </button>
+                ` : ''}
               </div>
             </div>
 
@@ -11520,6 +11923,9 @@
           <button type="button" data-share-crate-album="${a.id}" aria-label="Share direct link to ${a.title}" title="Share album link" class="share-crate-btn p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
             <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
           </button>
+          <button type="button" data-ask-transfer-album="${a.id}" data-ask-transfer-owner="${escapeHtml(viewing.username)}" aria-label="Ask @${escapeHtml(viewing.username)} for ${a.title}" title="Ask collector for this record" class="friend-ask-transfer-btn px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10px] font-semibold text-amber-300 transition shrink-0">
+            Ask
+          </button>
           <button type="button" data-social-save-album="${a.id}" class="social-save-album-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'}">
             ${onMyShelf ? 'Saved' : '+ Shelf'}
           </button>
@@ -11837,7 +12243,9 @@
     }
 
     function renderSocialView() {
-      const isFeed = state.socialSection !== "people";
+      const isTransfers = state.socialSection === "transfers";
+      const isFeed = state.socialSection !== "people" && !isTransfers;
+      const transferActionCount = getPendingTransferActionCount();
       const shareableIds = Array.from(new Set([
         ...state.crateIds,
         ...(state.lastIdentifiedAlbumId && ALBUMS[state.lastIdentifiedAlbumId] ? [state.lastIdentifiedAlbumId] : []),
@@ -11869,13 +12277,17 @@
             </div>
           </div>
 
-          <!-- Community Section Switcher: Feed | Collectors -->
-          <div class="grid grid-cols-2 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+          <!-- Community Section Switcher: Feed | Collectors | Transfers -->
+          <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
             <button type="button" data-social-section="feed" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${isFeed ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               Feed (${posts.length})
             </button>
-            <button type="button" data-social-section="people" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${!isFeed ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-social-section="people" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${state.socialSection === 'people' ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               Collectors (${users.length})
+            </button>
+            <button type="button" data-social-section="transfers" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition flex items-center justify-center gap-1 ${isTransfers ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <span>Transfers</span>
+              ${transferActionCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-amber-400 text-zinc-950 text-[9.5px] font-bold">${transferActionCount}</span>` : ''}
             </button>
           </div>
 
@@ -12023,6 +12435,97 @@
                   </button>
                 </div>
               ` : ''}
+            </div>
+          ` : isTransfers ? `
+            <!-- Collector Record Transfers & Discogs Reconciliation -->
+            <div id="social-transfers-panel" class="space-y-3">
+              ${(() => {
+                const me = getMyTransferHandle();
+                const list = Array.isArray(state.transfers) ? state.transfers : [];
+                if (!me) {
+                  return `
+                    <div class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 text-center space-y-2">
+                      <p class="text-xs font-semibold text-white">Sign in to transfer records</p>
+                      <p class="text-[11px] text-zinc-400">Offer records from your shelf or ask collectors for theirs, then reconcile with Discogs.</p>
+                    </div>
+                  `;
+                }
+                if (list.length === 0) {
+                  return `
+                    <div class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 text-center space-y-1.5">
+                      <p class="text-xs font-semibold text-white">No record transfers yet</p>
+                      <p class="text-[11px] text-zinc-400">Open any record on your shelf and tap <strong>Transfer</strong> to offer it, or browse a collector's shelf and tap <strong>Ask</strong>.</p>
+                    </div>
+                  `;
+                }
+                return list.map(tr => {
+                  const snap = tr.albumSnapshot || {};
+                  const isPending = tr.status === "pending";
+                  const expectedResponder = tr.type === "offer" ? tr.toUser : tr.fromUser;
+                  const canRespond = isPending && expectedResponder === me;
+                  const canCancel = isPending && tr.initiator === me;
+                  const needsMyDiscogsRemove = tr.status === "accepted" && tr.fromUser === me && tr.discogsRemovalStatus === "pending";
+                  const needsMyDiscogsAdd = tr.status === "accepted" && tr.toUser === me && tr.discogsAddStatus === "pending";
+                  const statusColor = tr.status === "completed"
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                    : (tr.status === "accepted"
+                        ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                        : (tr.status === "pending" ? "bg-zinc-800 text-zinc-200 border-zinc-700" : "bg-rose-500/15 text-rose-300 border-rose-500/30"));
+                  return `
+                    <div data-transfer-card="${escapeHtml(tr.id)}" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+                      <div class="flex items-start justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <img src="${snap.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(snap.title || 'Record')}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
+                          <div class="min-w-0">
+                            <p class="eg-title text-xs font-bold text-white truncate">${escapeHtml(snap.title || 'Vinyl Record')}</p>
+                            <p class="text-[11px] text-amber-400 truncate">${escapeHtml(snap.artist || '')}</p>
+                            <p class="text-[10px] text-zinc-400 mt-0.5">@${escapeHtml(tr.fromUser)} → @${escapeHtml(tr.toUser)} · ${tr.type === 'offer' ? 'Offer' : 'Request'}</p>
+                          </div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full border text-[9.5px] font-semibold uppercase shrink-0 ${statusColor}">${escapeHtml(tr.status)}</span>
+                      </div>
+
+                      ${tr.note ? `<p class="text-[11px] text-zinc-300 italic bg-zinc-950/80 px-2.5 py-1.5 rounded-xl border border-zinc-800/80">“${escapeHtml(tr.note)}”</p>` : ''}
+
+                      ${canRespond ? `
+                        <div class="flex items-center gap-2 pt-0.5">
+                          <button type="button" data-transfer-respond="${escapeHtml(tr.id)}" data-transfer-decision="accept" class="transfer-respond-btn flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Accept &amp; Move</button>
+                          <button type="button" data-transfer-respond="${escapeHtml(tr.id)}" data-transfer-decision="decline" class="transfer-respond-btn py-2 px-3 rounded-xl bg-zinc-800 hover:bg-rose-500/20 text-zinc-200 hover:text-rose-300 text-xs font-semibold transition">Decline</button>
+                        </div>
+                      ` : ''}
+
+                      ${canCancel ? `
+                        <div class="flex items-center justify-between gap-2 pt-0.5">
+                          <span class="text-[10.5px] text-zinc-400">Waiting for @${escapeHtml(expectedResponder)}…</span>
+                          <button type="button" data-transfer-respond="${escapeHtml(tr.id)}" data-transfer-decision="cancel" class="transfer-respond-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-semibold text-zinc-300 transition">Cancel</button>
+                        </div>
+                      ` : ''}
+
+                      ${needsMyDiscogsRemove ? `
+                        <div id="discogs-reconcile-remove-${escapeHtml(tr.id)}" class="p-3 rounded-xl bg-zinc-950/80 border border-amber-400/35 space-y-2">
+                          <p class="text-[11px] font-semibold text-amber-300">Discogs Reconciliation · Owner</p>
+                          <p class="text-[10.5px] text-zinc-300">This record moved to @${escapeHtml(tr.toUser)}'s shelf. Remove 1 copy from your Discogs collection?</p>
+                          <div class="flex items-center gap-2">
+                            <button type="button" data-transfer-reconcile="${escapeHtml(tr.id)}" data-reconcile-side="remove" data-reconcile-skip="false" class="transfer-reconcile-btn flex-1 py-1.5 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-semibold transition">Remove from Discogs</button>
+                            <button type="button" data-transfer-reconcile="${escapeHtml(tr.id)}" data-reconcile-side="remove" data-reconcile-skip="true" class="transfer-reconcile-btn py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-medium transition">Skip</button>
+                          </div>
+                        </div>
+                      ` : ''}
+
+                      ${needsMyDiscogsAdd ? `
+                        <div id="discogs-reconcile-add-${escapeHtml(tr.id)}" class="p-3 rounded-xl bg-zinc-950/80 border border-emerald-500/35 space-y-2">
+                          <p class="text-[11px] font-semibold text-emerald-300">Discogs Reconciliation · Recipient</p>
+                          <p class="text-[10.5px] text-zinc-300">This record is now on your shelf. Add it to your Discogs collection?</p>
+                          <div class="flex items-center gap-2">
+                            <button type="button" data-transfer-reconcile="${escapeHtml(tr.id)}" data-reconcile-side="add" data-reconcile-skip="false" class="transfer-reconcile-btn flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold transition">Add to Discogs</button>
+                            <button type="button" data-transfer-reconcile="${escapeHtml(tr.id)}" data-reconcile-side="add" data-reconcile-skip="true" class="transfer-reconcile-btn py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-medium transition">Skip</button>
+                          </div>
+                        </div>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('');
+              })()}
             </div>
           ` : `
             <!-- Find Users & Collectors Directory -->
@@ -12453,6 +12956,7 @@
                     <div>
                       <p class="text-xs font-bold text-white">Endgroove</p>
                       <p class="text-[11px] text-zinc-400">Vinyl scanner, liner notes &amp; Discogs companion</p>
+                      <p id="about-studio-credit" class="text-[10.5px] font-semibold text-amber-400 mt-0.5">by Record Set Studio</p>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                       <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">v${APP_VERSION}</span>
@@ -12485,6 +12989,12 @@
                         `).join("")}
                       </div>
                     </details>
+                  </div>
+
+                  <!-- Studio & Copyright -->
+                  <div id="settings-studio-copyright" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-1">
+                    <p class="text-[11px] font-semibold text-zinc-200">Record Set Studio</p>
+                    <p class="text-[10.5px] text-zinc-400 leading-snug">&copy; ${new Date().getFullYear()} Record Set Studio. All rights reserved. Endgroove is an independent vinyl collector companion and is not affiliated with Discogs, Apple, Spotify, or Tidal.</p>
                   </div>
 
                   <!-- Build Commit SHA-1 -->
@@ -13158,6 +13668,65 @@
             state.importedAlbums[tempId] = norm;
           }
           openAlbumStory(tempId);
+        });
+      });
+
+      const storyOfferTransferBtn = document.getElementById("story-offer-transfer-btn");
+      if (storyOfferTransferBtn) {
+        storyOfferTransferBtn.addEventListener("click", () => {
+          openTransferModal({ type: "offer", albumId: storyOfferTransferBtn.dataset.offerTransferAlbum });
+        });
+      }
+
+      document.querySelectorAll(".friend-ask-transfer-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          openTransferModal({
+            type: "ask",
+            albumId: btn.dataset.askTransferAlbum,
+            targetUser: btn.dataset.askTransferOwner || ""
+          });
+        });
+      });
+
+      const transferCloseBtn = document.getElementById("transfer-modal-close-btn");
+      if (transferCloseBtn) transferCloseBtn.addEventListener("click", closeTransferModal);
+      const transferCancelBtn = document.getElementById("transfer-modal-cancel-btn");
+      if (transferCancelBtn) transferCancelBtn.addEventListener("click", closeTransferModal);
+      const transferTargetInput = document.getElementById("transfer-target-input");
+      if (transferTargetInput) {
+        transferTargetInput.addEventListener("input", (e) => {
+          if (state.transferModal) state.transferModal.targetUser = e.target.value;
+        });
+      }
+      const transferNoteInput = document.getElementById("transfer-note-input");
+      if (transferNoteInput) {
+        transferNoteInput.addEventListener("input", (e) => {
+          if (state.transferModal) state.transferModal.note = e.target.value;
+        });
+      }
+      document.querySelectorAll(".pick-transfer-user-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (!state.transferModal) return;
+          state.transferModal.targetUser = btn.dataset.pickTransferUser || "";
+          render();
+        });
+      });
+      const transferSubmitBtn = document.getElementById("transfer-modal-submit-btn");
+      if (transferSubmitBtn) transferSubmitBtn.addEventListener("click", () => submitTransferRequest());
+
+      document.querySelectorAll(".transfer-respond-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          respondToTransfer(btn.dataset.transferRespond, btn.dataset.transferDecision);
+        });
+      });
+
+      document.querySelectorAll(".transfer-reconcile-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          reconcileTransferDiscogs(
+            btn.dataset.transferReconcile,
+            btn.dataset.reconcileSide,
+            btn.dataset.reconcileSkip === "true"
+          );
         });
       });
 
@@ -14581,7 +15150,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml();
+      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);

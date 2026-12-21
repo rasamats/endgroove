@@ -7049,3 +7049,150 @@ test("107. Record is the default landing pane on startup", () => {
   const { evalInApp } = createClientHarness();
   assert.equal(evalInApp("state.activeTab"), "story", "Default activeTab should be story (Record)");
 });
+
+test("108. Collector record transfers move records across shelves and reconcile with Discogs (including first-time Discogs removal)", async () => {
+  const { handleTransfersRequest } = await import("../netlify/functions/transfers.mjs");
+  const { default: handleDiscogsRequest } = await import("../netlify/functions/discogs.mjs");
+
+  const tMem = new Map();
+  const sMem = new Map();
+  const makeStore = (m) => ({
+    async get(k) { return m.has(k) ? JSON.parse(m.get(k)) : null; },
+    async setJSON(k, v) { m.set(k, JSON.stringify(v)); }
+  });
+  const transferStore = makeStore(tMem);
+  const shelfStore = makeStore(sMem);
+
+  await shelfStore.setJSON("alice", {
+    username: "alice",
+    crateIds: ["kob-1"],
+    discogsCollectionIds: ["kob-1"],
+    albumCrateMap: { "kob-1": "crate_jazz" },
+    importedAlbums: { "kob-1": { id: "kob-1", title: "Kind of Blue", artist: "Miles Davis", discogs: { releaseId: "249504" } } }
+  });
+  await shelfStore.setJSON("bob", {
+    username: "bob",
+    crateIds: [],
+    discogsCollectionIds: [],
+    albumCrateMap: {},
+    importedAlbums: {}
+  });
+
+  const createRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create",
+        type: "offer",
+        initiator: "alice",
+        counterparty: "bob",
+        album: { id: "kob-1", title: "Kind of Blue", artist: "Miles Davis", year: "1959", discogs: { releaseId: "249504" } },
+        note: "Passing my spare copy along!"
+      })
+    }),
+    { transferStore, shelfStore }
+  );
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.transfer.status, "pending");
+  const xferId = created.transfer.id;
+
+  const accRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "respond", transferId: xferId, actor: "bob", decision: "accept" })
+    }),
+    { transferStore, shelfStore }
+  );
+  assert.equal(accRes.status, 200);
+  const accData = await accRes.json();
+  assert.equal(accData.transfer.status, "accepted");
+
+  const aliceAfter = await shelfStore.get("alice");
+  const bobAfter = await shelfStore.get("bob");
+  assert.deepEqual(aliceAfter.crateIds, [], "Alice's shelf should no longer contain the transferred record");
+  assert.deepEqual(bobAfter.crateIds, ["kob-1"], "Bob's shelf should now contain the transferred record");
+
+  const origFetch = global.fetch;
+  let deletedUrl = "";
+  let deletedMethod = "";
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/users/alice/collection/releases/249504")) {
+      return new Response(JSON.stringify({ releases: [{ instance_id: 987654, folder_id: 2 }] }), { status: 200 });
+    }
+    if (opts.method === "DELETE" && u.includes("/folders/2/releases/249504/instances/987654")) {
+      deletedUrl = u;
+      deletedMethod = opts.method;
+      return new Response(null, { status: 204 });
+    }
+    return new Response("", { status: 404 });
+  };
+  try {
+    const rmRes = await handleDiscogsRequest(
+      new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", username: "alice", token: "tok123", releaseId: "249504" })
+      })
+    );
+    assert.equal(rmRes.status, 200);
+    const rmData = await rmRes.json();
+    assert.equal(rmData.ok, true);
+    assert.equal(rmData.removedInstanceId, "987654");
+    assert.equal(deletedMethod, "DELETE");
+    assert.ok(deletedUrl.includes("/folders/2/releases/249504/instances/987654"));
+  } finally {
+    global.fetch = origFetch;
+  }
+
+  await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reconcile", transferId: xferId, actor: "alice", side: "remove", result: "done" })
+    }),
+    { transferStore, shelfStore }
+  );
+  const finalRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reconcile", transferId: xferId, actor: "bob", side: "add", result: "done" })
+    }),
+    { transferStore, shelfStore }
+  );
+  const finalData = await finalRes.json();
+  assert.equal(finalData.transfer.status, "completed");
+
+  const { evalInApp } = createClientHarness();
+  const transfersHtml = evalInApp(`(() => {
+    state.username = "alice";
+    state.currentUser = "alice";
+    state.activeTab = "social";
+    state.socialSection = "transfers";
+    state.transfers = [{
+      id: "xfer_ui_1",
+      type: "offer",
+      initiator: "alice",
+      fromUser: "alice",
+      toUser: "bob",
+      albumId: "kob-1",
+      albumSnapshot: { id: "kob-1", title: "Kind of Blue", artist: "Miles Davis", discogs: { releaseId: "249504" } },
+      releaseId: "249504",
+      status: "accepted",
+      discogsRemovalStatus: "pending",
+      discogsAddStatus: "pending"
+    }];
+    render();
+    return document.getElementById("app-viewport").innerHTML;
+  })()`);
+  assert.ok(transfersHtml.includes('id="social-transfers-panel"'), "Transfers panel should render");
+  assert.ok(transfersHtml.includes("Remove from Discogs"), "Sender should see Remove from Discogs reconciliation button");
+
+  const aboutHtml = evalInApp(`(() => { state.activeTab = "settings"; render(); return document.getElementById("app-viewport").innerHTML; })()`);
+  assert.ok(aboutHtml.includes("Record Set Studio"), "About section should credit Record Set Studio");
+  assert.ok(aboutHtml.includes("All rights reserved"), "About section should include copyright notice");
+});
