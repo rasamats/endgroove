@@ -490,7 +490,8 @@
     body.theme-day .crate-sleeve-reflection {
       opacity: 0.14;
     }
-    #shelf-crate-scrubber {
+    #shelf-crate-scrubber,
+    #friend-shelf-crate-scrubber {
       -webkit-appearance: none;
       appearance: none;
       height: 6px;
@@ -498,7 +499,8 @@
       background: rgba(63, 63, 70, 0.75);
       outline: none;
     }
-    #shelf-crate-scrubber::-webkit-slider-thumb {
+    #shelf-crate-scrubber::-webkit-slider-thumb,
+    #friend-shelf-crate-scrubber::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
       width: 18px;
@@ -508,7 +510,8 @@
       border: 2px solid #09090b;
       cursor: pointer;
     }
-    #shelf-crate-scrubber::-moz-range-thumb {
+    #shelf-crate-scrubber::-moz-range-thumb,
+    #friend-shelf-crate-scrubber::-moz-range-thumb {
       width: 18px;
       height: 18px;
       border-radius: 9999px;
@@ -518,7 +521,8 @@
     }
     /* Full-screen Cover Flow when phone is rotated to landscape */
     @media (orientation: landscape) and (max-height: 540px) {
-      #shelf-crate-flow {
+      #shelf-crate-flow,
+      #friend-shelf-crate-flow {
         position: fixed;
         inset: 0;
         z-index: 90;
@@ -530,10 +534,12 @@
         padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
         background: #09090b;
       }
-      body.theme-day #shelf-crate-flow {
+      body.theme-day #shelf-crate-flow,
+      body.theme-day #friend-shelf-crate-flow {
         background: #f1f3f5;
       }
-      #shelf-crate-stage {
+      #shelf-crate-stage,
+      #friend-shelf-crate-stage {
         flex: 1;
         min-height: 0;
         display: flex;
@@ -543,20 +549,24 @@
         padding-top: 0.5rem;
         padding-bottom: 0.5rem;
       }
-      #shelf-crate-track {
+      #shelf-crate-track,
+      #friend-shelf-crate-track {
         height: 210px;
       }
-      #shelf-crate-flow .crate-sleeve {
+      #shelf-crate-flow .crate-sleeve,
+      #friend-shelf-crate-flow .crate-sleeve {
         top: 6px;
         width: 176px;
         height: 176px;
         margin-left: -88px;
       }
-      #shelf-crate-flow .crate-sleeve-vinyl {
+      #shelf-crate-flow .crate-sleeve-vinyl,
+      #friend-shelf-crate-flow .crate-sleeve-vinyl {
         width: 160px;
         height: 160px;
       }
-      #shelf-crate-caption {
+      #shelf-crate-caption,
+      #friend-shelf-crate-caption {
         padding: 0.55rem 0.9rem;
         margin: 0;
       }
@@ -1127,6 +1137,8 @@
       friendShelfGenreFilter: "all",
       friendShelfLabelFilter: "all",
       friendShelfGroupBy: "none", // 'none' | 'artist' | 'genre' | 'crate' | 'label' | 'year'
+      friendShelfViewMode: "list", // 'list' | 'crate'
+      friendShelfCoverIndex: 0,
       shareAlbumDraftId: "",
       shareNoteDraft: "",
       socialBusy: false,
@@ -10173,6 +10185,7 @@
       state.friendShelfGenreFilter = "all";
       state.friendShelfLabelFilter = "all";
       state.friendShelfGroupBy = "none";
+      state.friendShelfCoverIndex = 0;
     }
 
     function getFriendAlbumCrateName(viewing, albumId) {
@@ -10306,13 +10319,118 @@
               <p class="eg-title text-xs font-semibold text-white truncate">${a.title}</p>
               <p class="eg-title text-[10.5px] text-amber-400 truncate">${a.artist}${a.year ? ' · ' + a.year : ''}${r > 0 ? ` · ${r}/5` : ''}</p>
               ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
+              ${(state.friendShelfSortBy === 'audiophile' && a.ratings && a.ratings.audiophile && a.ratings.audiophile.score != null) || (state.friendShelfSortBy === 'historic' && a.ratings && a.ratings.historic && a.ratings.historic.score != null) ? `
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  ${state.friendShelfSortBy === 'audiophile' && a.ratings && a.ratings.audiophile && a.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9.5px] font-semibold">Audiophile ${Number(a.ratings.audiophile.score).toFixed(1)}</span>` : ''}
+                  ${state.friendShelfSortBy === 'historic' && a.ratings && a.ratings.historic && a.ratings.historic.score != null ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9.5px] font-semibold">Historic ${Number(a.ratings.historic.score).toFixed(1)}</span>` : ''}
+                </div>
+              ` : ''}
             </div>
+          </button>
+          <button type="button" data-share-crate-album="${a.id}" aria-label="Share direct link to ${a.title}" title="Share album link" class="share-crate-btn p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+            <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
           </button>
           <button type="button" data-social-save-album="${a.id}" class="social-save-album-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'}">
             ${onMyShelf ? 'Saved' : '+ Shelf'}
           </button>
         </div>
       `;
+    }
+
+    function renderFriendCrateFlowHtml(viewing, albums) {
+      if (!Array.isArray(albums) || albums.length === 0) return "";
+      const maxIdx = albums.length - 1;
+      const centerIdx = Math.max(0, Math.min(maxIdx, Number(state.friendShelfCoverIndex) || 0));
+      state.friendShelfCoverIndex = centerIdx;
+      const active = albums[centerIdx];
+      const activeRating = Number((viewing.albumRatings && viewing.albumRatings[active.id]) || 0);
+      const crateName = getFriendAlbumCrateName(viewing, active.id);
+      const onMyShelf = state.crateIds.includes(active.id);
+      const sleevesHtml = buildCrateSleevesWindowHtml(albums, centerIdx);
+
+      return `
+        <div id="friend-shelf-crate-flow" class="space-y-3">
+          <div id="friend-shelf-crate-stage" tabindex="0" aria-label="Swipe through friend's record sleeves" class="crate-flow-stage rounded-3xl border border-zinc-800/80 overflow-hidden px-2 pt-3 pb-4 focus:outline-none focus:ring-2 focus:ring-amber-400/50">
+            <div id="friend-shelf-crate-track" class="crate-flow-track">
+              ${sleevesHtml}
+            </div>
+
+            <div class="mt-2 px-2 flex items-center gap-2.5">
+              <button type="button" id="friend-shelf-crate-prev-btn" aria-label="Previous record" ${centerIdx <= 0 ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <input id="friend-shelf-crate-scrubber" type="range" min="0" max="${maxIdx}" value="${centerIdx}" aria-label="Flip through friend's crate" class="flex-1" ${maxIdx === 0 ? 'disabled' : ''} />
+              <button type="button" id="friend-shelf-crate-next-btn" aria-label="Next record" ${centerIdx >= maxIdx ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 disabled:opacity-35 transition shrink-0">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="friend-shelf-crate-caption" class="p-3.5 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-2">
+            <div class="flex items-start justify-between gap-2.5">
+              <div class="min-w-0 flex-1">
+                <p id="friend-shelf-crate-title" class="text-sm font-bold text-white truncate">${escapeStoryText(active.title || 'Untitled')}</p>
+                <p id="friend-shelf-crate-meta" class="text-xs text-zinc-400 truncate mt-0.5">${escapeStoryText(active.artist || 'Unknown Artist')}${active.year ? ' · ' + active.year : ''}${active.label ? ' · ' + escapeStoryText(active.label) : ''}</p>
+              </div>
+              <span id="friend-shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400 shrink-0">${centerIdx + 1} / ${albums.length}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div id="friend-shelf-crate-badges" class="flex items-center gap-1.5 flex-wrap">
+                ${crateName ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">${escapeStoryText(crateName)}</span>` : ''}
+                ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="friend-shelf-crate-save-btn" data-social-save-album="${active.id}" class="social-save-album-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'}">
+                  ${onMyShelf ? 'Saved' : '+ Shelf'}
+                </button>
+                <button type="button" id="friend-shelf-crate-open-btn" data-open-record="${active.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                  <span>Open Record</span>
+                  <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function applyFriendCrateFlowIndex(nextIdx, viewing, albums) {
+      if (!Array.isArray(albums) || albums.length === 0) return;
+      const clamped = Math.max(0, Math.min(albums.length - 1, Number(nextIdx) || 0));
+      state.friendShelfCoverIndex = clamped;
+      const trackEl = document.getElementById("friend-shelf-crate-track");
+      if (trackEl) trackEl.innerHTML = buildCrateSleevesWindowHtml(albums, clamped);
+      const scrubber = document.getElementById("friend-shelf-crate-scrubber");
+      if (scrubber) scrubber.value = String(clamped);
+      const prevBtn = document.getElementById("friend-shelf-crate-prev-btn");
+      if (prevBtn) prevBtn.disabled = clamped <= 0;
+      const nextBtn = document.getElementById("friend-shelf-crate-next-btn");
+      if (nextBtn) nextBtn.disabled = clamped >= albums.length - 1;
+      const active = albums[clamped];
+      const titleEl = document.getElementById("friend-shelf-crate-title");
+      const metaEl = document.getElementById("friend-shelf-crate-meta");
+      const counterEl = document.getElementById("friend-shelf-crate-counter");
+      const badgesEl = document.getElementById("friend-shelf-crate-badges");
+      const openBtn = document.getElementById("friend-shelf-crate-open-btn");
+      const saveBtn = document.getElementById("friend-shelf-crate-save-btn");
+      if (titleEl) titleEl.textContent = active.title || "Untitled";
+      if (metaEl) metaEl.textContent = `${active.artist || "Unknown Artist"}${active.year ? " · " + active.year : ""}${active.label ? " · " + active.label : ""}`;
+      if (counterEl) counterEl.textContent = `${clamped + 1} / ${albums.length}`;
+      if (openBtn) openBtn.dataset.openRecord = active.id;
+      if (saveBtn) {
+        const onMyShelf = state.crateIds.includes(active.id);
+        saveBtn.dataset.socialSaveAlbum = active.id;
+        saveBtn.textContent = onMyShelf ? "Saved" : "+ Shelf";
+        saveBtn.className = `social-save-album-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'}`;
+      }
+      if (badgesEl) {
+        const crateName = getFriendAlbumCrateName(viewing, active.id);
+        const activeRating = Number((viewing.albumRatings && viewing.albumRatings[active.id]) || 0);
+        badgesEl.innerHTML = `
+          ${crateName ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">${escapeStoryText(crateName)}</span>` : ''}
+          ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
+        `;
+      }
     }
 
     function renderFriendShelfDrawer(viewing) {
@@ -10366,8 +10484,11 @@
       );
 
       let listHtml = "";
+      const isFriendCrateView = state.friendShelfViewMode === "crate";
       if (filteredAlbums.length === 0) {
         listHtml = `<p class="text-xs text-zinc-400 py-2 text-center">${allIds.length ? 'No records match these filters.' : 'No public records listed yet.'}</p>`;
+      } else if (isFriendCrateView) {
+        listHtml = renderFriendCrateFlowHtml(viewing, filteredAlbums);
       } else if (state.friendShelfGroupBy && state.friendShelfGroupBy !== "none") {
         const groups = [];
         const groupMap = new Map();
@@ -10415,6 +10536,21 @@
             </div>
             <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">Close</button>
           </div>
+
+          ${allIds.length > 0 ? `
+            <div class="grid grid-cols-2 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-[11px] font-semibold">
+              <button type="button" id="friend-shelf-view-list-btn" data-friend-shelf-view="list" class="friend-shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition ${!isFriendCrateView ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                <span>List View</span>
+              </button>
+              <button type="button" id="friend-shelf-view-crate-btn" data-friend-shelf-view="crate" class="friend-shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition ${isFriendCrateView ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                <i data-lucide="disc-3" class="w-3.5 h-3.5"></i>
+                <span>3D Crate</span>
+              </button>
+            </div>
+          ` : ''}
+
+          ${isFriendCrateView && filteredAlbums.length > 0 ? listHtml : ''}
 
           <!-- Friend Shelf Search, Sort, Filter & Group Controls -->
           <div id="friend-shelf-controls" class="space-y-2">
@@ -10505,7 +10641,7 @@
             </div>
           </div>
 
-          ${listHtml}
+          ${!(isFriendCrateView && filteredAlbums.length > 0) ? listHtml : ''}
         </div>
       `;
     }
@@ -11858,6 +11994,93 @@
         friendShelfResetBtn.addEventListener("click", () => {
           resetFriendShelfFilters();
           render();
+        });
+      }
+
+      document.querySelectorAll(".friend-shelf-view-mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.friendShelfViewMode = btn.dataset.friendShelfView === "crate" ? "crate" : "list";
+          render();
+        });
+      });
+
+      const friendCrateStage = document.getElementById("friend-shelf-crate-stage");
+      if (friendCrateStage && state.viewingPublicProfile) {
+        const viewing = state.viewingPublicProfile;
+        const flowAlbums = getFilteredAndSortedFriendShelfAlbums(viewing);
+        const prevBtn = document.getElementById("friend-shelf-crate-prev-btn");
+        const nextBtn = document.getElementById("friend-shelf-crate-next-btn");
+        const scrubber = document.getElementById("friend-shelf-crate-scrubber");
+        const openBtn = document.getElementById("friend-shelf-crate-open-btn");
+
+        if (prevBtn) prevBtn.addEventListener("click", () => applyFriendCrateFlowIndex(state.friendShelfCoverIndex - 1, viewing, flowAlbums));
+        if (nextBtn) nextBtn.addEventListener("click", () => applyFriendCrateFlowIndex(state.friendShelfCoverIndex + 1, viewing, flowAlbums));
+        if (scrubber) scrubber.addEventListener("input", (e) => applyFriendCrateFlowIndex(Number(e.target.value), viewing, flowAlbums));
+        if (openBtn) {
+          openBtn.addEventListener("click", () => {
+            const aid = openBtn.dataset.openRecord;
+            if (aid && ALBUMS[aid]) openAlbumStory(aid);
+          });
+        }
+
+        let dragStartX = null;
+        let dragMoved = false;
+        let wheelAccum = 0;
+
+        friendCrateStage.addEventListener("pointerdown", (e) => {
+          if (e.target && (e.target.closest("#friend-shelf-crate-scrubber") || e.target.closest("button"))) return;
+          dragStartX = e.clientX;
+          dragMoved = false;
+        });
+        friendCrateStage.addEventListener("pointermove", (e) => {
+          if (dragStartX === null) return;
+          const dx = e.clientX - dragStartX;
+          if (Math.abs(dx) > 10) dragMoved = true;
+          if (Math.abs(dx) >= 48) {
+            const step = dx < 0 ? 1 : -1;
+            applyFriendCrateFlowIndex(state.friendShelfCoverIndex + step, viewing, flowAlbums);
+            dragStartX = e.clientX;
+          }
+        });
+        const endFriendDrag = () => { dragStartX = null; };
+        friendCrateStage.addEventListener("pointerup", endFriendDrag);
+        friendCrateStage.addEventListener("pointercancel", endFriendDrag);
+
+        friendCrateStage.addEventListener("wheel", (e) => {
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+          if (!delta) return;
+          e.preventDefault();
+          wheelAccum += delta;
+          if (Math.abs(wheelAccum) >= 45) {
+            applyFriendCrateFlowIndex(state.friendShelfCoverIndex + (wheelAccum > 0 ? 1 : -1), viewing, flowAlbums);
+            wheelAccum = 0;
+          }
+        }, { passive: false });
+
+        friendCrateStage.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            applyFriendCrateFlowIndex(state.friendShelfCoverIndex - 1, viewing, flowAlbums);
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            applyFriendCrateFlowIndex(state.friendShelfCoverIndex + 1, viewing, flowAlbums);
+          } else if (e.key === "Enter") {
+            const cur = flowAlbums[state.friendShelfCoverIndex];
+            if (cur) openAlbumStory(cur.id);
+          }
+        });
+
+        friendCrateStage.addEventListener("click", (e) => {
+          const el = e.target && e.target.closest ? e.target.closest(".crate-sleeve") : null;
+          if (!el) return;
+          if (dragMoved) { dragMoved = false; return; }
+          const idx = Number(el.dataset.crateSleeveIdx);
+          if (idx === state.friendShelfCoverIndex) {
+            const aid = el.dataset.crateAlbumId;
+            if (aid && ALBUMS[aid]) openAlbumStory(aid);
+          } else {
+            applyFriendCrateFlowIndex(idx, viewing, flowAlbums);
+          }
         });
       }
 

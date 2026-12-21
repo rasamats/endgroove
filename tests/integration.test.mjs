@@ -6502,3 +6502,54 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
   assert.equal(res.hasChangelog, true);
   assert.equal(res.changelogHasYt, true);
 });
+
+test("93. Friend's Shelf matches main Shelf browsing features including virtualized 3D Crate view, Share button, and score badges", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`
+    (() => {
+      ALBUMS["fr1"] = { id: "fr1", title: "Blue Train", artist: "John Coltrane", year: 1957, label: "Blue Note", genre: "Jazz", ratings: { audiophile: { score: 9.4 }, historic: { score: 9.1 } } };
+      ALBUMS["fr2"] = { id: "fr2", title: "Somethin' Else", artist: "Cannonball Adderley", year: 1958, label: "Blue Note", genre: "Jazz", ratings: { audiophile: { score: 9.2 }, historic: { score: 8.9 } } };
+      state.activeTab = "social";
+      state.socialSection = "people";
+      state.viewingPublicProfile = {
+        username: "vinylpal",
+        bio: "Jazz collector",
+        albumIds: ["fr1", "fr2"],
+        crateNames: ["Blue Note"],
+        albumCrates: { fr1: "Blue Note", fr2: "Blue Note" },
+        albumRatings: { fr1: 5, fr2: 4 }
+      };
+      state.friendShelfSortBy = "audiophile";
+      state.friendShelfViewMode = "list";
+      render();
+      const listHtml = document.getElementById("app-viewport").innerHTML;
+
+      state.friendShelfViewMode = "crate";
+      state.friendShelfCoverIndex = 0;
+      render();
+      const crateHtml = document.getElementById("app-viewport").innerHTML;
+
+      applyFriendCrateFlowIndex(1, state.viewingPublicProfile, getFilteredAndSortedFriendShelfAlbums(state.viewingPublicProfile));
+      return {
+        listHasSwitcher: listHtml.includes('id="friend-shelf-view-crate-btn"'),
+        listHasShare: listHtml.includes('data-share-crate-album="fr1"'),
+        listHasAudiophile: listHtml.includes("Audiophile 9.4"),
+        crateHasStage: crateHtml.includes('id="friend-shelf-crate-stage"'),
+        crateHasScrubber: crateHtml.includes('id="friend-shelf-crate-scrubber"'),
+        crateHasSaveBtn: crateHtml.includes('id="friend-shelf-crate-save-btn"'),
+        afterIdx: state.friendShelfCoverIndex,
+        afterTitle: document.getElementById("friend-shelf-crate-title").textContent,
+        afterCounter: document.getElementById("friend-shelf-crate-counter").textContent
+      };
+    })()
+  `);
+  assert.equal(res.listHasSwitcher, true);
+  assert.equal(res.listHasShare, true);
+  assert.equal(res.listHasAudiophile, true);
+  assert.equal(res.crateHasStage, true);
+  assert.equal(res.crateHasScrubber, true);
+  assert.equal(res.crateHasSaveBtn, true);
+  assert.equal(res.afterIdx, 1);
+  assert.equal(res.afterTitle, "Blue Train");
+  assert.equal(res.afterCounter, "2 / 2");
+});
