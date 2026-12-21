@@ -7529,3 +7529,32 @@ test("Feed cleanup hides Hot & Spinning spins older than feedClearedAt and Shelf
   assert.equal(res.groupByAfterPull, "genre");
   assert.ok(res.clearedAtAfterPull > 0);
 });
+
+// ============================================================================
+// 112. Expanded Album Art Lightbox: Pinch-to-Zoom & Pan
+// ============================================================================
+test("Expanded Album Art lightbox supports pinch-to-zoom scaling (1x-4x) and displays pinch hint", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const id = "pinch-test-1";
+    ALBUMS[id] = {
+      id,
+      title: "Aja",
+      artist: "Steely Dan",
+      cover: "https://img.discogs.com/aja-f.jpg",
+      backCover: "https://img.discogs.com/aja-b.jpg"
+    };
+    openRecordArtLightbox(id);
+    const html = document.getElementById("app-viewport").innerHTML;
+    return {
+      zoomIn: computeLightboxPinchScale(1, 100, 220),
+      clampedMax: computeLightboxPinchScale(2, 100, 350),
+      clampedMin: computeLightboxPinchScale(1.5, 200, 50),
+      hasHint: html.includes("Pinch to zoom")
+    };
+  })()`);
+  assert.equal(res.zoomIn, 2.2);
+  assert.equal(res.clampedMax, 4);
+  assert.equal(res.clampedMin, 1);
+  assert.equal(res.hasHint, true);
+});
