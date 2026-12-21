@@ -625,7 +625,7 @@
     <!-- iOS Bottom Tab Bar -->
     <nav class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="camera" class="w-5 h-5"></i>
+        <i data-lucide="scan-search" class="w-5 h-5"></i>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
       </button>
       <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
@@ -651,8 +651,19 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.0.1";
+    const APP_VERSION = "0.0.2";
     const APP_CHANGELOG = [
+      {
+        version: "0.0.2",
+        date: "2026-12-20",
+        notes: [
+          "Added Clear button in Lookup header to reset photo, errors, search filters, identified album, and chat context",
+          "Translated remaining buttons across all 8 languages",
+          "Updated Lookup tab icon to scan-search and restored Scan button to [-] viewfinder icon",
+          "Fixed Scan and Listen lookup timeouts, Free Tier quota fallback, and iOS audio MIME normalization",
+          "Moved Record Chat into the Search tab to keep Scan and Listen focused"
+        ]
+      },
       {
         version: "0.0.1",
         date: "2026-12-20",
@@ -1069,6 +1080,15 @@
     };
 
     Object.assign(I18N, {"de": {"tabScan": "Scan", "tabStory": "Story", "tabCrate": "Regal", "tabSocial": "Social", "tabSettings": "Einstellungen", "pointVinyl": "Auf Platte richten", "photo": "Foto", "coverArt": "Cover", "labelDeadwax": "Label & Matrix", "barcodeMode": "Barcode", "searchMode": "Suche", "visionReady": "Vision bereit • Cover ausrichten", "testClassic": "Mit Klassiker testen", "resetPhoto": "Zurücksetzen", "tapShutter": "Auslöser tippen für die volle Vinyl-Story", "shelfBtn": "Regal", "onShelf": "Im Regal", "addToShelf": "Ins Regal", "storyArrow": "Story →", "customPhotoLoaded": "Eigenes Foto geladen", "matchesCatalog": "Abgleich mit Discogs-Katalog", "scanAnother": "Neu scannen", "streamVia": "Streamen via", "segStory": "Story", "segWhoPlays": "Besetzung", "segPressing": "Pressung", "segDiscogs": "Discogs", "howCameTogether": "Wie das Album entstand", "historicImportance": "Historische Bedeutung", "whyCalled": "Warum es so heißt", "genreInfluence": "Einfluss auf das Genre", "bestPressings": "Beste Pressungen zum Suchen", "opensDiscogs": "Öffnet auf Discogs", "lpTracklist": "LP-Tracklist", "spinNext": "Als Nächstes · Ähnliche Alben", "historicValue": "Histor. Wert", "audiophile": "Audiophil", "recordingCraft": "Aufnahme & Bandtechnik", "deadwaxRunout": "Auslaufrille / Matrix", "copy": "Kopieren", "pressingHallmarks": "Merkmale der Pressung", "discogsDb": "Discogs-Datenbank", "addDiscogsCol": "Zu meiner Discogs-Sammlung", "inDiscogsCol": "In deiner Discogs-Sammlung", "openPressing": "Passende Pressung auf Discogs", "masterRelease": "Master-Release (Alle Pressungen)", "browseMarket": "Vinyl-Marktplatz durchsuchen", "marketSnapshot": "Sammler-Marktüberblick", "myCrate": "Mein Regal", "scanLp": "LP scannen", "filterPlaceholder": "Nach Künstler, Album oder Kat.-Nr. filtern", "syncUsernameTitle": "Regal mit Benutzernamen synchronisieren", "connect": "Verbinden", "emptyShelfTitle": "Dein Vinyl-Regal ist leer", "openScanner": "Kamera-Scanner öffnen", "loadDemoLps": "3 Klassiker-LPs zum Testen laden", "addRemainingDemo": "Restliche Demo-LPs hinzufügen", "addToDiscogs": "Zu Discogs", "csv": "CSV", "settingsTitle": "Einstellungen", "settingsSub": "Design, Sprache & Streaming", "appearance": "Erscheinungsbild", "themeDay": "Tag", "themeNight": "Nacht", "themeAuto": "Auto", "themeAutoHint": "Passt sich automatisch dem iPhone-Systemdesign an.", "themeDayHint": "Helle, warme Tageslicht-Palette für draußen.", "themeNightHint": "Dunkle Studio-Palette für abendliches Hören.", "languageTitle": "Sprache", "defaultStreaming": "Standard-Streaming-App", "cloudProfile": "Cloud-Regalprofil", "notSignedIn": "Nicht angemeldet", "manageInCrate": "Im Regal verwalten", "signedInAs": "Angemeldet als"}, "it": {"tabScan": "Scansiona", "tabStory": "Storia", "tabCrate": "Scaffale", "tabSocial": "Social", "tabSettings": "Impostazioni", "pointVinyl": "Inquadra un vinile", "photo": "Foto", "coverArt": "Copertina", "labelDeadwax": "Etichetta e Matrice", "barcodeMode": "Codice", "searchMode": "Cerca", "visionReady": "Vision pronto • Centra la copertina", "testClassic": "Prova con un classico", "resetPhoto": "Reimposta", "tapShutter": "Tocca l'otturatore per scoprire la storia", "shelfBtn": "Salva", "onShelf": "Salvato", "addToShelf": "Aggiungi", "storyArrow": "Storia →", "customPhotoLoaded": "Foto caricata", "matchesCatalog": "Ricerca nel catalogo Discogs", "scanAnother": "Nuova scansione", "streamVia": "Ascolta su", "segStory": "Storia", "segWhoPlays": "Musicisti", "segPressing": "Stampa", "segDiscogs": "Discogs", "howCameTogether": "Come è nato l'album", "historicImportance": "Importanza storica", "whyCalled": "Origine del titolo", "genreInfluence": "Influenza sul genere", "bestPressings": "Migliori stampe da cercare", "opensDiscogs": "Apre su Discogs", "lpTracklist": "Tracce LP", "spinNext": "Da ascoltare dopo · Simili", "historicValue": "Valore storico", "audiophile": "Audiofilo", "recordingCraft": "Registrazione e nastro", "deadwaxRunout": "Matrice / Runout", "copy": "Copia", "pressingHallmarks": "Segni distintivi", "discogsDb": "Database Discogs", "addDiscogsCol": "Aggiungi alla collezione Discogs", "inDiscogsCol": "Nella tua collezione Discogs", "openPressing": "Apri questa stampa su Discogs", "masterRelease": "Master Release (Tutte le stampe)", "browseMarket": "Esplora il mercato vinili", "marketSnapshot": "Valutazione collezionisti", "myCrate": "Il mio scaffale", "scanLp": "Scansiona LP", "filterPlaceholder": "Filtra per artista, album o catalogo", "syncUsernameTitle": "Sincronizza con il tuo username", "connect": "Connetti", "emptyShelfTitle": "Il tuo scaffale è vuoto", "openScanner": "Apri scanner", "loadDemoLps": "Carica 3 LP classici", "addRemainingDemo": "Aggiungi gli altri LP demo", "addToDiscogs": "Su Discogs", "csv": "CSV", "settingsTitle": "Impostazioni", "settingsSub": "Aspetto, lingua e streaming", "appearance": "Aspetto", "themeDay": "Giorno", "themeNight": "Notte", "themeAuto": "Auto", "themeAutoHint": "Segue automaticamente l'aspetto di sistema del tuo iPhone.", "themeDayHint": "Palette chiara e calda per ambienti luminosi.", "themeNightHint": "Palette scura da studio per l'ascolto serale.", "languageTitle": "Lingua", "defaultStreaming": "App di streaming", "cloudProfile": "Profilo cloud", "notSignedIn": "Non connesso", "manageInCrate": "Gestisci in Scaffale", "signedInAs": "Connesso come"}, "pt": {"tabScan": "Escanear", "tabStory": "História", "tabCrate": "Estante", "tabSocial": "Social", "tabSettings": "Ajustes", "pointVinyl": "Aponte para um vinil", "photo": "Foto", "coverArt": "Capa", "labelDeadwax": "Selo e Matriz", "barcodeMode": "Código", "searchMode": "Buscar", "visionReady": "Vision pronto • Alinhe a capa", "testClassic": "Testar com um clássico", "resetPhoto": "Redefinir", "tapShutter": "Toque no obturador para ver a história do disco", "shelfBtn": "Estante", "onShelf": "Na Estante", "addToShelf": "Na Estante", "storyArrow": "História →", "customPhotoLoaded": "Foto carregada", "matchesCatalog": "Busca no catálogo Discogs", "scanAnother": "Escanear outro", "streamVia": "Ouvir no", "segStory": "História", "segWhoPlays": "Músicos", "segPressing": "Prensagem", "segDiscogs": "Discogs", "howCameTogether": "Como o álbum nasceu", "historicImportance": "Importância histórica", "whyCalled": "Por que tem esse nome", "genreInfluence": "Influência no gênero", "bestPressings": "Melhores prensagens", "opensDiscogs": "Abre no Discogs", "lpTracklist": "Faixas do LP", "spinNext": "Ouvir a seguir · Similares", "historicValue": "Valor histórico", "audiophile": "Audiófilo", "recordingCraft": "Gravação e fita", "deadwaxRunout": "Matriz / Runout", "copy": "Copiar", "pressingHallmarks": "Marcas da prensagem", "discogsDb": "Banco Discogs", "addDiscogsCol": "Adicionar à coleção Discogs", "inDiscogsCol": "Na sua coleção Discogs", "openPressing": "Abrir prensagem no Discogs", "masterRelease": "Master Release (Todas)", "browseMarket": "Explorar mercado de vinil", "marketSnapshot": "Valor de colecionador", "myCrate": "Minha Estante", "scanLp": "Escanear LP", "filterPlaceholder": "Filtrar por artista, álbum ou catálogo", "syncUsernameTitle": "Sincronizar com seu usuário", "connect": "Conectar", "emptyShelfTitle": "Sua estante está vazia", "openScanner": "Abrir câmera", "loadDemoLps": "Carregar 3 LPs clássicos", "addRemainingDemo": "Adicionar LPs restantes", "addToDiscogs": "Para Discogs", "csv": "CSV", "settingsTitle": "Ajustes", "settingsSub": "Aparência, idioma e streaming", "appearance": "Aparência", "themeDay": "Dia", "themeNight": "Noite", "themeAuto": "Auto", "themeAutoHint": "Segue automaticamente o tema do sistema do iPhone.", "themeDayHint": "Paleta clara e quente para o dia.", "themeNightHint": "Paleta escura de estúdio para a noite.", "languageTitle": "Idioma", "defaultStreaming": "Streaming padrão", "cloudProfile": "Perfil na nuvem", "notSignedIn": "Não conectado", "manageInCrate": "Gerenciar na Estante", "signedInAs": "Conectado como"}, "ja": {"tabScan": "スキャン", "tabStory": "ストーリー", "tabCrate": "棚", "tabSocial": "交流", "tabSettings": "設定", "pointVinyl": "レコードを映す", "photo": "写真", "coverArt": "ジャケット", "labelDeadwax": "ラベル・刻印", "barcodeMode": "バーコード", "searchMode": "検索", "visionReady": "Vision準備完了 • ジャケットを合わせる", "testClassic": "名盤でテスト", "resetPhoto": "リセット", "tapShutter": "シャッターを押して盤のストーリーを表示", "shelfBtn": "棚へ", "onShelf": "棚に保存済", "addToShelf": "棚に追加", "storyArrow": "詳細 →", "customPhotoLoaded": "写真を読み込みました", "matchesCatalog": "Discogsカタログと照合", "scanAnother": "別をスキャン", "streamVia": "再生サービス", "segStory": "物語", "segWhoPlays": "参加メンバー", "segPressing": "プレス詳細", "segDiscogs": "Discogs", "howCameTogether": "制作の背景", "historicImportance": "歴史的重要性", "whyCalled": "タイトルの由来", "genreInfluence": "ジャンルへの影響", "bestPressings": "狙うべき名プレス", "opensDiscogs": "Discogsで開く", "lpTracklist": "LP収録曲", "spinNext": "次に聴きたい名盤", "historicValue": "歴史的価値", "audiophile": "高音質評価", "recordingCraft": "録音・テープ技法", "deadwaxRunout": "マトリクス刻印", "copy": "コピー", "pressingHallmarks": "初盤の見分け方", "discogsDb": "Discogsデータベース", "addDiscogsCol": "Discogsコレクションに追加", "inDiscogsCol": "Discogsコレクション登録済", "openPressing": "一致したプレスをDiscogsで開く", "masterRelease": "マスターリリース（全盤一覧）", "browseMarket": "マーケットプレイスを見る", "marketSnapshot": "コレクター相場", "myCrate": "マイ・シェルフ", "scanLp": "LPスキャン", "filterPlaceholder": "アーティスト・作品・型番で検索", "syncUsernameTitle": "ユーザー名で棚を同期", "connect": "接続", "emptyShelfTitle": "棚にレコードがありません", "openScanner": "スキャナーを開く", "loadDemoLps": "名盤3枚を棚に追加", "addRemainingDemo": "残りのデモ盤を追加", "addToDiscogs": "Discogsへ追加", "csv": "CSV", "settingsTitle": "設定", "settingsSub": "テーマ・言語・ストリーミング", "appearance": "外観", "themeDay": "昼", "themeNight": "夜", "themeAuto": "自動", "themeAutoHint": "iPhoneのシステム外観に自動で合わせます。", "themeDayHint": "明るい場所で見やすいウォームなライトテーマ。", "themeNightHint": "夜のリスニングに最適なダークスタジオテーマ。", "languageTitle": "言語", "defaultStreaming": "標準ストリーミング", "cloudProfile": "クラウド棚プロフィール", "notSignedIn": "未サインイン", "manageInCrate": "棚で管理", "signedInAs": "サインイン中:"}});
+
+    Object.assign(I18N.en, {"segTracks": "Tracks", "scanMode": "Scan", "uploadMode": "Upload", "listenMode": "Listen", "clearContext": "Clear", "lookupCleared": "Lookup context cleared", "clearFilters": "Clear filters", "findVinyl": "Find Vinyl", "searching": "Searching…", "lookupBtn": "Lookup", "retryScan": "Retry Scan", "tryPhotoAgain": "Try Photo Again", "searchManually": "Search Manually", "clearChat": "Clear chat", "clearKey": "Clear key", "setup": "Setup", "speakReplies": "Speak chat replies aloud", "nextTip": "Next tip", "listenBtn": "Listen", "stopBtn": "Stop", "matchingBtn": "Matching", "storyBtn": "Story", "identifiedLabel": "Identified", "listView": "List View", "crateView": "3D Crate", "allFilter": "All", "uncrated": "Uncrated", "autoAssign": "Auto-Assign", "deleteCrate": "Delete Crate", "importCsv": "Import Shelf from CSV", "openRecord": "Open Record", "addToMyShelf": "Add to My Shelf", "shareBtn": "Share", "linkBtn": "Link", "cardPng": "Card PNG", "moreIphone": "More / iPhone", "copyEmailText": "Copy Email Text", "latestBtn": "Latest", "clearFeed": "Clear feed", "inviteBtn": "Invite", "jumpToLatest": "Jump to latest", "cancel": "Cancel", "save": "Save", "close": "Close", "edit": "Edit", "reset": "Reset", "remove": "Remove", "create": "Create", "dismiss": "Dismiss", "signIn": "Sign In", "signOut": "Sign Out", "createAccount": "Create Account", "backToSignIn": "Back to Sign In", "forgotPassword": "Forgot password?", "uploadPhoto": "Upload Photo", "continueApple": "Continue with Apple", "continueFacebook": "Continue with Facebook", "connectOAuth": "Or Sign in with Discogs OAuth", "suggestion": "Suggestion", "reportBug": "Report a Bug", "sendSuggestion": "Send Suggestion", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Release Notes", "chatTitle": "Record Chat"});
+    Object.assign(I18N.ru, {"segTracks": "Треки", "scanMode": "Скан", "uploadMode": "Файл", "listenMode": "Звук", "clearContext": "Очистить", "lookupCleared": "Контекст поиска очищен", "clearFilters": "Сбросить фильтры", "findVinyl": "Найти винил", "searching": "Поиск…", "lookupBtn": "Найти", "retryScan": "Повторить скан", "tryPhotoAgain": "Повторить фото", "searchManually": "Искать вручную", "clearChat": "Очистить чат", "clearKey": "Удалить ключ", "setup": "Настроить", "speakReplies": "Озвучивать ответы чата", "nextTip": "Следующий совет", "listenBtn": "Слушать", "stopBtn": "Стоп", "matchingBtn": "Поиск", "storyBtn": "История", "identifiedLabel": "Найдено", "listView": "Список", "crateView": "3D Ящик", "allFilter": "Все", "uncrated": "Без ящика", "autoAssign": "Авто-ящики", "deleteCrate": "Удалить ящик", "importCsv": "Импорт полки из CSV", "openRecord": "Открыть альбом", "addToMyShelf": "Добавить на полку", "shareBtn": "Поделиться", "linkBtn": "Ссылка", "cardPng": "Карточка PNG", "moreIphone": "Ещё / iPhone", "copyEmailText": "Копировать текст письма", "latestBtn": "Новые", "clearFeed": "Очистить ленту", "inviteBtn": "Пригласить", "jumpToLatest": "К последним", "cancel": "Отмена", "save": "Сохранить", "close": "Закрыть", "edit": "Изменить", "reset": "Сбросить", "remove": "Удалить", "create": "Создать", "dismiss": "Закрыть", "signIn": "Войти", "signOut": "Выйти", "createAccount": "Создать аккаунт", "backToSignIn": "Назад ко входу", "forgotPassword": "Забыли пароль?", "uploadPhoto": "Загрузить фото", "continueApple": "Войти через Apple", "continueFacebook": "Войти через Facebook", "connectOAuth": "Или войти через Discogs OAuth", "suggestion": "Идея", "reportBug": "Сообщить об ошибке", "sendSuggestion": "Отправить идею", "githubBtn": "GitHub", "versionTitle": "Версия", "releaseNotes": "Список изменений", "chatTitle": "Чат по пластинкам"});
+    Object.assign(I18N.es, {"segTracks": "Pistas", "scanMode": "Escanear", "uploadMode": "Subir", "listenMode": "Escuchar", "clearContext": "Limpiar", "lookupCleared": "Contexto de búsqueda limpiado", "clearFilters": "Limpiar filtros", "findVinyl": "Buscar vinilo", "searching": "Buscando…", "lookupBtn": "Buscar", "retryScan": "Reintentar", "tryPhotoAgain": "Probar foto de nuevo", "searchManually": "Buscar manualmente", "clearChat": "Limpiar chat", "clearKey": "Borrar clave", "setup": "Configurar", "speakReplies": "Leer respuestas en voz alta", "nextTip": "Siguiente consejo", "listenBtn": "Escuchar", "stopBtn": "Parar", "matchingBtn": "Buscando", "storyBtn": "Historia", "identifiedLabel": "Identificado", "listView": "Lista", "crateView": "Caja 3D", "allFilter": "Todos", "uncrated": "Sin caja", "autoAssign": "Auto-asignar", "deleteCrate": "Eliminar caja", "importCsv": "Importar estante desde CSV", "openRecord": "Abrir disco", "addToMyShelf": "Añadir a mi estante", "shareBtn": "Compartir", "linkBtn": "Enlace", "cardPng": "Tarjeta PNG", "moreIphone": "Más / iPhone", "copyEmailText": "Copiar texto del correo", "latestBtn": "Recientes", "clearFeed": "Limpiar feed", "inviteBtn": "Invitar", "jumpToLatest": "Ir al final", "cancel": "Cancelar", "save": "Guardar", "close": "Cerrar", "edit": "Editar", "reset": "Restablecer", "remove": "Quitar", "create": "Crear", "dismiss": "Cerrar", "signIn": "Iniciar sesión", "signOut": "Cerrar sesión", "createAccount": "Crear cuenta", "backToSignIn": "Volver a iniciar sesión", "forgotPassword": "¿Olvidaste tu contraseña?", "uploadPhoto": "Subir foto", "continueApple": "Continuar con Apple", "continueFacebook": "Continuar con Facebook", "connectOAuth": "O inicia sesión con Discogs OAuth", "suggestion": "Sugerencia", "reportBug": "Reportar error", "sendSuggestion": "Enviar sugerencia", "githubBtn": "GitHub", "versionTitle": "Versión", "releaseNotes": "Notas de versión", "chatTitle": "Chat de discos"});
+    Object.assign(I18N.fr, {"segTracks": "Titres", "scanMode": "Scanner", "uploadMode": "Importer", "listenMode": "Écouter", "clearContext": "Effacer", "lookupCleared": "Contexte de recherche effacé", "clearFilters": "Effacer filtres", "findVinyl": "Trouver vinyle", "searching": "Recherche…", "lookupBtn": "Chercher", "retryScan": "Réessayer", "tryPhotoAgain": "Réessayer la photo", "searchManually": "Chercher manuellement", "clearChat": "Effacer le chat", "clearKey": "Effacer clé", "setup": "Configurer", "speakReplies": "Lire les réponses à voix haute", "nextTip": "Astuce suivante", "listenBtn": "Écouter", "stopBtn": "Stop", "matchingBtn": "Analyse", "storyBtn": "Histoire", "identifiedLabel": "Identifié", "listView": "Liste", "crateView": "Bac 3D", "allFilter": "Tous", "uncrated": "Non classés", "autoAssign": "Auto-classer", "deleteCrate": "Supprimer bac", "importCsv": "Importer depuis CSV", "openRecord": "Ouvrir disque", "addToMyShelf": "Ajouter à mon étagère", "shareBtn": "Partager", "linkBtn": "Lien", "cardPng": "Carte PNG", "moreIphone": "Plus / iPhone", "copyEmailText": "Copier le texte", "latestBtn": "Récents", "clearFeed": "Vider le flux", "inviteBtn": "Inviter", "jumpToLatest": "Voir les derniers", "cancel": "Annuler", "save": "Enregistrer", "close": "Fermer", "edit": "Modifier", "reset": "Réinitialiser", "remove": "Retirer", "create": "Créer", "dismiss": "Fermer", "signIn": "Connexion", "signOut": "Déconnexion", "createAccount": "Créer un compte", "backToSignIn": "Retour à la connexion", "forgotPassword": "Mot de passe oublié ?", "uploadPhoto": "Importer photo", "continueApple": "Continuer avec Apple", "continueFacebook": "Continuer avec Facebook", "connectOAuth": "Ou se connecter avec Discogs OAuth", "suggestion": "Suggestion", "reportBug": "Signaler un bug", "sendSuggestion": "Envoyer suggestion", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Notes de version", "chatTitle": "Chat vinyle"});
+    Object.assign(I18N.de, {"segTracks": "Titel", "scanMode": "Scan", "uploadMode": "Upload", "listenMode": "Hören", "clearContext": "Leeren", "lookupCleared": "Suchkontext geleert", "clearFilters": "Filter löschen", "findVinyl": "Vinyl finden", "searching": "Suche…", "lookupBtn": "Suchen", "retryScan": "Neu scannen", "tryPhotoAgain": "Foto erneut prüfen", "searchManually": "Manuell suchen", "clearChat": "Chat leeren", "clearKey": "Key löschen", "setup": "Einrichten", "speakReplies": "Antworten vorlesen", "nextTip": "Nächster Tipp", "listenBtn": "Hören", "stopBtn": "Stopp", "matchingBtn": "Abgleich", "storyBtn": "Story", "identifiedLabel": "Erkannt", "listView": "Liste", "crateView": "3D-Kiste", "allFilter": "Alle", "uncrated": "Ohne Kiste", "autoAssign": "Auto-Zuordnung", "deleteCrate": "Kiste löschen", "importCsv": "Aus CSV importieren", "openRecord": "Platte öffnen", "addToMyShelf": "Ins Regal legen", "shareBtn": "Teilen", "linkBtn": "Link", "cardPng": "Karte PNG", "moreIphone": "Mehr / iPhone", "copyEmailText": "E-Mail-Text kopieren", "latestBtn": "Neueste", "clearFeed": "Feed leeren", "inviteBtn": "Einladen", "jumpToLatest": "Zu den neuesten", "cancel": "Abbrechen", "save": "Speichern", "close": "Schließen", "edit": "Bearbeiten", "reset": "Zurücksetzen", "remove": "Entfernen", "create": "Erstellen", "dismiss": "Schließen", "signIn": "Anmelden", "signOut": "Abmelden", "createAccount": "Konto erstellen", "backToSignIn": "Zurück zur Anmeldung", "forgotPassword": "Passwort vergessen?", "uploadPhoto": "Foto hochladen", "continueApple": "Mit Apple fortfahren", "continueFacebook": "Mit Facebook fortfahren", "connectOAuth": "Oder mit Discogs OAuth anmelden", "suggestion": "Vorschlag", "reportBug": "Bug melden", "sendSuggestion": "Vorschlag senden", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Versionshinweise", "chatTitle": "Platten-Chat"});
+    Object.assign(I18N.it, {"segTracks": "Tracce", "scanMode": "Scansiona", "uploadMode": "Carica", "listenMode": "Ascolta", "clearContext": "Pulisci", "lookupCleared": "Contesto ricerca pulito", "clearFilters": "Cancella filtri", "findVinyl": "Trova vinile", "searching": "Ricerca…", "lookupBtn": "Cerca", "retryScan": "Riprova", "tryPhotoAgain": "Riprova foto", "searchManually": "Cerca manualmente", "clearChat": "Svuota chat", "clearKey": "Rimuovi chiave", "setup": "Configura", "speakReplies": "Leggi risposte ad alta voce", "nextTip": "Prossimo consiglio", "listenBtn": "Ascolta", "stopBtn": "Stop", "matchingBtn": "Ricerca", "storyBtn": "Storia", "identifiedLabel": "Identificato", "listView": "Lista", "crateView": "Cassa 3D", "allFilter": "Tutti", "uncrated": "Senza cassa", "autoAssign": "Auto-assegna", "deleteCrate": "Elimina cassa", "importCsv": "Importa da CSV", "openRecord": "Apri disco", "addToMyShelf": "Aggiungi allo scaffale", "shareBtn": "Condividi", "linkBtn": "Link", "cardPng": "Scheda PNG", "moreIphone": "Altro / iPhone", "copyEmailText": "Copia testo email", "latestBtn": "Recenti", "clearFeed": "Pulisci feed", "inviteBtn": "Invita", "jumpToLatest": "Vai agli ultimi", "cancel": "Annulla", "save": "Salva", "close": "Chiudi", "edit": "Modifica", "reset": "Reimposta", "remove": "Rimuovi", "create": "Crea", "dismiss": "Chiudi", "signIn": "Accedi", "signOut": "Esci", "createAccount": "Crea account", "backToSignIn": "Torna ad accedi", "forgotPassword": "Password dimenticata?", "uploadPhoto": "Carica foto", "continueApple": "Continua con Apple", "continueFacebook": "Continua con Facebook", "connectOAuth": "Oppure accedi con Discogs OAuth", "suggestion": "Suggerimento", "reportBug": "Segnala bug", "sendSuggestion": "Invia suggerimento", "githubBtn": "GitHub", "versionTitle": "Versione", "releaseNotes": "Note di rilascio", "chatTitle": "Chat dischi"});
+    Object.assign(I18N.pt, {"segTracks": "Faixas", "scanMode": "Escanear", "uploadMode": "Enviar", "listenMode": "Ouvir", "clearContext": "Limpar", "lookupCleared": "Contexto de busca limpo", "clearFilters": "Limpar filtros", "findVinyl": "Buscar vinil", "searching": "Buscando…", "lookupBtn": "Buscar", "retryScan": "Tentar novamente", "tryPhotoAgain": "Testar foto de novo", "searchManually": "Buscar manualmente", "clearChat": "Limpar chat", "clearKey": "Limpar chave", "setup": "Configurar", "speakReplies": "Ler respostas em voz alta", "nextTip": "Próxima dica", "listenBtn": "Ouvir", "stopBtn": "Parar", "matchingBtn": "Buscando", "storyBtn": "História", "identifiedLabel": "Identificado", "listView": "Lista", "crateView": "Caixa 3D", "allFilter": "Todos", "uncrated": "Sem caixa", "autoAssign": "Auto-atribuir", "deleteCrate": "Excluir caixa", "importCsv": "Importar de CSV", "openRecord": "Abrir disco", "addToMyShelf": "Adicionar à estante", "shareBtn": "Compartilhar", "linkBtn": "Link", "cardPng": "Card PNG", "moreIphone": "Mais / iPhone", "copyEmailText": "Copiar texto do email", "latestBtn": "Recentes", "clearFeed": "Limpar feed", "inviteBtn": "Convidar", "jumpToLatest": "Ir para últimos", "cancel": "Cancelar", "save": "Salvar", "close": "Fechar", "edit": "Editar", "reset": "Redefinir", "remove": "Remover", "create": "Criar", "dismiss": "Fechar", "signIn": "Entrar", "signOut": "Sair", "createAccount": "Criar conta", "backToSignIn": "Voltar ao login", "forgotPassword": "Esqueceu a senha?", "uploadPhoto": "Enviar foto", "continueApple": "Continuar com Apple", "continueFacebook": "Continuar com Facebook", "connectOAuth": "Ou entre com Discogs OAuth", "suggestion": "Sugestão", "reportBug": "Reportar erro", "sendSuggestion": "Enviar sugestão", "githubBtn": "GitHub", "versionTitle": "Versão", "releaseNotes": "Notas da versão", "chatTitle": "Chat de discos"});
+    Object.assign(I18N.ja, {"segTracks": "曲目", "scanMode": "スキャン", "uploadMode": "読込", "listenMode": "聴く", "clearContext": "クリア", "lookupCleared": "検索コンテキストをクリアしました", "clearFilters": "条件をクリア", "findVinyl": "盤を検索", "searching": "検索中…", "lookupBtn": "検索", "retryScan": "再スキャン", "tryPhotoAgain": "写真を再試行", "searchManually": "手動で検索", "clearChat": "チャットを消去", "clearKey": "キーを消去", "setup": "設定", "speakReplies": "返信を音声で読み上げる", "nextTip": "次のヒント", "listenBtn": "聴く", "stopBtn": "停止", "matchingBtn": "照合中", "storyBtn": "詳細", "identifiedLabel": "特定済", "listView": "リスト", "crateView": "3Dクレート", "allFilter": "すべて", "uncrated": "未分類", "autoAssign": "自動分類", "deleteCrate": "クレート削除", "importCsv": "CSVから読込", "openRecord": "レコードを開く", "addToMyShelf": "棚に追加", "shareBtn": "共有", "linkBtn": "リンク", "cardPng": "画像PNG", "moreIphone": "その他 / iPhone", "copyEmailText": "メール本文をコピー", "latestBtn": "最新", "clearFeed": "履歴をクリア", "inviteBtn": "招待", "jumpToLatest": "最新へ移動", "cancel": "キャンセル", "save": "保存", "close": "閉じる", "edit": "編集", "reset": "リセット", "remove": "削除", "create": "作成", "dismiss": "閉じる", "signIn": "サインイン", "signOut": "サインアウト", "createAccount": "アカウント作成", "backToSignIn": "サインインに戻る", "forgotPassword": "パスワードをお忘れですか？", "uploadPhoto": "写真をアップロード", "continueApple": "Appleで続ける", "continueFacebook": "Facebookで続ける", "connectOAuth": "Discogs OAuthでサインイン", "suggestion": "提案", "reportBug": "バグ報告", "sendSuggestion": "提案を送信", "githubBtn": "GitHub", "versionTitle": "バージョン", "releaseNotes": "リリースノート", "chatTitle": "レコードチャット"});
 
     function t(key) {
       const eff = getEffectiveLanguage();
@@ -8226,7 +8246,7 @@
               <div class="w-5 h-5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
                 <i data-lucide="sparkles" class="w-3 h-3"></i>
               </div>
-              <span class="text-[11px] font-bold text-white truncate">Record Chat</span>
+              <span class="text-[11px] font-bold text-white truncate">${t("chatTitle")}</span>
               <span id="lookup-chat-provider-badge" class="px-1.5 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[9px] font-semibold text-zinc-300 shrink-0">${providerCfg.name}</span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
@@ -8237,7 +8257,7 @@
                 <i data-lucide="${state.chatExpanded ? 'minimize-2' : 'maximize-2'}" class="w-3.5 h-3.5"></i>
               </button>
               ${msgs.length > 0 ? `
-                <button type="button" id="lookup-chat-clear-btn" title="Clear chat" aria-label="Clear chat" class="p-1.5 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 transition">
+                <button type="button" id="lookup-chat-clear-btn" title="${t("clearChat")}" aria-label="${t("clearChat")}" class="p-1.5 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 transition">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               ` : ''}
@@ -8262,7 +8282,7 @@
           ${state.chatError ? `
             <div id="lookup-chat-error" class="mx-2.5 mb-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/15 border border-red-500/35 text-[10.5px] text-red-200 flex items-center justify-between gap-2">
               <span class="min-w-0 break-words">${escapeStoryText(state.chatError)}</span>
-              <button type="button" id="lookup-chat-error-settings-btn" class="text-[10px] font-semibold text-amber-300 underline shrink-0">Setup</button>
+              <button type="button" id="lookup-chat-error-settings-btn" class="text-[10px] font-semibold text-amber-300 underline shrink-0">${t("setup")}</button>
             </div>
           ` : ''}
 
@@ -8339,9 +8359,9 @@
           <div class="flex items-center justify-between gap-2 pt-0.5">
             <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
               <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
-              <span>Speak chat replies aloud</span>
+              <span>${t("speakReplies")}</span>
             </label>
-            <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">Clear key</button>
+            <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">${t("clearKey")}</button>
           </div>
         </div>
       `;
@@ -8397,7 +8417,7 @@
           <div class="flex items-center justify-between gap-2 pt-0.5">
             <div id="lookup-tip-dots" class="flex items-center gap-1">${dotsHtml}</div>
             <button type="button" id="lookup-tip-next-btn" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition">
-              <span>Next tip</span>
+              <span>${t("nextTip")}</span>
               <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
             </button>
           </div>
@@ -8443,6 +8463,44 @@
       window.__endgrooveTipTimer = tid;
     }
 
+    function clearLookupContext() {
+      try { if (typeof stopLiveCamera === "function") stopLiveCamera(); } catch {}
+      try { if (typeof stopSoundListening === "function") stopSoundListening(); } catch {}
+      try { if (typeof stopChatSpeech === "function") stopChatSpeech(); } catch {}
+      if (typeof __chatRecognition !== "undefined" && __chatRecognition) {
+        try { __chatRecognition.stop(); } catch {}
+      }
+      if (typeof window !== "undefined") window.__chatVoiceLoop = false;
+      state.chatListening = false;
+      state.customPhotoUrl = null;
+      state.customPhotoBase64 = null;
+      state.customPhotoMime = null;
+      state.lastIdentifiedAlbumId = null;
+      state.scanError = null;
+      state.cameraError = null;
+      state.soundError = null;
+      state.soundStatusText = "";
+      state.soundSecondsLeft = 0;
+      state.manualLookupQuery = "";
+      state.searchArtist = "";
+      state.searchGenre = "";
+      state.searchYear = "";
+      state.searchLabel = "";
+      state.searchCountry = "";
+      state.barcodeQuery = "";
+      state.manualLookupResults = [];
+      state.chatMessages = [];
+      state.chatDraft = "";
+      state.chatError = null;
+      try { if (typeof saveChatHistory === "function") saveChatHistory(); } catch {}
+      const camInput = document.getElementById("photo-upload-input");
+      if (camInput) camInput.value = "";
+      const libInput = document.getElementById("photo-library-input");
+      if (libInput) libInput.value = "";
+      render();
+      if (typeof showToast === "function") showToast(t("lookupCleared"));
+    }
+
     function renderScanView() {
       const album = state.lastIdentifiedAlbumId ? ALBUMS[state.lastIdentifiedAlbumId] : null;
       const identifiedAlbum = album || null;
@@ -8464,6 +8522,22 @@
         (state.searchLabel || "").trim() ||
         (state.searchCountry || "").trim()
       );
+      const hasLookupContext = Boolean(
+        hasPreview ||
+        state.customPhotoBase64 ||
+        state.lastIdentifiedAlbumId ||
+        state.scanError ||
+        state.cameraError ||
+        state.soundError ||
+        state.soundStatusText ||
+        hasAnySearchFilter ||
+        (state.barcodeQuery || "").trim() ||
+        (state.manualLookupResults && state.manualLookupResults.length > 0) ||
+        (state.chatMessages && state.chatMessages.length > 0) ||
+        (state.chatDraft || "").trim() ||
+        state.chatError ||
+        state.cameraLive
+      );
 
 
       return `
@@ -8476,6 +8550,12 @@
                 <h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>
               </div>
             </div>
+            ${hasLookupContext ? `
+              <button type="button" id="clear-lookup-context-btn" title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 text-[11px] font-medium text-zinc-300 hover:text-amber-300 transition shrink-0">
+                <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                <span>${t("clearContext")}</span>
+              </button>
+            ` : ''}
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
@@ -8484,16 +8564,16 @@
           <!-- Lookup Top Mode Bar: Scan | Upload | Listen | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Scan</span>
+              <i data-lucide="scan" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${t("scanMode")}</span>
             </button>
             <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
               <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Upload</span>
+              <span>${t("uploadMode")}</span>
             </label>
             <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
-              <span>Listen</span>
+              <span>${t("listenMode")}</span>
             </button>
             <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
@@ -8511,7 +8591,7 @@
 
               <button type="button" id="sound-listen-btn" ${state.soundAnalyzing ? 'disabled' : ''} class="relative w-28 h-28 rounded-full flex flex-col items-center justify-center gap-1.5 transition shadow-xl ${state.soundListening ? 'bg-amber-400 text-zinc-950 ring-4 ring-amber-400/40 animate-pulse' : (state.soundAnalyzing ? 'bg-zinc-800 text-amber-300 cursor-wait' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950')}">
                 <i data-lucide="${state.soundAnalyzing ? 'loader-2' : (state.soundListening ? 'audio-lines' : 'mic')}" class="w-9 h-9 ${state.soundAnalyzing ? 'animate-spin' : ''}"></i>
-                <span class="text-[11px] font-bold uppercase tracking-wider">${state.soundAnalyzing ? 'Matching' : (state.soundListening ? 'Stop' : 'Listen')}</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider">${state.soundAnalyzing ? t('matchingBtn') : (state.soundListening ? t('stopBtn') : t('listenBtn'))}</span>
               </button>
 
               <p id="sound-countdown-label" class="text-xs font-semibold ${state.soundListening || state.soundAnalyzing ? 'text-amber-300' : 'text-zinc-400'}">
@@ -8534,7 +8614,7 @@
                   <span class="text-xs font-semibold text-white truncate">Find Vinyl Records</span>
                 </div>
                 ${hasAnySearchFilter ? `
-                  <button type="button" id="clear-search-filters-btn" class="text-[11px] font-medium text-zinc-400 hover:text-amber-400 transition shrink-0">Clear filters</button>
+                  <button type="button" id="clear-search-filters-btn" class="text-[11px] font-medium text-zinc-400 hover:text-amber-400 transition shrink-0">${t("clearFilters")}</button>
                 ` : ''}
               </div>
 
@@ -8591,7 +8671,7 @@
                   </div>
                   <button type="submit" id="rich-search-submit-btn" ${state.manualLookupBusy ? 'disabled' : ''} class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 shadow-sm transition">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
-                    <span>${state.manualLookupBusy ? 'Searching…' : 'Find Vinyl'}</span>
+                    <span>${state.manualLookupBusy ? t('searching') : t('findVinyl')}</span>
                   </button>
                 </div>
               </form>
@@ -8601,7 +8681,7 @@
                 <label for="barcode-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">UPC / EAN Barcode Lookup</label>
                 <form id="barcode-lookup-form" class="flex gap-2">
                   <input id="barcode-lookup-input" type="text" inputmode="numeric" value="${(state.barcodeQuery || '').replace(/"/g, '&quot;')}" placeholder="Type UPC / EAN barcode (e.g. 074640816314)" class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <button type="submit" ${state.manualLookupBusy ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${state.manualLookupBusy ? '…' : 'Lookup'}</button>
+                  <button type="submit" ${state.manualLookupBusy ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${state.manualLookupBusy ? '…' : t('lookupBtn')}</button>
                 </form>
               </div>
 
@@ -8626,6 +8706,7 @@
                 <p class="text-[11px] text-zinc-400 leading-relaxed pt-1">Mix any combination — e.g. Genre <span class="text-zinc-200">Jazz</span> + Year <span class="text-zinc-200">1959</span> + Label <span class="text-zinc-200">Blue Note</span> — to discover vinyl pressings and open their full story.</p>
               `}
             </div>
+            ${renderLookupChatCard()}
           ` : `
             <!-- Live Camera Viewfinder -->
             <div id="live-vf-stage" class="scan-empty-vf relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
@@ -8775,17 +8856,17 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <button type="button" id="retry-scan-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
                     <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-                    <span>Retry Scan</span>
+                    <span>${t("retryScan")}</span>
                   </button>
                   ${state.scanError.canRetrySamePhoto && state.customPhotoBase64 ? `
                     <button type="button" id="retry-same-photo-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-100 transition">
                       <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
-                      <span>Try Photo Again</span>
+                      <span>${t("tryPhotoAgain")}</span>
                     </button>
                   ` : ''}
                   <button type="button" id="scan-failed-search-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
-                    <span>Search Manually</span>
+                    <span>${t("searchManually")}</span>
                   </button>
                 </div>
               </div>
@@ -8800,19 +8881,18 @@
                 <img src="${identifiedAlbum.cover || VINYL_FALLBACK_SVG}" alt="${identifiedAlbum.title}" class="w-12 h-12 rounded-xl object-cover shrink-0 bg-zinc-800 ring-1 ring-amber-400/30" />
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-[9.5px] font-semibold uppercase tracking-wider text-amber-400 shrink-0">Identified</span>
+                    <span class="text-[9.5px] font-semibold uppercase tracking-wider text-amber-400 shrink-0">${t("identifiedLabel")}</span>
                     <span id="identified-album-id" class="text-[10px] font-mono text-zinc-400 truncate">${identifiedIdLabel}</span>
                   </div>
                   <p id="identified-album-title" class="text-xs font-bold text-white truncate mt-0.5">${identifiedAlbum.title}</p>
                   <p class="text-[11px] text-zinc-400 truncate">${identifiedAlbum.artist}${identifiedAlbum.year ? ' · ' + identifiedAlbum.year : ''}</p>
                 </div>
                 <div class="flex items-center gap-1 text-[11px] font-semibold text-amber-400 shrink-0 pl-1">
-                  <span>Story</span>
+                  <span>${t("storyBtn")}</span>
                   <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 </div>
               </button>
             ` : ''}
-            ${renderLookupChatCard()}
           </div>
         </div>
       `;
@@ -9188,7 +9268,7 @@
                   <div class="p-3.5 rounded-xl bg-zinc-950/90 border border-amber-400/40 space-y-2.5">
                     <div class="flex items-center justify-between">
                       <span class="text-xs font-semibold text-amber-400">Connect Your Discogs Account</span>
-                      <button type="button" id="close-discogs-connect-btn" class="text-[11px] text-zinc-400 hover:text-white">Close</button>
+                      <button type="button" id="close-discogs-connect-btn" class="text-[11px] text-zinc-400 hover:text-white">${t("close")}</button>
                     </div>
                     <p class="text-[11px] text-zinc-400 leading-relaxed">
                       Paste your Personal Access Token from <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener noreferrer" class="text-amber-400 underline font-medium">discogs.com/settings/developers</a> (click <span class="text-zinc-200 font-medium">Generate new token</span>) to sync with your own Discogs account:
@@ -9199,7 +9279,7 @@
                     </form>
                     <button type="button" class="discogs-oauth-start-btn w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">
                       <i data-lucide="log-in" class="w-3.5 h-3.5 text-amber-400"></i>
-                      <span>Or Sign in with Discogs OAuth</span>
+                      <span>${t("connectOAuth")}</span>
                     </button>
                   </div>
                 ` : ''}
@@ -9255,7 +9335,7 @@
                 ${!inCrate ? `
                   <button type="button" id="shared-banner-add-shelf-btn" class="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
                     <i data-lucide="plus" class="w-3 h-3"></i>
-                    <span>Add to My Shelf</span>
+                    <span>${t("addToMyShelf")}</span>
                   </button>
                 ` : `<span class="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300"><i data-lucide="check" class="w-3 h-3"></i> Saved on your shelf</span>`}
               </div>
@@ -9333,11 +9413,11 @@
                 ${renderVinylRatingControl(album.id, false)}
                 <button type="button" id="story-copy-link-btn" data-share-link-album="${album.id}" title="Copy direct link to open this album in Endgroove" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-zinc-200 transition shrink-0">
                   <i data-lucide="link-2" class="w-3 h-3 text-amber-400"></i>
-                  <span>Link</span>
+                  <span>${t("linkBtn")}</span>
                 </button>
                 <button type="button" id="story-share-social-btn" data-share-story-album="${album.id}" title="Share album to Social tab" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-amber-400 transition shrink-0">
                   <i data-lucide="share-2" class="w-3 h-3"></i>
-                  <span>Share</span>
+                  <span>${t("shareBtn")}</span>
                 </button>
               </div>
             </div>
@@ -9415,7 +9495,7 @@
               <button type="submit" id="identity-token-submit-btn" ${state.authBusy ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition shadow-sm">
                 ${state.authBusy ? 'Working…' : (isInvite ? 'Accept Invite & Sign In' : 'Save New Password')}
               </button>
-              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">Back to Sign In</button>
+              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">${t("backToSignIn")}</button>
             </form>
           </div>
         `;
@@ -9432,7 +9512,7 @@
           <div class="space-y-2">
             <button type="button" data-auth-provider="apple" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-apple w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
-              <span>Continue with Apple</span>
+              <span>${t("continueApple")}</span>
             </button>
             <button type="button" data-auth-provider="google" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-google w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -9445,7 +9525,7 @@
             </button>
             <button type="button" data-auth-provider="facebook" ${state.authBusy ? 'disabled' : ''} class="auth-social-btn auth-btn-facebook w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-semibold transition ${state.authBusy ? 'opacity-65 cursor-wait' : 'cursor-pointer'}">
               <svg class="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-              <span>Continue with Facebook</span>
+              <span>${t("continueFacebook")}</span>
             </button>
           </div>
 
@@ -9457,8 +9537,8 @@
 
           <!-- Sign In / Create Account mode switcher -->
           <div class="grid grid-cols-2 p-0.5 rounded-xl bg-zinc-950/80 border border-zinc-800">
-            <button type="button" data-auth-mode="signin" class="auth-mode-btn py-1.5 text-[11px] font-semibold rounded-lg transition ${!isSignUp ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">Sign In</button>
-            <button type="button" data-auth-mode="signup" class="auth-mode-btn py-1.5 text-[11px] font-semibold rounded-lg transition ${isSignUp ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">Create Account</button>
+            <button type="button" data-auth-mode="signin" class="auth-mode-btn py-1.5 text-[11px] font-semibold rounded-lg transition ${!isSignUp ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">${t("signIn")}</button>
+            <button type="button" data-auth-mode="signup" class="auth-mode-btn py-1.5 text-[11px] font-semibold rounded-lg transition ${isSignUp ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">${t("createAccount")}</button>
           </div>
 
           <form id="email-auth-form" class="space-y-2">
@@ -9476,7 +9556,7 @@
               <div>
                 <div class="flex items-center justify-between mb-1">
                   <label for="auth-password-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Password ${isSignUp ? '(min 8 chars)' : ''}</label>
-                  ${!isSignUp ? `<button type="button" id="auth-forgot-password-btn" class="text-[10px] font-semibold text-amber-400 hover:underline">Forgot password?</button>` : ''}
+                  ${!isSignUp ? `<button type="button" id="auth-forgot-password-btn" class="text-[10px] font-semibold text-amber-400 hover:underline">${t("forgotPassword")}</button>` : ''}
                 </div>
                 <input id="auth-password-input" type="password" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" value="${(state.authPasswordDraft || '').replace(/"/g, '&quot;')}" placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
               </div>
@@ -9488,7 +9568,7 @@
               ${state.authBusy ? 'Working…' : (isRecover ? 'Send Password Reset Email' : (isSignUp ? 'Create Account with Email' : 'Sign In with Email'))}
             </button>
             ${isRecover ? `
-              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">Back to Sign In</button>
+              <button type="button" data-auth-mode="signin" class="auth-mode-btn w-full py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition">${t("backToSignIn")}</button>
             ` : ''}
           </form>
 
@@ -9504,7 +9584,7 @@
                 <button type="button" id="preview-social-signin-btn" data-preview-provider="${state.authProviderNotice.provider}" class="flex-1 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
                   Preview ${state.authProviderNotice.label} Sign-In
                 </button>
-                <button type="button" id="dismiss-provider-notice-btn" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300">Dismiss</button>
+                <button type="button" id="dismiss-provider-notice-btn" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300">${t("dismiss")}</button>
               </div>
             </div>
           ` : ''}
@@ -9521,7 +9601,7 @@
         <form id="profile-edit-form" class="mt-3 pt-3 border-t border-zinc-800/80 space-y-3">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-white">Edit Nickname &amp; Avatar</span>
-            <button type="button" id="cancel-profile-edit-btn" class="text-[11px] text-zinc-400 hover:text-white">Cancel</button>
+            <button type="button" id="cancel-profile-edit-btn" class="text-[11px] text-zinc-400 hover:text-white">${t("cancel")}</button>
           </div>
 
           <div class="flex items-center gap-3">
@@ -9530,11 +9610,11 @@
               <div class="flex items-center gap-1.5 flex-wrap">
                 <label for="avatar-upload-input" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
                   <i data-lucide="camera" class="w-3 h-3 text-amber-400"></i>
-                  <span>Upload Photo</span>
+                  <span>${t("uploadPhoto")}</span>
                 </label>
                 <input id="avatar-upload-input" type="file" accept="image/*" class="hidden" />
                 ${draftAvatar ? `
-                  <button type="button" id="clear-avatar-btn" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-400">Remove</button>
+                  <button type="button" id="clear-avatar-btn" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-400">${t("remove")}</button>
                 ` : ''}
               </div>
               <p class="text-[10px] text-zinc-500">Or pick a vinyl collector badge below</p>
@@ -9704,7 +9784,7 @@
               </button>
               <button type="button" id="share-modal-native-btn" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-zinc-100 transition">
                 <i data-lucide="share" class="w-4 h-4 text-amber-400"></i>
-                <span>More / iPhone</span>
+                <span>${t("moreIphone")}</span>
               </button>
             </div>
 
@@ -9726,7 +9806,7 @@
               </button>
               <button type="button" id="share-modal-ig-download-btn" title="Download Instagram Story PNG card" class="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-[11.5px] font-semibold text-zinc-300 transition shrink-0">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                <span>Card PNG</span>
+                <span>${t("cardPng")}</span>
               </button>
             </div>
           </div>
@@ -9778,7 +9858,7 @@
                 </a>
                 <button type="button" id="feedback-copy-email-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">
                   <i data-lucide="copy" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Copy Email Text</span>
+                  <span>${t("copyEmailText")}</span>
                 </button>
               ` : ""}
 
@@ -9812,11 +9892,11 @@
             <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/60 border border-zinc-800" role="tablist" aria-label="Feedback category">
               <button type="button" data-feedback-type="suggestion" role="tab" aria-selected="${!isBug ? "true" : "false"}" class="feedback-type-btn inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${!isBug ? "bg-amber-400 text-zinc-950 shadow-sm" : "text-zinc-400 hover:text-zinc-200"}">
                 <i data-lucide="lightbulb" class="w-3.5 h-3.5"></i>
-                <span>Suggestion</span>
+                <span>${t("suggestion")}</span>
               </button>
               <button type="button" data-feedback-type="bug" role="tab" aria-selected="${isBug ? "true" : "false"}" class="feedback-type-btn inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition ${isBug ? "bg-amber-400 text-zinc-950 shadow-sm" : "text-zinc-400 hover:text-zinc-200"}">
                 <i data-lucide="bug" class="w-3.5 h-3.5"></i>
-                <span>Report a Bug</span>
+                <span>${t("reportBug")}</span>
               </button>
             </div>
 
@@ -9868,12 +9948,12 @@
                 ${ghUrl ? `
                   <a id="feedback-open-github-btn" href="${ghUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
                     <i data-lucide="external-link" class="w-3.5 h-3.5 text-zinc-400"></i>
-                    <span>GitHub</span>
+                    <span>${t("githubBtn")}</span>
                   </a>
                 ` : `
                   <button type="button" id="feedback-open-github-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
                     <i data-lucide="external-link" class="w-3.5 h-3.5 text-zinc-400"></i>
-                    <span>GitHub</span>
+                    <span>${t("githubBtn")}</span>
                   </button>
                 `}
                 <button type="button" id="feedback-copy-btn" class="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition shrink-0">
@@ -10156,7 +10236,7 @@
                 ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
               </div>
               <button type="button" id="shelf-crate-open-btn" data-open-record="${active.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition shrink-0">
-                <span>Open Record</span>
+                <span>${t("openRecord")}</span>
                 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
               </button>
             </div>
@@ -10315,11 +10395,11 @@
             <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
               <button type="button" data-shelf-view="list" aria-label="List view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="list" class="w-3.5 h-3.5"></i>
-                <span>List View</span>
+                <span>${t("listView")}</span>
               </button>
               <button type="button" data-shelf-view="crate" aria-label="Crate view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i>
-                <span>3D Crate</span>
+                <span>${t("crateView")}</span>
               </button>
             </div>
           ` : ''}
@@ -10334,7 +10414,7 @@
                   <i data-lucide="disc-3" class="w-4 h-4 text-amber-400"></i>
                   <span class="text-xs font-bold text-white">Connect or Import from Discogs</span>
                 </div>
-                <button type="button" id="close-discogs-connect-btn" class="text-[11px] text-zinc-400 hover:text-white">Close</button>
+                <button type="button" id="close-discogs-connect-btn" class="text-[11px] text-zinc-400 hover:text-white">${t("close")}</button>
               </div>
               <div class="space-y-2">
                 <p class="text-[11px] text-zinc-300 font-medium">1. Connect with Your Discogs Personal Access Token (Key)</p>
@@ -10347,7 +10427,7 @@
                 </form>
                 <button type="button" class="discogs-oauth-start-btn w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
                   <i data-lucide="log-in" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Or Sign in with Discogs OAuth</span>
+                  <span>${t("connectOAuth")}</span>
                 </button>
               </div>
               <div class="pt-2 border-t border-zinc-800 space-y-1.5">
@@ -10394,7 +10474,7 @@
                 ${state.crateIds.length > 0 ? `
                   <button type="button" id="auto-assign-crates-btn" title="Automatically assign uncrated albums into genre crates" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-amber-400/30 text-[11px] font-medium text-amber-300 transition">
                     <i data-lucide="wand-2" class="w-3 h-3"></i>
-                    <span>Auto-Assign</span>
+                    <span>${t("autoAssign")}</span>
                   </button>
                 ` : ''}
                 <button type="button" id="toggle-new-crate-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-amber-400 transition">
@@ -10414,7 +10494,7 @@
                   placeholder="e.g. Bebop, Funk Jazz, Ska, Dub…"
                   class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
                 />
-                <button type="submit" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">Create</button>
+                <button type="submit" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${t("create")}</button>
               </form>
               ${(() => {
                 const emptyCandidateCrates = state.crates.filter(c => (crateCounts[c.id] || 0) === 0);
@@ -10440,7 +10520,7 @@
 
             <div id="assigned-crates-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button type="button" data-crate-filter="all" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${state.activeCrateFilter === 'all' ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                <span>All</span>
+                <span>${t("allFilter")}</span>
                 <span class="text-[10px] opacity-80">${state.crateIds.length}</span>
               </button>
               ${state.crates.filter(c => (crateCounts[c.id] || 0) > 0 || state.activeCrateFilter === c.id).map(c => {
@@ -10454,7 +10534,7 @@
               }).join('')}
               ${(uncratedCount > 0 || state.activeCrateFilter === 'uncrated') ? `
                 <button type="button" data-crate-filter="uncrated" class="crate-filter-pill shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${state.activeCrateFilter === 'uncrated' ? 'crate-pill-active bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                  <span>Uncrated</span>
+                  <span>${t("uncrated")}</span>
                   <span class="text-[10px] opacity-80">${uncratedCount}</span>
                 </button>
               ` : ''}
@@ -10467,7 +10547,7 @@
                 </span>
                 <button type="button" id="delete-active-crate-btn" data-delete-crate="${activeCrateObj.id}" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-red-500/20 text-[10.5px] font-medium text-zinc-400 hover:text-red-300 transition shrink-0">
                   <i data-lucide="trash-2" class="w-3 h-3"></i>
-                  <span>Delete Crate</span>
+                  <span>${t("deleteCrate")}</span>
                 </button>
               </div>
             ` : ''}
@@ -10562,7 +10642,7 @@
                 </button>
                 <button type="button" id="empty-import-csv-btn" class="w-full px-4 py-2 rounded-full bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition inline-flex items-center justify-center gap-1.5">
                   <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Import Shelf from CSV</span>
+                  <span>${t("importCsv")}</span>
                 </button>
               </div>
             </div>
@@ -10870,7 +10950,7 @@
                   ${onMyShelf ? 'Saved' : '+ Shelf'}
                 </button>
                 <button type="button" id="friend-shelf-crate-open-btn" data-open-record="${active.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
-                  <span>Open Record</span>
+                  <span>${t("openRecord")}</span>
                   <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -11020,18 +11100,18 @@
               </div>
               <p class="text-[11px] text-zinc-400 mt-0.5">${viewing.bio || 'Public Endgroove collector'}</p>
             </div>
-            <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">Close</button>
+            <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">${t("close")}</button>
           </div>
 
           ${allIds.length > 0 ? `
             <div class="grid grid-cols-2 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-[11px] font-semibold">
               <button type="button" id="friend-shelf-view-list-btn" data-friend-shelf-view="list" class="friend-shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition ${!isFriendCrateView ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="list" class="w-3.5 h-3.5"></i>
-                <span>List View</span>
+                <span>${t("listView")}</span>
               </button>
               <button type="button" id="friend-shelf-view-crate-btn" data-friend-shelf-view="crate" class="friend-shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition ${isFriendCrateView ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="disc-3" class="w-3.5 h-3.5"></i>
-                <span>3D Crate</span>
+                <span>${t("crateView")}</span>
               </button>
             </div>
           ` : ''}
@@ -11060,7 +11140,7 @@
               <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 ${hasCrateMapping ? `
                   <button type="button" data-friend-crate-filter="all" class="friend-crate-filter-pill shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-medium transition ${state.friendShelfCrateFilter === 'all' ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/70 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                    <span>All</span>
+                    <span>${t("allFilter")}</span>
                     <span class="text-[9.5px] opacity-80">${allIds.length}</span>
                   </button>
                   ${availableCrates.map(cn => {
@@ -11073,7 +11153,7 @@
                     `;
                   }).join('')}
                   <button type="button" data-friend-crate-filter="uncrated" class="friend-crate-filter-pill shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-medium transition ${state.friendShelfCrateFilter === 'uncrated' ? 'bg-amber-400 border-amber-400 text-zinc-950 font-semibold' : 'bg-zinc-950/70 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                    <span>Uncrated</span>
+                    <span>${t("uncrated")}</span>
                     <span class="text-[9.5px] opacity-80">${uncratedCount}</span>
                   </button>
                 ` : availableCrates.map(cn => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${cn}</span>`).join('')}
@@ -11122,7 +11202,7 @@
             <div class="flex items-center justify-between text-[10.5px] text-zinc-400 px-0.5">
               <span>Showing <strong class="text-zinc-200">${filteredAlbums.length}</strong> of ${allIds.length} ${allIds.length === 1 ? 'record' : 'records'}</span>
               ${hasActiveFilters ? `
-                <button type="button" id="friend-shelf-reset-btn" class="text-amber-400 hover:text-amber-300 font-semibold">Reset</button>
+                <button type="button" id="friend-shelf-reset-btn" class="text-amber-400 hover:text-amber-300 font-semibold">${t("reset")}</button>
               ` : ''}
             </div>
           </div>
@@ -11156,7 +11236,7 @@
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" id="network-invite-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
                 <i data-lucide="user-plus" class="w-3 h-3"></i>
-                <span>Invite</span>
+                <span>${t("inviteBtn")}</span>
               </button>
               <button type="button" id="social-privacy-shortcut" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition ${state.profilePublic ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300 hover:border-amber-400/50'}">
                 <i data-lucide="${state.profilePublic ? 'globe' : 'lock'}" class="w-3 h-3"></i>
@@ -11183,11 +11263,11 @@
               <div id="social-feed-actions" class="flex items-center justify-between gap-2">
                 <button type="button" id="social-jump-latest-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-200 transition">
                   <i data-lucide="arrow-up" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Latest</span>
+                  <span>${t("latestBtn")}</span>
                 </button>
                 <button type="button" id="social-clear-feed-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  <span>Clear feed</span>
+                  <span>${t("clearFeed")}</span>
                 </button>
               </div>
             ` : ''}
@@ -11231,8 +11311,8 @@
                       <form class="edit-post-form space-y-2" data-edit-post-form="${post.id}">
                         <textarea maxlength="280" rows="2" class="edit-post-note-input w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-amber-400/60 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 resize-none" placeholder="Update your note...">${escapeStoryText(state.editingPostNote || "")}</textarea>
                         <div class="flex items-center justify-end gap-1.5">
-                          <button type="button" class="cancel-edit-post-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-300 transition">Cancel</button>
-                          <button type="submit" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Save</button>
+                          <button type="button" class="cancel-edit-post-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-300 transition">${t("cancel")}</button>
+                          <button type="submit" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">${t("save")}</button>
                         </div>
                       </form>
                     ` : (post.note ? `<p class="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">${escapeStoryText(post.note)}</p>` : '')}
@@ -11264,7 +11344,7 @@
                 <div class="pt-1 flex justify-center">
                   <button type="button" id="social-scroll-top-btn" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 transition">
                     <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
-                    <span>Jump to latest</span>
+                    <span>${t("jumpToLatest")}</span>
                   </button>
                 </div>
               ` : ''}
@@ -11374,8 +11454,8 @@
                 </div>
                 ${state.authUser ? `
                   <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" id="settings-edit-profile-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-amber-400 transition">Edit</button>
-                    <button type="button" id="settings-sign-out-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 transition">Sign Out</button>
+                    <button type="button" id="settings-edit-profile-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-amber-400 transition">${t("edit")}</button>
+                    <button type="button" id="settings-sign-out-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 transition">${t("signOut")}</button>
                   </div>
                 ` : `
                   <button type="button" id="settings-open-auth-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-zinc-950 transition">
@@ -11483,7 +11563,7 @@
 
                 <button type="button" class="discogs-oauth-start-btn w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">
                   <i data-lucide="log-in" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Or Sign in with Discogs OAuth</span>
+                  <span>${t("connectOAuth")}</span>
                 </button>
               `}
             </div>
@@ -11671,11 +11751,11 @@
               <div class="grid grid-cols-2 gap-2 pt-0.5">
                 <button type="button" id="open-feedback-bug-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
                   <i data-lucide="bug" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Report a Bug</span>
+                  <span>${t("reportBug")}</span>
                 </button>
                 <button type="button" id="open-feedback-suggestion-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
                   <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>Send Suggestion</span>
+                  <span>${t("sendSuggestion")}</span>
                 </button>
               </div>
             </div>
@@ -11708,12 +11788,12 @@
                   <!-- App Version & Release Notes -->
                   <div id="settings-version-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
                     <div class="flex items-center justify-between gap-2">
-                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Version</span>
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("versionTitle")}</span>
                       <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">v${APP_VERSION}</span>
                     </div>
                     <details id="settings-changelog-details" class="group">
                       <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200 transition">
-                        <span>Release Notes</span>
+                        <span>${t("releaseNotes")}</span>
                         <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-amber-400 transition group-open:rotate-180"></i>
                       </summary>
                       <div class="mt-2 pt-2 border-t border-zinc-800/80 space-y-2.5">
@@ -11765,7 +11845,7 @@
                     </p>
                     <form id="github-repo-form" class="flex items-center gap-2">
                       <input id="github-repo-input" type="text" value="${(state.githubRepoDraft || state.githubRepoUrl || BUILD_REPO_URL || '').replace(/"/g, '&quot;')}" placeholder="owner/endgroove or https://github.com/..." class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                      <button type="submit" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">Save</button>
+                      <button type="submit" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">${t("save")}</button>
                     </form>
                   </div>
                 </div>
@@ -11896,6 +11976,10 @@
         });
       }
 
+      const clearLookupContextBtn = document.getElementById("clear-lookup-context-btn");
+      if (clearLookupContextBtn) {
+        clearLookupContextBtn.addEventListener("click", () => clearLookupContext());
+      }
       const clearPhoto = document.getElementById("clear-custom-photo");
       if (clearPhoto) {
         clearPhoto.addEventListener("click", () => {

@@ -6180,15 +6180,15 @@ test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays
 });
 
 test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed supports editing and deleting own posts (client & social.mjs)", async () => {
-  // 1. Lookup tab uses camera icon and top Scan button uses search icon (swapped)
+  // 1. Lookup tab uses scan-search icon and top Scan button uses scan ([-]) icon
   assert.ok(
     INDEX_HTML.includes('data-tab="scan"') &&
-    /data-tab="scan"[^>]*>[\s\S]*?data-lucide="camera"/.test(INDEX_HTML),
-    "Lookup bottom nav tab must use camera icon"
+    /data-tab="scan"[^>]*>[\s\S]*?data-lucide="scan-search"/.test(INDEX_HTML),
+    "Lookup bottom nav tab must use scan-search icon"
   );
   assert.ok(
-    /data-lucide="search"[^>]*><\/i>\s*<span>Scan<\/span>/.test(INDEX_HTML),
-    "Top Scan button must use search icon"
+    /data-lucide="scan"[^>]*><\/i>\s*<span>\$\{t\("scanMode"\)\}<\/span>/.test(INDEX_HTML),
+    "Top Scan button must use scan ([-]) icon with translated label"
   );
 
   // 2. Network header includes Invite button and owned posts expose Edit/Delete controls
@@ -6306,7 +6306,10 @@ test("87. Usage tips moved to Settings with mode switcher and rotating tip card,
   `);
   const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(!scanHtml.includes('id="lookup-tips-card"'), "Tips card must no longer clutter Lookup tab");
-  assert.ok(scanHtml.includes('id="lookup-chat-card"'), "Record Chat card must occupy freed Lookup space");
+  assert.ok(!scanHtml.includes('id="lookup-chat-card"'), "Record Chat card must not clutter Scan mode");
+  evalInApp(`state.scanMode = "search"; render();`);
+  const searchHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(searchHtml.includes('id="lookup-chat-card"'), "Record Chat card must render inside Search tab");
 });
 
 test("88. Community rename, Feed Clear & Jump to Latest controls, and ownership-safe social.mjs clear action", async () => {
@@ -6475,7 +6478,7 @@ test("91. YouTube streaming option supports single track and full album URLs acr
 
 test("92. App version 0.0.1 is tracked in package.json, stamped into index.html, and displayed in Settings", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.0.1");
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   const { evalInApp } = createClientHarness();
   const res = evalInApp(`
     (() => {
@@ -6486,13 +6489,13 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
         version: APP_VERSION,
         hasBadge: settingsHtml.includes('id="app-version-badge"'),
         hasVersionCard: settingsHtml.includes('id="settings-version-card"'),
-        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v0.0.1<"),
+        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v" + APP_VERSION + "<"),
         hasChangelog: settingsHtml.includes('id="settings-changelog-details"') && settingsHtml.includes("Release Notes"),
         changelogHasYt: settingsHtml.includes("YouTube as a streaming option")
       };
     })()
   `);
-  assert.equal(res.version, "0.0.1");
+  assert.equal(res.version, pkg.version);
   assert.equal(res.hasBadge, true);
   assert.equal(res.hasVersionCard, true);
   assert.equal(res.hasVersionValue, true);
@@ -6560,6 +6563,7 @@ test("94. Record Chat supports scrolling, voice controls, user AI credentials in
         { role: "user", text: "Recommend a modal jazz LP" },
         { role: "assistant", text: "Try 'Miles Davis - Kind of Blue' for classic modal jazz." }
       ];
+      state.scanMode = "search";
       state.chatExpanded = false;
       render();
       const scanHtml = document.getElementById("app-viewport").innerHTML;
@@ -6620,5 +6624,62 @@ test("94. Record Chat supports scrolling, voice controls, user AI credentials in
     assert.ok(data.reply.includes("Blue Train"));
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test("95. Lookup context Clear button resets photo/errors/search/chat and all 8 languages translate updated buttons", async () => {
+  const { evalInApp } = createClientHarness();
+
+  // Populate lookup context across photo, errors, search, identified album, and chat
+  evalInApp(`
+    state.activeTab = "scan";
+    state.customPhotoUrl = "data:image/png;base64,iVBORw0KGgo=";
+    state.customPhotoBase64 = "iVBORw0KGgo=";
+    state.lastIdentifiedAlbumId = "kind-of-blue";
+    state.scanError = { title: "Err", message: "Msg" };
+    state.soundError = "No match";
+    state.manualLookupQuery = "Blue Note";
+    state.searchArtist = "Miles Davis";
+    state.barcodeQuery = "074640816314";
+    state.manualLookupResults = [{ id: "1", title: "Kind of Blue", artist: "Miles Davis" }];
+    state.chatMessages = [{ role: "user", text: "jazz lp" }];
+    render();
+  `);
+  const htmlWithCtx = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(htmlWithCtx.includes('id="clear-lookup-context-btn"'), "Clear lookup context button should appear when context exists");
+
+  evalInApp(`clearLookupContext();`);
+  const cleared = evalInApp(`({
+    photo: state.customPhotoUrl,
+    id: state.lastIdentifiedAlbumId,
+    scanErr: state.scanError,
+    soundErr: state.soundError,
+    query: state.manualLookupQuery,
+    artist: state.searchArtist,
+    barcode: state.barcodeQuery,
+    results: state.manualLookupResults.length,
+    chat: state.chatMessages.length
+  })`);
+  assert.deepEqual(JSON.parse(JSON.stringify(cleared)), {
+    photo: null,
+    id: null,
+    scanErr: null,
+    soundErr: null,
+    query: "",
+    artist: "",
+    barcode: "",
+    results: 0,
+    chat: 0
+  });
+  const htmlCleared = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!htmlCleared.includes('id="clear-lookup-context-btn"'), "Clear button hides once context is empty");
+
+  // Verify translations across all 8 languages for key buttons
+  for (const lang of ["en", "ru", "es", "fr", "de", "it", "pt", "ja"]) {
+    const sample = evalInApp(`(function(){ state.language = "${lang}"; return [t("scanMode"), t("uploadMode"), t("listenMode"), t("clearContext"), t("listView"), t("crateView"), t("shareBtn"), t("cancel"), t("save"), t("versionTitle"), t("releaseNotes")]; })()`);
+    assert.ok(sample.every(s => typeof s === "string" && s.length > 0), "Missing translations for " + lang);
+    if (lang !== "en") {
+      assert.notEqual(sample[3], "Clear", "clearContext should be translated for " + lang);
+    }
   }
 });
