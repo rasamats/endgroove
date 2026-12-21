@@ -6835,3 +6835,11 @@ test("101. Pressing is the default tab in the Record section", () => {
     "No record-open flow should reset storySection back to story"
   );
 });
+
+test("102. Bottom navigation bar places Record before Lookup", () => {
+  const storyTabIdx = INDEX_HTML.indexOf('data-tab="story"');
+  const scanTabIdx = INDEX_HTML.indexOf('data-tab="scan"');
+  const crateTabIdx = INDEX_HTML.indexOf('data-tab="crate"');
+  assert.ok(storyTabIdx !== -1 && scanTabIdx !== -1 && crateTabIdx !== -1, "All main nav tabs should exist");
+  assert.ok(storyTabIdx < scanTabIdx && scanTabIdx < crateTabIdx, "Order should be Record -> Lookup -> My Shelf");
+});
