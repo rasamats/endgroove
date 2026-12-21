@@ -641,6 +641,7 @@
   </div>
 
   <script>
+    const APP_VERSION = "0.0.1";
     const BUILD_COMMIT_SHA = "336c1d37a9f599bb6d36f76e2bf67e68e07cb120";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
@@ -685,9 +686,20 @@
         groupHoverText: "group-hover:text-sky-300",
         hoverBorder: "hover:border-sky-400/40",
         iconClass: "text-sky-400"
+      },
+      youtube: {
+        id: "youtube",
+        name: "YouTube",
+        dotClass: "bg-red-400",
+        pillClass: "bg-red-500/20 hover:bg-red-500/30 border-red-400/35 text-red-200",
+        badgeClass: "bg-red-500/15 text-red-300",
+        hoverText: "hover:text-red-300",
+        groupHoverText: "group-hover:text-red-300",
+        hoverBorder: "hover:border-red-400/40",
+        iconClass: "text-red-400"
       }
     };
-    const SERVICE_ORDER = ["apple", "spotify", "tidal"];
+    const SERVICE_ORDER = ["apple", "spotify", "tidal", "youtube"];
 
     const BUNDLED_LANGS = ["en", "ru", "es", "fr", "de", "it", "pt", "ja"];
     const SYSTEM_LANG_CATALOG = [
@@ -1109,7 +1121,7 @@
       sharedAlbumLoading: false,
       shareModal: null, // { albumId, note, url, shareId, loading, copied, igGenerating, igNotice, postingToFeed }
       storySection: "story", // 'story' | 'personnel' | 'pressing' | 'discogs'
-      streamingService: "apple", // 'apple' | 'spotify' | 'tidal'
+      streamingService: "apple", // 'apple' | 'spotify' | 'tidal' | 'youtube'
       themeMode: "auto", // 'day' | 'night' | 'auto'
       language: "auto", // 'auto' or any ISO client system language code
       langQuery: "",
@@ -3795,6 +3807,9 @@
       if (state.streamingService === "tidal") {
         return `https://listen.tidal.com/search?q=${q}`;
       }
+      if (state.streamingService === "youtube") {
+        return `https://www.youtube.com/results?search_query=${q}`;
+      }
       return `https://music.apple.com/us/search?term=${q}`;
     }
 
@@ -3804,6 +3819,9 @@
       }
       if ((state.streamingService === "spotify" || state.streamingService === "tidal") && crossStreamResolved[state.streamingService].albums[album.id]) {
         return crossStreamResolved[state.streamingService].albums[album.id];
+      }
+      if (state.streamingService === "youtube") {
+        return streamingSearchUrl(`${album.artist} ${album.title} full album`);
       }
       return streamingSearchUrl(`${album.artist} ${album.title}`);
     }
@@ -3847,6 +3865,9 @@
       if (state.streamingService === "apple") {
         const resolved = appleResolved.albums[normKey(`${sim.artist} ${sim.title}`)];
         if (resolved) return resolved;
+      }
+      if (state.streamingService === "youtube") {
+        return streamingSearchUrl(`${sim.artist} ${sim.title} full album`);
       }
       return streamingSearchUrl(`${sim.artist} ${sim.title}`);
     }
@@ -8811,15 +8832,15 @@
             </div>
 
             <!-- Streaming Service Switcher -->
-            <div class="mt-3.5 flex items-center justify-between gap-2 p-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-              <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pl-2 shrink-0">${t("streamVia")}</span>
-              <div class="grid grid-cols-3 gap-1 flex-1">
+            <div class="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pl-1.5 sm:pl-2 shrink-0">${t("streamVia")}</span>
+              <div class="grid grid-cols-4 gap-1 flex-1">
                 ${SERVICE_ORDER.map(id => {
                   const cfg = STREAMING_SERVICES[id];
                   const active = state.streamingService === id;
                   return `
-                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <span class="w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
+                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10.5px] font-medium transition min-w-0 ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
                       <span class="truncate">${id === 'apple' ? 'Apple' : cfg.name}</span>
                     </button>
                   `;
@@ -10838,14 +10859,14 @@
                 <i data-lucide="music" class="w-4 h-4 text-amber-400"></i>
                 <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("defaultStreaming")}</span>
               </div>
-              <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+              <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
                 ${SERVICE_ORDER.map(id => {
                   const cfg = STREAMING_SERVICES[id];
                   const active = state.streamingService === id;
                   return `
-                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <span class="w-1.5 h-1.5 rounded-full ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
-                      <span>${id === 'apple' ? 'Apple' : cfg.name}</span>
+                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-medium transition min-w-0 ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dotClass} ${active ? 'opacity-100' : 'opacity-45'}"></span>
+                      <span class="truncate">${id === 'apple' ? 'Apple' : cfg.name}</span>
                     </button>
                   `;
                 }).join('')}
@@ -11039,7 +11060,10 @@
                       <p class="text-xs font-bold text-white">Endgroove</p>
                       <p class="text-[11px] text-zinc-400">Vinyl scanner, liner notes &amp; Discogs companion</p>
                     </div>
-                    <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300 shrink-0">${shaShort}</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">v${APP_VERSION}</span>
+                      <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300">${shaShort}</span>
+                    </div>
                   </div>
 
                   <!-- Build Commit SHA-1 -->

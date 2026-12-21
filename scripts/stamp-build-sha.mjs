@@ -51,6 +51,17 @@ export function buildCommitUrl(repoUrl, sha) {
   return `${cleanRepo}/commit/${lowerSha}`;
 }
 
+function readPackageJsonVersion(targetHtmlPath) {
+  try {
+    const pkgPath = path.join(path.dirname(targetHtmlPath), "package.json");
+    if (!fs.existsSync(pkgPath)) return "";
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    return pkg && typeof pkg.version === "string" ? pkg.version.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 function readPackageJsonRepo(targetHtmlPath) {
   try {
     const pkgPath = path.join(path.dirname(targetHtmlPath), "package.json");
@@ -140,7 +151,8 @@ export function resolveCommitInfo(targetHtmlPath = DEFAULT_HTML) {
     .replace(/const BUILD_COMMIT_SHA = "[^"]*";/, 'const BUILD_COMMIT_SHA = "";')
     .replace(/const BUILD_COMMIT_SOURCE = "[^"]*";/, 'const BUILD_COMMIT_SOURCE = "";')
     .replace(/const BUILD_COMMIT_URL = "[^"]*";/, 'const BUILD_COMMIT_URL = "";')
-    .replace(/const BUILD_REPO_URL = "[^"]*";/, 'const BUILD_REPO_URL = "";');
+    .replace(/const BUILD_REPO_URL = "[^"]*";/, 'const BUILD_REPO_URL = "";')
+    .replace(/const APP_VERSION = "[^"]*";/, 'const APP_VERSION = "";');
   const fallbackSha = crypto.createHash("sha1").update(normalized).digest("hex");
   return { sha: fallbackSha, source: "build", repoUrl, commitUrl: "" };
 }
@@ -167,11 +179,18 @@ export function stampBuildSha(targetHtmlPath = DEFAULT_HTML) {
       `const BUILD_REPO_URL = "${repoUrl}";`
     );
   }
+  const version = readPackageJsonVersion(targetHtmlPath);
+  if (version && /const APP_VERSION = "[^"]*";/.test(updated)) {
+    updated = updated.replace(
+      /const APP_VERSION = "[^"]*";/,
+      `const APP_VERSION = "${version}";`
+    );
+  }
 
   if (updated !== html) {
     fs.writeFileSync(targetHtmlPath, updated, "utf8");
   }
-  return { sha, source, repoUrl, commitUrl };
+  return { sha, source, repoUrl, commitUrl, version };
 }
 
 const invokedDirectly =

@@ -6442,3 +6442,57 @@ test("90. On-device BarcodeDetector runs before server AI in barcode mode and av
   assert.equal(res.barcodeQuery, "074640816322", "Must save decoded barcode");
   assert.equal(res.scanMode, "search", "Must show Discogs barcode results in Search");
 });
+
+test("91. YouTube streaming option supports single track and full album URLs across Record and Settings", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`
+    (() => {
+      const album = { id: "yt1", title: "Kind of Blue", artist: "Miles Davis", year: 1959, label: "Columbia", tracks: [{ title: "So What" }] };
+      ALBUMS["yt1"] = album;
+      state.crateIds = ["yt1"];
+      state.selectedAlbumId = "yt1";
+      state.streamingService = "youtube";
+      state.activeTab = "story";
+      render();
+      const recordHtml = document.getElementById("app-viewport").innerHTML;
+      state.activeTab = "settings";
+      render();
+      const settingsHtml = document.getElementById("app-viewport").innerHTML;
+      return {
+        hasService: Boolean(STREAMING_SERVICES.youtube),
+        order: SERVICE_ORDER.slice(),
+        albumUrl: streamingAlbumUrl(album),
+        trackUrl: streamingTrackUrl(album, "So What"),
+        recordHasBtn: recordHtml.includes('data-stream-service="youtube"'),
+        settingsHasBtn: settingsHtml.includes('data-stream-service="youtube"')
+      };
+    })()
+  `);
+  assert.equal(res.hasService, true);
+  assert.ok(res.order.includes("youtube"));
+  assert.equal(res.albumUrl, "https://www.youtube.com/results?search_query=Miles%20Davis%20Kind%20of%20Blue%20full%20album");
+  assert.equal(res.trackUrl, "https://www.youtube.com/results?search_query=Miles%20Davis%20So%20What");
+  assert.equal(res.recordHasBtn, true);
+  assert.equal(res.settingsHasBtn, true);
+});
+
+test("92. App version 0.0.1 is tracked in package.json, stamped into index.html, and displayed in Settings", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+  assert.equal(pkg.version, "0.0.1");
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`
+    (() => {
+      state.activeTab = "settings";
+      render();
+      const settingsHtml = document.getElementById("app-viewport").innerHTML;
+      return {
+        version: APP_VERSION,
+        hasBadge: settingsHtml.includes('id="app-version-badge"'),
+        hasVersionText: settingsHtml.includes(">v0.0.1<")
+      };
+    })()
+  `);
+  assert.equal(res.version, "0.0.1");
+  assert.equal(res.hasBadge, true);
+  assert.equal(res.hasVersionText, true);
+});
