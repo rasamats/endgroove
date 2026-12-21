@@ -651,8 +651,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.0.2";
+    const APP_VERSION = "0.0.3";
     const APP_CHANGELOG = [
+      {
+        version: "0.0.3",
+        date: "2026-12-20",
+        notes: [
+          "Moved Pressing tab to the first position before Story in the Record section"
+        ]
+      },
       {
         version: "0.0.2",
         date: "2026-12-20",
@@ -9444,10 +9451,10 @@
           <div class="sticky top-0 z-20 px-5 py-3 bg-[#0c0c0f]/95 backdrop-blur-md">
             <div class="grid grid-cols-5 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[10.5px] font-medium gap-0.5">
               ${[
+                { id: "pressing", label: t("segPressing") },
                 { id: "story", label: t("segStory") },
                 { id: "personnel", label: t("segWhoPlays") },
                 { id: "tracks", label: t("segTracks") || "Tracks" },
-                { id: "pressing", label: t("segPressing") },
                 { id: "discogs", label: t("segDiscogs") }
               ].map(seg => `
                 <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 px-1 rounded-lg truncate transition ${state.storySection === seg.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">

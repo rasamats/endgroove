@@ -6138,11 +6138,12 @@ test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays
     render();
   `);
   const storyViewHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const idxPressing = storyViewHtml.indexOf('data-story-section="pressing"');
+  const idxStory = storyViewHtml.indexOf('data-story-section="story"');
   const idxPersonnel = storyViewHtml.indexOf('data-story-section="personnel"');
   const idxTracks = storyViewHtml.indexOf('data-story-section="tracks"');
-  const idxPressing = storyViewHtml.indexOf('data-story-section="pressing"');
-  assert.ok(idxPersonnel > -1 && idxTracks > -1 && idxPressing > -1, "Record section renders Who Plays, Tracks, and Pressing tabs");
-  assert.ok(idxPersonnel < idxTracks && idxTracks < idxPressing, "Tracks tab appears directly next to Who Plays (before Pressing)");
+  assert.ok(idxPressing > -1 && idxStory > -1 && idxPersonnel > -1 && idxTracks > -1, "Record section renders Pressing, Story, Who Plays, and Tracks tabs");
+  assert.ok(idxPressing < idxStory && idxStory < idxPersonnel && idxPersonnel < idxTracks, "Pressing is first before Story, and Tracks is directly next to Who Plays");
   assert.ok(!storyViewHtml.includes('id="album-latest-prices-card"'), "Latest prices moved out of Story tab");
   assert.ok(!storyViewHtml.includes('id="record-tracklist-section"'), "Tracklist moved out of Story tab");
 
