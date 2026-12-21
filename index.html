@@ -651,8 +651,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.4";
+    const APP_VERSION = "0.1.5";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.5",
+        date: "2026-12-20",
+        notes: [
+          "Fixed Community feed repopulating after Clear feed by persisting a per-user feedClearedAt timestamp across reloads and cloud syncs"
+        ]
+      },
       {
         version: "0.1.4",
         date: "2026-12-20",
@@ -1222,6 +1229,7 @@
       socialFilterFollowingOnly: false,
       following: [], // array of lowercase handles
       sharedFeed: [], // shared album posts
+      feedClearedAt: 0, // per-user watermark so cleared posts stay hidden
       editingPostId: null,
       editingPostNote: "",
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
@@ -1532,6 +1540,41 @@
       return false;
     }
 
+    function feedClearedAtKey(user) {
+      const clean = sanitizeUsername(user);
+      return clean ? `endgroove_feed_cleared_at_v1_${clean}` : "endgroove_feed_cleared_at_v1_guest";
+    }
+
+    function saveFeedClearedAtFor(user = state.currentUser, ts = state.feedClearedAt) {
+      const val = Math.max(0, Number(ts) || 0);
+      try {
+        if (val > 0) localStorage.setItem(feedClearedAtKey(user), String(val));
+        else localStorage.removeItem(feedClearedAtKey(user));
+      } catch (e) {}
+    }
+
+    function loadFeedClearedAtFor(user = state.currentUser, fallbackTs = 0) {
+      try {
+        const raw = localStorage.getItem(feedClearedAtKey(user));
+        if (raw) {
+          const n = Number(raw);
+          if (Number.isFinite(n) && n > 0) {
+            state.feedClearedAt = Math.max(n, Number(fallbackTs) || 0);
+            return state.feedClearedAt;
+          }
+        }
+      } catch (e) {}
+      state.feedClearedAt = Math.max(0, Number(fallbackTs) || 0);
+      return state.feedClearedAt;
+    }
+
+    function filterFeedForUser(posts) {
+      const list = Array.isArray(posts) ? posts.filter(Boolean) : [];
+      const cutoff = Math.max(0, Number(state.feedClearedAt) || 0);
+      if (cutoff <= 0) return list;
+      return list.filter(p => Number(p.createdAt || p.timestamp || 0) > cutoff);
+    }
+
     function loadLocalShelfFor(user) {
       try {
         loadDiscogsAuthLocal();
@@ -1557,8 +1600,9 @@
           if (Array.isArray(parsed.following)) {
             state.following = parsed.following.filter(Boolean);
           }
+          loadFeedClearedAtFor(user, parsed.feedClearedAt);
           if (Array.isArray(parsed.sharedFeed)) {
-            state.sharedFeed = parsed.sharedFeed;
+            state.sharedFeed = filterFeedForUser(parsed.sharedFeed);
           }
           if (parsed.streamingService && STREAMING_SERVICES[parsed.streamingService]) {
             state.streamingService = parsed.streamingService;
@@ -1570,6 +1614,7 @@
         // Ignore storage errors
       }
       loadShelfViewPrefsFor(user);
+      loadFeedClearedAtFor(user, 0);
       return false;
     }
 
@@ -1584,6 +1629,7 @@
         profilePublic: Boolean(state.profilePublic),
         following: state.following,
         sharedFeed: state.sharedFeed.slice(0, 50),
+        feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
         streamingService: state.streamingService,
         shelfViewPrefs: getShelfViewPrefs(),
         importedAlbums: compactMap,
@@ -6852,7 +6898,7 @@
           if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data.posts)) {
-              state.sharedFeed = data.posts;
+              state.sharedFeed = filterFeedForUser(data.posts);
               render();
             }
           }
@@ -7669,7 +7715,7 @@
           if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data.posts)) {
-              state.sharedFeed = data.posts.slice(0, 60);
+              state.sharedFeed = filterFeedForUser(data.posts).slice(0, 60);
               persistCrate();
               render();
             }
@@ -7709,7 +7755,7 @@
           if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data.posts)) {
-              state.sharedFeed = data.posts.slice(0, 60);
+              state.sharedFeed = filterFeedForUser(data.posts).slice(0, 60);
               persistCrate();
               render();
             }
@@ -7738,7 +7784,7 @@
         if (feedRes.ok) {
           const f = await feedRes.json();
           if (Array.isArray(f.posts)) {
-            state.sharedFeed = f.posts.slice(0, 60);
+            state.sharedFeed = filterFeedForUser(f.posts).slice(0, 60);
             changed = true;
           }
         }
@@ -12818,14 +12864,20 @@
               });
               if (res.ok) {
                 const data = await res.json().catch(() => ({}));
+                state.feedClearedAt = Date.now();
                 state.sharedFeed = [];
+                saveFeedClearedAtFor();
+                persistCrate();
                 showToast(data.removedCount ? `Cleared ${data.removedCount} post${data.removedCount === 1 ? '' : 's'}` : "Feed cleared");
                 render();
                 return;
               }
             } catch (err) {}
           }
+          state.feedClearedAt = Date.now();
           state.sharedFeed = [];
+          saveFeedClearedAtFor();
+          persistCrate();
           showToast("Feed cleared");
           render();
         });

@@ -6843,3 +6843,33 @@ test("102. Bottom navigation bar places Record before Lookup", () => {
   assert.ok(storyTabIdx !== -1 && scanTabIdx !== -1 && crateTabIdx !== -1, "All main nav tabs should exist");
   assert.ok(storyTabIdx < scanTabIdx && scanTabIdx < crateTabIdx, "Order should be Record -> Lookup -> My Shelf");
 });
+
+test("103. Cleared Community feed stays empty across reloads and cloud syncs", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    state.currentUser = "alice";
+    state.feedClearedAt = 5000;
+    saveFeedClearedAtFor("alice", 5000);
+    state.sharedFeed = [
+      { id: "old1", username: "bob", createdAt: 4000, albumTitle: "Old Post" },
+      { id: "old2", username: "alice", createdAt: 5000, albumTitle: "At Cutoff" },
+      { id: "new1", username: "bob", createdAt: 6000, albumTitle: "New Post" }
+    ];
+    saveLocalShelfFor("alice");
+    state.sharedFeed = [];
+    loadLocalShelfFor("alice");
+  `);
+  const afterReload = evalInApp(`state.sharedFeed.map(p => p.id)`);
+  assert.deepEqual(Array.from(afterReload), ["new1"], "Posts created at or before feedClearedAt must not reappear on reload");
+
+  const filtered = evalInApp(`filterFeedForUser([
+    { id: "old1", createdAt: 1000 },
+    { id: "old2", createdAt: 4999 },
+    { id: "new2", createdAt: 7000 }
+  ]).map(p => p.id)`);
+  assert.deepEqual(Array.from(filtered), ["new2"], "Cloud sync filter should only allow posts created after feedClearedAt");
+
+  // Switching to another user resets to their own watermark
+  evalInApp(`loadFeedClearedAtFor("charlie", 0);`);
+  assert.equal(evalInApp(`state.feedClearedAt`), 0, "Different user should have independent feedClearedAt");
+});
