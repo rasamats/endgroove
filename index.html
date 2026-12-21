@@ -675,8 +675,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.12";
+    const APP_VERSION = "0.1.13";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.13",
+        date: "2026-12-21",
+        notes: [
+          "Fixed on-demand back-cover lookup in Record view (was calling isCloudAuthAvailable instead of canCallCloudApi)"
+        ]
+      },
       {
         version: "0.1.12",
         date: "2026-12-21",
@@ -10019,7 +10026,7 @@
       if (!album) return "";
       if (typeof album.backCover === "string" && album.backCover.trim()) return album.backCover.trim();
       let relId = (album.discogs && album.discogs.releaseId) ? String(album.discogs.releaseId).trim() : "";
-      const cloudAvailable = isCloudAuthAvailable();
+      const cloudAvailable = canCallCloudApi();
 
       if (!relId && (album.title || album.artist)) {
         const q = [album.artist, album.title].filter(Boolean).join(" ").trim();

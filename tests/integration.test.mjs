@@ -7393,4 +7393,52 @@ test("Double-tapping album artwork in Record view flips to Discogs back cover an
   assert.equal(flipRes.afterBack, true);
   assert.equal(flipRes.hasBackImg, true);
   assert.equal(flipRes.restoredFront, true);
+
+  // Also verify on-demand fetchAlbumBackCover() executes cleanly without throwing ReferenceError
+  const onDemandRes = await evalInApp(`(async () => {
+    const id = "test-back-cover-ondemand";
+    ALBUMS[id] = {
+      id,
+      title: "Blue Train",
+      artist: "John Coltrane",
+      year: "1957",
+      label: "Blue Note",
+      catalogNo: "BLP 1577",
+      genre: "Jazz",
+      cover: "https://img.discogs.com/bt-front.jpg",
+      discogs: { releaseId: "555111" },
+      tagline: "Hard bop classic.",
+      story: ["Recorded in 1957."],
+      tracks: [],
+      personnel: [],
+      pressing: {}
+    };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        release: { cover: "https://img.discogs.com/bt-front.jpg", backCover: "https://img.discogs.com/bt-back.jpg" },
+        images: [
+          { type: "primary", uri: "https://img.discogs.com/bt-front.jpg" },
+          { type: "secondary", uri: "https://img.discogs.com/bt-back.jpg" }
+        ]
+      })
+    });
+    try {
+      state.activeTab = "story";
+      state.selectedAlbumId = id;
+      render();
+      await toggleRecordCoverSide(id);
+      const html = document.getElementById("app-viewport").innerHTML;
+      return {
+        backCoverCached: ALBUMS[id].backCover,
+        flipped: html.includes('data-cover-side="back"') && html.includes("https://img.discogs.com/bt-back.jpg")
+      };
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  })()`);
+  assert.equal(onDemandRes.backCoverCached, "https://img.discogs.com/bt-back.jpg");
+  assert.equal(onDemandRes.flipped, true);
 });
