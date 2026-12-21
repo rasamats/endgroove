@@ -651,8 +651,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.8";
+    const APP_VERSION = "0.1.9";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.9",
+        date: "2026-12-20",
+        notes: [
+          "Included Upload tab in Lookup horizontal swipe navigation (Scan | Listen | Search | Upload) with a dedicated Upload panel",
+          "Added horizontal swipe navigation between Community tabs (Feed | Collectors | Transfers)"
+        ]
+      },
       {
         version: "0.1.8",
         date: "2026-12-20",
@@ -9524,7 +9532,8 @@
       const isBarcodeMode = state.scanMode === "barcode";
       const isSoundMode = state.scanMode === "sound";
       const isSearchMode = state.scanMode === "search";
-      const isCoverMode = !isPressingMode && !isBarcodeMode && !isSoundMode && !isSearchMode;
+      const isUploadMode = state.scanMode === "upload";
+      const isCoverMode = !isPressingMode && !isBarcodeMode && !isSoundMode && !isSearchMode && !isUploadMode;
       const hasAnySearchFilter = Boolean(
         (state.manualLookupQuery || "").trim() ||
         (state.searchArtist || "").trim() ||
@@ -9584,13 +9593,25 @@
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("searchMode")}</span>
             </button>
-            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("uploadMode")}</span>
             </label>
           </div>
 
-          ${isSoundMode ? `
+          ${isUploadMode ? `
+            <!-- Upload Photo or Audio Panel -->
+            <div id="scan-upload-panel" class="mb-4 p-5 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl flex flex-col items-center text-center space-y-4">
+              <div class="space-y-1">
+                <p class="text-sm font-bold text-white">Upload Photo or Audio</p>
+                <p class="text-xs text-zinc-400 max-w-[260px]">Choose a cover photo, center label, or audio clip from your library to identify the record.</p>
+              </div>
+              <label for="photo-library-input" role="button" tabindex="0" class="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shadow-lg transition">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>${t("uploadPhoto")} / Audio</span>
+              </label>
+            </div>
+          ` : isSoundMode ? `
             <!-- Shazam-Style Sound Recognition Panel -->
             <div id="scan-sound-panel" class="mb-4 p-5 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl flex flex-col items-center text-center space-y-4">
               <div class="space-y-1">
@@ -15179,8 +15200,9 @@
       });
     }
 
-    const LOOKUP_SWIPE_MODES = ["cover", "sound", "search"];
+    const LOOKUP_SWIPE_MODES = ["cover", "sound", "search", "upload"];
     const RECORD_SWIPE_SECTIONS = ["pressing", "story", "personnel", "tracks", "discogs"];
+    const COMMUNITY_SWIPE_SECTIONS = ["feed", "people", "transfers"];
 
     function handleHorizontalTabSwipe(dx, dy) {
       if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.35) return false;
@@ -15207,6 +15229,16 @@
         if (nextIdx < 0 || nextIdx >= RECORD_SWIPE_SECTIONS.length) return false;
         state.storySection = RECORD_SWIPE_SECTIONS[nextIdx];
         render();
+        return true;
+      }
+      if (state.activeTab === "social") {
+        const cur = COMMUNITY_SWIPE_SECTIONS.indexOf(state.socialSection || "feed");
+        const startIdx = cur >= 0 ? cur : 0;
+        const nextIdx = startIdx + step;
+        if (nextIdx < 0 || nextIdx >= COMMUNITY_SWIPE_SECTIONS.length) return false;
+        state.socialSection = COMMUNITY_SWIPE_SECTIONS[nextIdx];
+        render();
+        refreshSocialData();
         return true;
       }
       return false;

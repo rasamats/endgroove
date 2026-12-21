@@ -7026,6 +7026,32 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
   })()`);
   assert.deepEqual(Array.from(lookupSeq), ["sound", "search", "sound"], "Lookup swipe should cycle Scan -> Listen -> Search -> Listen");
 
+  const uploadReached = evalInApp(`(() => {
+    state.activeTab = "scan";
+    state.scanMode = "search";
+    handleHorizontalTabSwipe(-90, 4);
+    const mode = state.scanMode;
+    const html = document.getElementById("app-viewport").innerHTML;
+    return { mode, hasUploadPanel: html.includes('id="scan-upload-panel"') };
+  })()`);
+  assert.equal(uploadReached.mode, "upload", "Swiping left from Search should land on Upload tab");
+  assert.equal(uploadReached.hasUploadPanel, true, "Upload tab should render #scan-upload-panel");
+
+  const communitySeq = evalInApp(`(() => {
+    state.activeTab = "social";
+    state.socialSection = "feed";
+    handleHorizontalTabSwipe(-90, 5);
+    const c1 = state.socialSection;
+    handleHorizontalTabSwipe(-90, 5);
+    const c2 = state.socialSection;
+    handleHorizontalTabSwipe(90, 5);
+    const c3 = state.socialSection;
+    handleHorizontalTabSwipe(90, 5);
+    const c4 = state.socialSection;
+    return [c1, c2, c3, c4];
+  })()`);
+  assert.deepEqual(Array.from(communitySeq), ["people", "transfers", "people", "feed"], "Community swipe should cycle Feed <-> Collectors <-> Transfers");
+
   const recordSeq = evalInApp(`(() => {
     ALBUMS["sw1"] = { id: "sw1", title: "Time Out", artist: "Dave Brubeck", tracks: [], personnel: [], story: [], ratings: { historic: {}, audiophile: {} }, pressing: {}, discogs: {} };
     state.selectedAlbumId = "sw1";
