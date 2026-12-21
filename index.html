@@ -659,8 +659,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.14";
+    const APP_VERSION = "0.1.15";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.15",
+        date: "2026-12-21",
+        notes: [
+          "Fixed Community Clear feed persistence by filtering Hot & Spinning spins against feedClearedAt, awaiting cloud sync on clear, and retrying localStorage after freeing legacy keys if near quota",
+          "Fixed Shelf/Record presentation choices (3D Crate vs List, Sort, Asc/Desc, Group By, Filters) not persisting across reloads/devices by syncing shelfViewPrefs to cloud with timestamped conflict resolution"
+        ]
+      },
       {
         version: "0.1.14",
         date: "2026-12-21",
@@ -1574,6 +1582,7 @@
       };
     }
 
+    let _shelfViewPrefsSyncTimer = null;
     function getShelfViewPrefs() {
       return {
         activeCrateFilter: state.activeCrateFilter || "all",
@@ -1598,24 +1607,48 @@
       state.crateDiscogsFilter = ["all", "synced", "unsynced"].includes(p.crateDiscogsFilter) ? p.crateDiscogsFilter : d.crateDiscogsFilter;
       state.crateGroupBy = typeof p.crateGroupBy === "string" && p.crateGroupBy ? p.crateGroupBy : d.crateGroupBy;
       state.crateViewMode = p.crateViewMode === "crate" ? "crate" : (p.crateViewMode === "list" ? "list" : d.crateViewMode);
+      state.shelfViewPrefsUpdatedAt = Number(p.updatedAt || 0) || 0;
     }
 
-    function saveShelfViewPrefsFor(user = (state.username || state.currentUser || "")) {
+    function saveShelfViewPrefsFor(user = (state.username || state.currentUser || ""), { syncCloud = true } = {}) {
+      state.shelfViewPrefsUpdatedAt = Date.now();
+      const payloadStr = JSON.stringify({ ...getShelfViewPrefs(), updatedAt: state.shelfViewPrefsUpdatedAt });
       try {
-        localStorage.setItem(shelfViewPrefsKey(user), JSON.stringify(getShelfViewPrefs()));
-      } catch (e) {}
+        localStorage.setItem(shelfViewPrefsKey(user), payloadStr);
+      } catch (e) {
+        try {
+          localStorage.removeItem("endgroove_imported_albums_v1");
+          localStorage.setItem(shelfViewPrefsKey(user), payloadStr);
+        } catch (e2) {}
+      }
+      if (syncCloud && user && typeof canCallCloudApi === "function" && canCallCloudApi()) {
+        if (_shelfViewPrefsSyncTimer) clearTimeout(_shelfViewPrefsSyncTimer);
+        _shelfViewPrefsSyncTimer = setTimeout(() => {
+          _shelfViewPrefsSyncTimer = null;
+          if (typeof pushCloudShelf === "function") pushCloudShelf(user);
+        }, 350);
+      }
     }
 
     function loadShelfViewPrefsFor(user = (state.username || state.currentUser || ""), fallbackPrefs = null) {
+      let localPrefs = null;
       try {
         const raw = localStorage.getItem(shelfViewPrefsKey(user));
-        if (raw) {
-          applyShelfViewPrefs(JSON.parse(raw));
-          return true;
-        }
+        if (raw) localPrefs = JSON.parse(raw);
       } catch (e) {}
-      if (fallbackPrefs && typeof fallbackPrefs === "object") {
-        applyShelfViewPrefs(fallbackPrefs);
+      const fb = fallbackPrefs && typeof fallbackPrefs === "object" ? fallbackPrefs : null;
+      if (localPrefs && fb) {
+        const localTs = Number(localPrefs.updatedAt || 0);
+        const fbTs = Number(fb.updatedAt || 0);
+        applyShelfViewPrefs(fbTs > localTs ? fb : localPrefs);
+        return true;
+      }
+      if (localPrefs) {
+        applyShelfViewPrefs(localPrefs);
+        return true;
+      }
+      if (fb) {
+        applyShelfViewPrefs(fb);
         return true;
       }
       applyShelfViewPrefs(getDefaultShelfViewPrefs());
@@ -1632,7 +1665,12 @@
       try {
         if (val > 0) localStorage.setItem(feedClearedAtKey(user), String(val));
         else localStorage.removeItem(feedClearedAtKey(user));
-      } catch (e) {}
+      } catch (e) {
+        try {
+          localStorage.removeItem("endgroove_imported_albums_v1");
+          if (val > 0) localStorage.setItem(feedClearedAtKey(user), String(val));
+        } catch (e2) {}
+      }
     }
 
     function loadFeedClearedAtFor(user = (state.username || state.currentUser || ""), fallbackTs = 0) {
@@ -1713,7 +1751,7 @@
         sharedFeed: state.sharedFeed.slice(0, 50),
         feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
         streamingService: state.streamingService,
-        shelfViewPrefs: getShelfViewPrefs(),
+        shelfViewPrefs: { ...getShelfViewPrefs(), updatedAt: Number(state.shelfViewPrefsUpdatedAt || 0) || Date.now() },
         importedAlbums: compactMap,
         updatedAt: Date.now()
       };
@@ -1810,9 +1848,17 @@
               saveFeedClearedAtFor(user, state.feedClearedAt);
               state.sharedFeed = filterFeedForUser(state.sharedFeed);
             }
-            if (data.shelfViewPrefs && typeof data.shelfViewPrefs === "object" && !localStorage.getItem(shelfViewPrefsKey(user))) {
-              applyShelfViewPrefs(data.shelfViewPrefs);
-              saveShelfViewPrefsFor(user);
+            if (data.shelfViewPrefs && typeof data.shelfViewPrefs === "object") {
+              let localTs = Number(state.shelfViewPrefsUpdatedAt || 0);
+              try {
+                const rawLocal = localStorage.getItem(shelfViewPrefsKey(user));
+                if (rawLocal) localTs = Math.max(localTs, Number(JSON.parse(rawLocal).updatedAt || 0));
+              } catch (e) {}
+              const cloudTs = Number(data.shelfViewPrefs.updatedAt || 0);
+              if (!localStorage.getItem(shelfViewPrefsKey(user)) || cloudTs > localTs) {
+                applyShelfViewPrefs(data.shelfViewPrefs);
+                saveShelfViewPrefsFor(user, { syncCloud: false });
+              }
             }
             saveLocalShelfFor(user);
             state.syncStatus = "synced";
@@ -3585,7 +3631,7 @@
             following: state.following,
             sharedFeed: state.sharedFeed.slice(0, 50),
             feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
-            shelfViewPrefs: getShelfViewPrefs(),
+            shelfViewPrefs: { ...getShelfViewPrefs(), updatedAt: Number(state.shelfViewPrefsUpdatedAt || 0) || Date.now() },
             streamingService: state.streamingService,
             importedAlbums: compactImportedAlbumsMap(state.importedAlbums)
           })
@@ -8048,9 +8094,11 @@
 
       const recentWindowMs = 7 * 24 * 60 * 60 * 1000;
       const liveWindowMs = 30 * 60 * 1000;
+      const clearedCutoff = Math.max(0, Number(state.feedClearedAt) || 0);
       const spins = (Array.isArray(state.recentSpins) ? state.recentSpins : [])
         .filter(s => s && s.albumTitle && followedSet.has(String(s.username || "").trim().toLowerCase()))
-        .filter(s => (nowMs - Number(s.spunAt || 0)) <= recentWindowMs);
+        .filter(s => (nowMs - Number(s.spunAt || 0)) <= recentWindowMs)
+        .filter(s => clearedCutoff <= 0 || Number(s.spunAt || 0) > clearedCutoff);
 
       const byAlbum = new Map();
       for (const s of spins) {
@@ -14235,8 +14283,11 @@
                 const data = await res.json().catch(() => ({}));
                 state.feedClearedAt = Date.now();
                 state.sharedFeed = [];
+                state.recentSpins = [];
+                saveLocalRecentSpins();
                 saveFeedClearedAtFor();
-                persistCrate();
+                saveLocalShelfFor(state.username);
+                if (state.username) await pushCloudShelf(state.username);
                 showToast(data.removedCount ? `Cleared ${data.removedCount} post${data.removedCount === 1 ? '' : 's'}` : "Feed cleared");
                 render();
                 return;
@@ -14245,8 +14296,11 @@
           }
           state.feedClearedAt = Date.now();
           state.sharedFeed = [];
+          state.recentSpins = [];
+          saveLocalRecentSpins();
           saveFeedClearedAtFor();
-          persistCrate();
+          saveLocalShelfFor(state.username);
+          if (state.username) await pushCloudShelf(state.username);
           showToast("Feed cleared");
           render();
         });

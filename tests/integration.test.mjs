@@ -7465,3 +7465,67 @@ test("Double-tapping album art in Record view opens expanded lightbox with Front
   assert.equal(backfillRes.checkedFlag, true);
   assert.equal(backfillRes.fetchCalls, 1, "Backfill should skip albums that already have backCover");
 });
+
+// ============================================================================
+// 111. Feed Cleanup (incl. Hot & Spinning) & Shelf Presentation Cloud Sync Persistence
+// ============================================================================
+test("Feed cleanup hides Hot & Spinning spins older than feedClearedAt and Shelf presentation choices sync to cloud with timestamp resolution", async () => {
+  const { evalInApp } = createClientHarness();
+  const res = await evalInApp(`(async () => {
+    const now = Date.now();
+    state.username = "vinylfan";
+    state.following = ["friend1"];
+    state.recentSpins = [
+      { username: "friend1", albumId: "a1", albumTitle: "Old Spin", albumArtist: "Miles", spunAt: now - 60_000 },
+      { username: "friend1", albumId: "a2", albumTitle: "Fresh Spin", albumArtist: "Coltrane", spunAt: now + 60_000 }
+    ];
+    state.feedClearedAt = now;
+    const hotAfterClear = getHotFollowedRecords(now + 65_000);
+
+    // Verify shelfViewPrefs cloud timestamp resolution prefers newer cloud prefs over stale localStorage
+    state.crateViewMode = "list";
+    state.crateSortBy = "added";
+    localStorage.setItem(shelfViewPrefsKey("vinylfan"), JSON.stringify({ crateViewMode: "list", crateSortBy: "added", updatedAt: now - 5000 }));
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/.netlify/functions/shelf")) {
+        return {
+          ok: true,
+          json: async () => ({
+            username: "vinylfan",
+            crateIds: [],
+            shelfViewPrefs: { crateViewMode: "crate", crateSortBy: "artist", crateSortDir: "desc", crateGroupBy: "genre", updatedAt: now + 5000 },
+            feedClearedAt: now + 1000
+          })
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    };
+    try {
+      // Force cloudAvailable path by simulating https host
+      const origCanCall = canCallCloudApi;
+      canCallCloudApi = () => true;
+      try {
+        await pullCloudShelf("vinylfan", true);
+      } finally {
+        canCallCloudApi = origCanCall;
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    return {
+      hotTitles: hotAfterClear.map(h => h.albumTitle),
+      viewModeAfterPull: state.crateViewMode,
+      sortByAfterPull: state.crateSortBy,
+      groupByAfterPull: state.crateGroupBy,
+      clearedAtAfterPull: state.feedClearedAt
+    };
+  })()`);
+
+  assert.deepEqual(res.hotTitles, ["Fresh Spin"], "Hot & Spinning must hide spins at or before feedClearedAt");
+  assert.equal(res.viewModeAfterPull, "crate", "Newer cloud shelfViewPrefs (crate view) must persist over stale localStorage");
+  assert.equal(res.sortByAfterPull, "artist");
+  assert.equal(res.groupByAfterPull, "genre");
+  assert.ok(res.clearedAtAfterPull > 0);
+});
