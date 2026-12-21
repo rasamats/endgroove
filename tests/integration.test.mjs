@@ -703,7 +703,7 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
   assert.ok(!scanHtml.includes('<span>Photo</span>'), "Yellow top-right Photo button must be removed");
   assert.ok(!scanHtml.includes('id="shutter-btn"'), 'Camera shutter button must be removed in favor of tapping the viewfinder');
   assert.ok(
-    scanHtml.includes('<label id="photo-library-btn" for="photo-library-input"') && scanHtml.includes('<span>Upload</span>') && !scanHtml.includes('<span>Library</span>'),
+    scanHtml.includes('<button type="button" id="photo-library-btn" data-scan-mode="upload"') && scanHtml.includes('<span>Upload</span>') && !scanHtml.includes('<span>Library</span>'),
     'Upload button must sit in the top Lookup bar next to Scan'
   );
   assert.ok(
@@ -7054,6 +7054,8 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
   })()`);
   assert.equal(uploadReached.mode, "upload", "Swiping left from Search should land on Upload tab");
   assert.equal(uploadReached.hasUploadPanel, true, "Upload tab should render #scan-upload-panel");
+  assert.ok(INDEX_HTML.includes('id="file-audio-upload-input" type="file" accept="application/octet-stream,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm"'), "File/Audio input should avoid image types so iOS opens Files directly");
+  assert.ok(INDEX_HTML.includes('id="choose-file-audio-btn"') && INDEX_HTML.includes('id="choose-photo-library-btn"'), "Upload panel should show Choose File / Audio and From Photo Library buttons");
 
   const communitySeq = evalInApp(`(() => {
     state.activeTab = "social";

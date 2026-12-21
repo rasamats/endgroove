@@ -651,8 +651,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.10";
+    const APP_VERSION = "0.1.11";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.11",
+        date: "2026-12-21",
+        notes: [
+          "Split Upload tab into a dedicated in-app panel with Choose File / Audio (opens iOS Files directly without Take Photo or Video) and From Photo Library"
+        ]
+      },
       {
         version: "0.1.10",
         date: "2026-12-21",
@@ -9534,6 +9541,8 @@
       if (camInput) camInput.value = "";
       const libInput = document.getElementById("photo-library-input");
       if (libInput) libInput.value = "";
+      const fileInput = document.getElementById("file-audio-upload-input");
+      if (fileInput) fileInput.value = "";
       render();
       if (typeof showToast === "function") showToast(t("lookupCleared"));
     }
@@ -9596,6 +9605,7 @@
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
           <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
+          <input id="file-audio-upload-input" type="file" accept="application/octet-stream,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
           <!-- Lookup Top Mode Bar: Scan | Listen | Search | Upload -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
@@ -9611,23 +9621,29 @@
               <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("searchMode")}</span>
             </button>
-            <label id="photo-library-btn" for="photo-library-input" role="button" tabindex="0" aria-label="Upload photo or audio file" class="cursor-pointer flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" id="photo-library-btn" data-scan-mode="upload" aria-label="Upload photo or audio file" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
               <span>${t("uploadMode")}</span>
-            </label>
+            </button>
           </div>
 
           ${isUploadMode ? `
             <!-- Upload Photo or Audio Panel -->
             <div id="scan-upload-panel" class="mb-4 p-5 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl flex flex-col items-center text-center space-y-4">
               <div class="space-y-1">
-                <p class="text-sm font-bold text-white">Upload Photo or Audio</p>
-                <p class="text-xs text-zinc-400 max-w-[260px]">Choose a cover photo, center label, or audio clip from your library to identify the record.</p>
+                <p class="text-sm font-bold text-white">Upload File or Photo</p>
+                <p class="text-xs text-zinc-400 max-w-[270px]">Pick a saved file or audio clip directly from Files, or choose a cover photo from your Photo Library.</p>
               </div>
-              <label for="photo-library-input" role="button" tabindex="0" class="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shadow-lg transition">
-                <i data-lucide="upload" class="w-4 h-4"></i>
-                <span>${t("uploadPhoto")} / Audio</span>
-              </label>
+              <div class="w-full max-w-[270px] space-y-2.5">
+                <label id="choose-file-audio-btn" for="file-audio-upload-input" role="button" tabindex="0" class="cursor-pointer w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shadow-lg transition">
+                  <i data-lucide="folder-open" class="w-4 h-4 shrink-0"></i>
+                  <span>Choose File / Audio</span>
+                </label>
+                <label id="choose-photo-library-btn" for="photo-library-input" role="button" tabindex="0" class="cursor-pointer w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/80 text-zinc-100 text-xs font-semibold transition">
+                  <i data-lucide="image" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                  <span>From Photo Library</span>
+                </label>
+              </div>
             </div>
           ` : isSoundMode ? `
             <!-- Shazam-Style Sound Recognition Panel -->
@@ -13150,14 +13166,22 @@
         reader.readAsDataURL(file);
       };
 
+      const handleUploadedLookupFile = (file) => {
+        if (!file) return;
+        const isAudio = (file.type && file.type.startsWith("audio/")) || /\.(mp3|m4a|wav|ogg|flac|aac|webm)$/i.test(file.name || "");
+        if (isAudio) handleAudioFileSelected(file);
+        else handlePhotoFileSelected(file);
+      };
       const photoLibraryInput = document.getElementById("photo-library-input");
       if (photoLibraryInput) {
         photoLibraryInput.addEventListener("change", (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          const isAudio = (file.type && file.type.startsWith("audio/")) || /\.(mp3|m4a|wav|ogg|flac|aac|webm)$/i.test(file.name || "");
-          if (isAudio) handleAudioFileSelected(file);
-          else handlePhotoFileSelected(file);
+          handleUploadedLookupFile(e.target.files && e.target.files[0]);
+        });
+      }
+      const fileAudioUploadInput = document.getElementById("file-audio-upload-input");
+      if (fileAudioUploadInput) {
+        fileAudioUploadInput.addEventListener("change", (e) => {
+          handleUploadedLookupFile(e.target.files && e.target.files[0]);
         });
       }
 
