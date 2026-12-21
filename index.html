@@ -651,8 +651,15 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.5";
+    const APP_VERSION = "0.1.6";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.6",
+        date: "2026-12-20",
+        notes: [
+          "Added Hot & Spinning strip in Community Feed showing records listened to right now or recently by followed collectors"
+        ]
+      },
       {
         version: "0.1.5",
         date: "2026-12-20",
@@ -1230,6 +1237,7 @@
       following: [], // array of lowercase handles
       sharedFeed: [], // shared album posts
       feedClearedAt: 0, // per-user watermark so cleared posts stay hidden
+      recentSpins: [], // recent listen/spin events across community
       editingPostId: null,
       editingPostNote: "",
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
@@ -4741,6 +4749,9 @@
       if (alb && alb.isDiscogsImport && (!alb.storyLoaded || alb.storyLang !== getEffectiveLanguage())) {
         loadFullStoryForAlbum(albumId);
       }
+      if (alb) {
+        recordUserSpin(alb, "record");
+      }
       if (canCallCloudApi()) {
         loadAlbumPrices(albumId);
       }
@@ -4950,6 +4961,7 @@
         state.soundStatusText = "";
         state.soundError = "";
         persistCrate();
+        recordUserSpin(identified, "listen");
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
@@ -7766,12 +7778,161 @@
       return true;
     }
 
+    function loadLocalRecentSpins() {
+      try {
+        const raw = localStorage.getItem("endgroove_recent_spins_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) state.recentSpins = parsed.slice(0, 120);
+        }
+      } catch (e) {}
+    }
+
+    function saveLocalRecentSpins() {
+      try {
+        localStorage.setItem("endgroove_recent_spins_v1", JSON.stringify((state.recentSpins || []).slice(0, 120)));
+      } catch (e) {}
+    }
+
+    function recordUserSpin(album, source = "record") {
+      if (!album || !album.title) return;
+      const handle = sanitizeUsername(state.username || state.currentUser || "");
+      if (!handle) return;
+      const now = Date.now();
+      const spin = {
+        id: `spin_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        username: handle,
+        nickname: state.nickname || handle,
+        avatarUrl: state.avatarUrl || "",
+        albumId: album.id || "",
+        albumTitle: album.title || "",
+        albumArtist: album.artist || "Unknown Artist",
+        albumYear: album.year ? String(album.year) : "",
+        albumCover: (album.cover && /^https?:\/\//i.test(album.cover)) ? album.cover : "",
+        source,
+        spunAt: now
+      };
+      const dedupeWindowMs = 10 * 60 * 1000;
+      const existing = Array.isArray(state.recentSpins) ? state.recentSpins : [];
+      const filtered = existing.filter(s => {
+        if (!s) return false;
+        const sameUser = String(s.username || "").toLowerCase() === handle;
+        const sameAlbum = (spin.albumId && s.albumId === spin.albumId) ||
+          (String(s.albumTitle || "").toLowerCase() === spin.albumTitle.toLowerCase() &&
+           String(s.albumArtist || "").toLowerCase() === spin.albumArtist.toLowerCase());
+        return !(sameUser && sameAlbum && (now - Number(s.spunAt || 0)) < dedupeWindowMs);
+      });
+      state.recentSpins = [spin, ...filtered].slice(0, 120);
+      saveLocalRecentSpins();
+
+      if (canCallCloudApi()) {
+        const headers = { "Content-Type": "application/json" };
+        if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
+        fetch("/.netlify/functions/social", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            action: "spin",
+            username: spin.username,
+            nickname: spin.nickname,
+            avatarUrl: spin.avatarUrl,
+            albumId: spin.albumId,
+            albumTitle: spin.albumTitle,
+            albumArtist: spin.albumArtist,
+            albumYear: spin.albumYear,
+            albumCover: spin.albumCover,
+            source: spin.source
+          })
+        }).then(r => r.ok ? r.json() : null).then(data => {
+          if (data && Array.isArray(data.spins)) {
+            state.recentSpins = data.spins.slice(0, 120);
+            saveLocalRecentSpins();
+          }
+        }).catch(() => {});
+      }
+    }
+
+    function getHotFollowedRecords(nowMs = Date.now()) {
+      const followedSet = new Set(
+        (Array.isArray(state.following) ? state.following : [])
+          .map(u => String(u || "").trim().toLowerCase())
+          .filter(Boolean)
+      );
+      if (followedSet.size === 0) return [];
+
+      const recentWindowMs = 7 * 24 * 60 * 60 * 1000;
+      const liveWindowMs = 30 * 60 * 1000;
+      const spins = (Array.isArray(state.recentSpins) ? state.recentSpins : [])
+        .filter(s => s && s.albumTitle && followedSet.has(String(s.username || "").trim().toLowerCase()))
+        .filter(s => (nowMs - Number(s.spunAt || 0)) <= recentWindowMs);
+
+      const byAlbum = new Map();
+      for (const s of spins) {
+        const key = s.albumId
+          ? `id:${s.albumId}`
+          : `t:${String(s.albumArtist || "").trim().toLowerCase()}::${String(s.albumTitle || "").trim().toLowerCase()}`;
+        const ts = Number(s.spunAt || 0);
+        const userKey = String(s.username || "").trim().toLowerCase();
+        if (!byAlbum.has(key)) {
+          byAlbum.set(key, {
+            key,
+            albumId: s.albumId || "",
+            albumTitle: s.albumTitle,
+            albumArtist: s.albumArtist || "Unknown Artist",
+            albumYear: s.albumYear || "",
+            albumCover: s.albumCover || "",
+            latestSpunAt: ts,
+            spinCount: 0,
+            listeners: [],
+            listenerKeys: new Set(),
+            isLive: false
+          });
+        }
+        const entry = byAlbum.get(key);
+        entry.spinCount += 1;
+        if (ts > entry.latestSpunAt) entry.latestSpunAt = ts;
+        if (!entry.albumCover && s.albumCover) entry.albumCover = s.albumCover;
+        if (!entry.listenerKeys.has(userKey)) {
+          entry.listenerKeys.add(userKey);
+          entry.listeners.push({
+            username: s.username,
+            nickname: s.nickname || s.username,
+            avatarUrl: s.avatarUrl || "",
+            spunAt: ts,
+            source: s.source || "record"
+          });
+        }
+      }
+
+      const items = Array.from(byAlbum.values()).map(item => ({
+        albumId: item.albumId,
+        albumTitle: item.albumTitle,
+        albumArtist: item.albumArtist,
+        albumYear: item.albumYear,
+        albumCover: item.albumCover,
+        latestSpunAt: item.latestSpunAt,
+        spinCount: item.spinCount,
+        listenerCount: item.listeners.length,
+        listeners: item.listeners.sort((a, b) => b.spunAt - a.spunAt),
+        isLive: (nowMs - item.latestSpunAt) <= liveWindowMs
+      }));
+
+      items.sort((a, b) => {
+        if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+        if (b.listenerCount !== a.listenerCount) return b.listenerCount - a.listenerCount;
+        if (b.spinCount !== a.spinCount) return b.spinCount - a.spinCount;
+        return b.latestSpunAt - a.latestSpunAt;
+      });
+      return items.slice(0, 12);
+    }
+
     async function refreshSocialData() {
       if (!canCallCloudApi()) return;
       try {
-        const [dirRes, feedRes] = await Promise.all([
+        const [dirRes, feedRes, spinsRes] = await Promise.all([
           fetch("/.netlify/functions/social?action=directory"),
-          fetch("/.netlify/functions/social?action=feed")
+          fetch("/.netlify/functions/social?action=feed"),
+          fetch("/.netlify/functions/social?action=spins")
         ]);
         let changed = false;
         if (dirRes.ok) {
@@ -7785,6 +7946,14 @@
           const f = await feedRes.json();
           if (Array.isArray(f.posts)) {
             state.sharedFeed = filterFeedForUser(f.posts).slice(0, 60);
+            changed = true;
+          }
+        }
+        if (spinsRes && spinsRes.ok) {
+          const sp = await spinsRes.json();
+          if (Array.isArray(sp.spins)) {
+            state.recentSpins = sp.spins.slice(0, 120);
+            saveLocalRecentSpins();
             changed = true;
           }
         }
@@ -11619,6 +11788,57 @@
           ${viewing ? renderFriendShelfDrawer(viewing) : ''}
 
           ${isFeed ? `
+            ${(() => {
+              const hotItems = getHotFollowedRecords();
+              const followCount = Array.isArray(state.following) ? state.following.length : 0;
+              if (hotItems.length > 0) {
+                return `
+                  <div id="social-hot-spins-section" class="space-y-2">
+                    <div class="flex items-center justify-between px-0.5">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Hot &amp; Spinning · Followed</span>
+                      </div>
+                      <span class="text-[10px] text-zinc-500">${hotItems.length} ${hotItems.length === 1 ? 'record' : 'records'}</span>
+                    </div>
+                    <div class="flex gap-2.5 overflow-x-auto pb-1.5 -mx-1 px-1 snap-x">
+                      ${hotItems.map(item => {
+                        const first = item.listeners[0];
+                        const extra = item.listenerCount > 1 ? ` +${item.listenerCount - 1}` : '';
+                        const whoLabel = first ? `@${first.username}${extra}` : '';
+                        const badgeHtml = item.isLive
+                          ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-bold text-emerald-300"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Live</span>`
+                          : `<span class="px-1.5 py-0.5 rounded-full bg-zinc-950/80 border border-zinc-700/80 text-[9px] font-medium text-zinc-300">${formatRelativeTime(item.latestSpunAt)}</span>`;
+                        return `
+                          <button type="button" data-hot-spin-id="${escapeHtml(item.albumId)}" data-hot-spin-title="${escapeHtml(item.albumTitle)}" data-hot-spin-artist="${escapeHtml(item.albumArtist)}" data-hot-spin-cover="${escapeHtml(item.albumCover)}" data-hot-spin-year="${escapeHtml(item.albumYear)}" class="hot-spin-card snap-start shrink-0 w-36 p-2 rounded-2xl bg-zinc-900/90 border border-zinc-800/90 hover:border-amber-400/60 text-left transition flex flex-col gap-1.5">
+                            <div class="relative w-full aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/80">
+                              ${item.albumCover ? `<img src="${escapeHtml(item.albumCover)}" alt="${escapeHtml(item.albumTitle)}" class="w-full h-full object-cover" />` : `<div class="w-full h-full flex items-center justify-center"><i data-lucide="disc-3" class="w-8 h-8 text-amber-400/60"></i></div>`}
+                              <div class="absolute top-1.5 left-1.5">${badgeHtml}</div>
+                            </div>
+                            <p class="eg-title text-[11.5px] font-bold text-white truncate leading-tight">${escapeHtml(item.albumTitle)}</p>
+                            <p class="text-[10px] text-zinc-400 truncate -mt-1">${escapeHtml(item.albumArtist)}</p>
+                            <div class="flex items-center justify-between gap-1 text-[9.5px] text-amber-300/90 font-medium pt-0.5 border-t border-zinc-800/70">
+                              <span class="truncate">${escapeHtml(whoLabel)}</span>
+                              ${item.spinCount > 1 ? `<span class="shrink-0 text-zinc-400">${item.spinCount}×</span>` : ''}
+                            </div>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              }
+              return `
+                <div id="social-hot-spins-section" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Hot &amp; Spinning · Followed</p>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">${followCount > 0 ? 'No recent spins from collectors you follow yet.' : 'Follow collectors to see what they are spinning right now.'}</p>
+                  </div>
+                  ${followCount === 0 ? `<button type="button" data-social-section="people" class="social-sec-btn shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-zinc-200 transition">Collectors</button>` : ''}
+                </div>
+              `;
+            })()}
+
             <!-- Shared Vinyl Feed -->
             ${posts.length > 0 ? `
               <div id="social-feed-actions" class="flex items-center justify-between gap-2">
@@ -12817,6 +13037,33 @@
           state.socialSection = btn.dataset.socialSection || "feed";
           render();
           refreshSocialData();
+        });
+      });
+
+      document.querySelectorAll(".hot-spin-card").forEach(card => {
+        card.addEventListener("click", () => {
+          const aid = card.dataset.hotSpinId || "";
+          if (aid && ALBUMS[aid]) {
+            openAlbumStory(aid);
+            return;
+          }
+          const title = card.dataset.hotSpinTitle || "";
+          const artist = card.dataset.hotSpinArtist || "Unknown Artist";
+          if (!title) return;
+          const tempId = aid || `spin_${slugifyId(artist + "_" + title)}`;
+          if (!ALBUMS[tempId]) {
+            const norm = normalizeImportedAlbum({
+              id: tempId,
+              title,
+              artist,
+              year: card.dataset.hotSpinYear || "",
+              cover: card.dataset.hotSpinCover || "",
+              isDiscogsImport: true
+            });
+            ALBUMS[tempId] = norm;
+            state.importedAlbums[tempId] = norm;
+          }
+          openAlbumStory(tempId);
         });
       });
 

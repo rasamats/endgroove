@@ -6873,3 +6873,70 @@ test("103. Cleared Community feed stays empty across reloads and cloud syncs", (
   evalInApp(`loadFeedClearedAtFor("charlie", 0);`);
   assert.equal(evalInApp(`state.feedClearedAt`), 0, "Different user should have independent feedClearedAt");
 });
+
+test("104. Hot & Spinning shows records listened to right now or recently by followed users (client & social.mjs)", async () => {
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+  const mem = new Map();
+  const fakeStore = {
+    async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; },
+    async setJSON(k, v) { mem.set(k, JSON.stringify(v)); }
+  };
+
+  // POST a spin to social.mjs
+  const postRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "spin",
+        username: "milesfan",
+        nickname: "Miles Fan",
+        albumId: "hot-1",
+        albumTitle: "In a Silent Way",
+        albumArtist: "Miles Davis",
+        albumYear: "1969",
+        source: "listen"
+      })
+    }),
+    { shelfStore: fakeStore, feedStore: fakeStore }
+  );
+  assert.equal(postRes.status, 200);
+  const postData = await postRes.json();
+  assert.equal(postData.ok, true);
+  assert.equal(postData.spins.length, 1);
+
+  // GET ?action=spins returns the spin
+  const getRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=spins"),
+    { shelfStore: fakeStore, feedStore: fakeStore }
+  );
+  const getData = await getRes.json();
+  assert.equal(getData.ok, true);
+  assert.equal(getData.spins[0].albumTitle, "In a Silent Way");
+
+  // Client filters strictly to followed users and marks <30m spins as Live
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    const now = Date.now();
+    state.activeTab = "social";
+    state.socialSection = "feed";
+    state.following = ["milesfan", "jazzcat"];
+    state.recentSpins = [
+      { id: "s1", username: "milesfan", albumId: "hot-1", albumTitle: "In a Silent Way", albumArtist: "Miles Davis", spunAt: now - 5 * 60 * 1000, source: "listen" },
+      { id: "s2", username: "jazzcat", albumId: "hot-2", albumTitle: "Head Hunters", albumArtist: "Herbie Hancock", spunAt: now - 2 * 60 * 60 * 1000, source: "record" },
+      { id: "s3", username: "stranger", albumId: "hot-3", albumTitle: "Hidden LP", albumArtist: "Nobody", spunAt: now - 1 * 60 * 1000, source: "listen" }
+    ];
+    render();
+  `);
+  const hot = evalInApp(`getHotFollowedRecords()`);
+  assert.equal(hot.length, 2, "Only followed users spins should appear");
+  assert.equal(hot[0].albumTitle, "In a Silent Way");
+  assert.equal(hot[0].isLive, true, "Spin from 5m ago should be marked Live");
+  assert.equal(hot[1].albumTitle, "Head Hunters");
+  assert.equal(hot[1].isLive, false, "Spin from 2h ago should not be marked Live");
+
+  const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(html.includes('id="social-hot-spins-section"'), "Hot & Spinning section should render in Community Feed");
+  assert.ok(html.includes("In a Silent Way") && html.includes("Head Hunters"), "Followed spins should render in strip");
+  assert.ok(!html.includes("Hidden LP"), "Unfollowed users spins must not render in strip");
+});

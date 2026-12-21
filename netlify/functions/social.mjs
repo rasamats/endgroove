@@ -3,6 +3,7 @@ import { openScopedBlobStore } from "./lib/blob-store.mjs";
 
 const DIRECTORY_KEY = "_public_directory";
 const FEED_KEY = "recent_posts";
+const SPINS_KEY = "recent_spins";
 
 export async function handleSocialRequest(req, { shelfStore: injectedShelfStore, feedStore: injectedFeedStore, storeFactory = null } = {}) {
   const url = new URL(req.url);
@@ -68,6 +69,16 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
         return Response.json({ error: "Shared album link not found" }, { status: 404 });
       }
       return Response.json({ ok: true, share: record });
+    }
+
+    if (action === "spins") {
+      const rawSpins = (await feedStore.get(SPINS_KEY, { type: "json" })) || [];
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const spins = (Array.isArray(rawSpins) ? rawSpins : [])
+        .filter(s => s && s.username && s.albumTitle && (now - Number(s.spunAt || 0)) <= sevenDaysMs)
+        .slice(0, 120);
+      return Response.json({ ok: true, spins });
     }
 
     // Default: action === "feed"
@@ -256,6 +267,51 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const removedCount = list.length - next.length;
       await feedStore.setJSON(FEED_KEY, next);
       return Response.json({ ok: true, removedCount, posts: next });
+    }
+
+    if (String(body.action || "").toLowerCase() === "spin") {
+      const rawUser = String(body.username || "").trim();
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+      const albumTitle = String(body.albumTitle || "").trim().slice(0, 180);
+      if (!albumTitle) return Response.json({ error: "Missing albumTitle" }, { status: 400 });
+
+      const rawCover = String(body.albumCover || "").trim();
+      const safeCover = /^https?:\/\//i.test(rawCover) ? rawCover.slice(0, 2000) : "";
+      const rawAvatar = String(body.avatarUrl || "").trim();
+      const safeAvatar = /^https?:\/\//i.test(rawAvatar) ? rawAvatar.slice(0, 2000) : "";
+      const now = Date.now();
+      const spin = {
+        id: `spin_${now}_${crypto.randomBytes(4).toString("hex")}`,
+        username: user,
+        nickname: String(body.nickname || user).trim().slice(0, 48),
+        avatarUrl: safeAvatar,
+        albumId: String(body.albumId || "").trim().slice(0, 80),
+        albumTitle,
+        albumArtist: String(body.albumArtist || "Unknown Artist").trim().slice(0, 160),
+        albumYear: String(body.albumYear || "").trim().slice(0, 16),
+        albumCover: safeCover,
+        source: ["listen", "record", "scan"].includes(String(body.source || "").toLowerCase())
+          ? String(body.source).toLowerCase()
+          : "record",
+        spunAt: now
+      };
+
+      const existing = (await feedStore.get(SPINS_KEY, { type: "json" })) || [];
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const dedupeWindowMs = 10 * 60 * 1000;
+      const list = (Array.isArray(existing) ? existing : []).filter(s => {
+        if (!s || (now - Number(s.spunAt || 0)) > sevenDaysMs) return false;
+        const sameUser = String(s.username || "").toLowerCase() === user;
+        const sameAlbum = (spin.albumId && s.albumId === spin.albumId) ||
+          (String(s.albumTitle || "").toLowerCase() === albumTitle.toLowerCase() &&
+           String(s.albumArtist || "").toLowerCase() === spin.albumArtist.toLowerCase());
+        if (sameUser && sameAlbum && (now - Number(s.spunAt || 0)) < dedupeWindowMs) return false;
+        return true;
+      });
+      const next = [spin, ...list].slice(0, 120);
+      await feedStore.setJSON(SPINS_KEY, next);
+      return Response.json({ ok: true, spin, spins: next });
     }
 
     return Response.json({ error: "Unknown social action" }, { status: 400 });
