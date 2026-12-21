@@ -520,28 +520,12 @@
       border: 2px solid #09090b;
       cursor: pointer;
     }
-    .record-cover-scene {
-      perspective: 700px;
-      touch-action: manipulation;
+    #record-art-lightbox {
+      touch-action: none;
     }
-    .record-cover-flipper {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      transform-style: preserve-3d;
-      transition: transform 0.48s cubic-bezier(0.22, 0.61, 0.36, 1);
-    }
-    .record-cover-flipper.is-flipped {
-      transform: rotateY(180deg);
-    }
-    .record-cover-face {
-      position: absolute;
-      inset: 0;
-      backface-visibility: hidden;
-      -webkit-backface-visibility: hidden;
-    }
-    .record-cover-face-back {
-      transform: rotateY(180deg);
+    #record-art-lightbox-card {
+      transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.22s ease;
+      will-change: transform, opacity;
     }
     /* Full-screen Cover Flow when phone is rotated to landscape */
     @media (orientation: landscape) and (max-height: 540px) {
@@ -675,8 +659,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.13";
+    const APP_VERSION = "0.1.14";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.14",
+        date: "2026-12-21",
+        notes: [
+          "Replaced thumbnail flip with an expanded full-screen Album Art viewer on double-tap in Record view: swipe left/right between Front and Back covers, swipe up/down to dismiss back to Record view",
+          "Added automatic background prefetching of Discogs back-of-sleeve images during Discogs import, on startup for existing shelves missing back covers, and when opening a record"
+        ]
+      },
       {
         version: "0.1.13",
         date: "2026-12-21",
@@ -1404,8 +1396,7 @@
       crateGroupBy: "none", // 'none' | 'artist' | 'genre' | 'crate' | 'label' | 'year' | 'discogs'
       crateViewMode: "list", // 'list' | 'crate'
       crateCoverIndex: 0,
-      recordCoverFlipped: {},
-      recordBackCoverLoading: {},
+      artLightbox: null,
       discogsSyncBusyId: null,
       customPhotoUrl: null,
       customPhotoBase64: null,
@@ -5929,6 +5920,9 @@
 
         state.showDiscogsConnect = false;
         persistCrate();
+        if (typeof Image !== "undefined" && state.crateIds.length > 0) {
+          scheduleMissingBackCoversBackfill(newlyAddedIds);
+        }
         const dupNote = duplicateCopies > 0 ? ` (${duplicateCopies} duplicate ${duplicateCopies === 1 ? "copy" : "copies"} grouped)` : "";
         if (totalFetched === 0) {
           showToast(`No records found in @${targetUser}'s Discogs collection`);
@@ -10022,9 +10016,26 @@
       `;
     }
 
+    const _backCoverCheckedIds = new Set();
+    const _preloadedBackCoverUrls = new Set();
+    let _backCoverPrefetchRunning = false;
+
+    function preloadBackCoverImage(url) {
+      if (typeof Image === "undefined" || !url || !/^https?:\/\//i.test(url) || _preloadedBackCoverUrls.has(url)) return;
+      _preloadedBackCoverUrls.add(url);
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = url;
+      } catch (e) {}
+    }
+
     async function fetchAlbumBackCover(album) {
       if (!album) return "";
-      if (typeof album.backCover === "string" && album.backCover.trim()) return album.backCover.trim();
+      if (typeof album.backCover === "string" && album.backCover.trim()) {
+        preloadBackCoverImage(album.backCover.trim());
+        return album.backCover.trim();
+      }
       let relId = (album.discogs && album.discogs.releaseId) ? String(album.discogs.releaseId).trim() : "";
       const cloudAvailable = canCallCloudApi();
 
@@ -10046,7 +10057,10 @@
         }
       }
 
-      if (!relId) return "";
+      if (!relId) {
+        _backCoverCheckedIds.add(album.id);
+        return "";
+      }
 
       if (cloudAvailable) {
         try {
@@ -10055,21 +10069,27 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "release", releaseId: relId, ...getDiscogsAuthPayload() })
           });
+          if (r.status === 429) return "";
           if (r.ok) {
             const j = await r.json().catch(() => null);
+            _backCoverCheckedIds.add(album.id);
             if (j && j.ok && j.release && j.release.backCover) {
               album.backCover = j.release.backCover;
               if (ALBUMS[album.id]) ALBUMS[album.id].backCover = j.release.backCover;
+              preloadBackCoverImage(j.release.backCover);
               return j.release.backCover;
             }
+            return "";
           }
         } catch (e) {}
       }
 
       try {
         const r = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(relId)}`);
+        if (r.status === 429) return "";
         if (r.ok) {
           const d = await r.json().catch(() => null);
+          _backCoverCheckedIds.add(album.id);
           const imgs = (d && Array.isArray(d.images))
             ? d.images
                 .map(im => ({ type: String((im && im.type) || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
@@ -10082,6 +10102,7 @@
           if (back && back.uri) {
             album.backCover = back.uri;
             if (ALBUMS[album.id]) ALBUMS[album.id].backCover = back.uri;
+            preloadBackCoverImage(back.uri);
             return back.uri;
           }
         }
@@ -10089,44 +10110,154 @@
       return "";
     }
 
-    async function toggleRecordCoverSide(albumId) {
+    async function prefetchAlbumBackCover(album) {
+      if (!album || !album.id) return "";
+      if (album.backCover) {
+        preloadBackCoverImage(album.backCover);
+        return album.backCover;
+      }
+      if (album.backCoverChecked || _backCoverCheckedIds.has(album.id)) return "";
+      const url = await fetchAlbumBackCover(album);
+      if (_backCoverCheckedIds.has(album.id)) {
+        album.backCoverChecked = true;
+        if (ALBUMS[album.id]) ALBUMS[album.id].backCoverChecked = true;
+      }
+      if (url || album.backCoverChecked) {
+        try { saveLocalShelfFor(state.username); } catch (e) {}
+      }
+      return url;
+    }
+
+    async function prefetchBackCoversForShelf(albumIds, opts = {}) {
+      if (_backCoverPrefetchRunning || !Array.isArray(albumIds) || albumIds.length === 0) return 0;
+      const delayMs = opts.delayMs !== undefined ? Number(opts.delayMs) : 1200;
+      const limit = opts.limit !== undefined ? Number(opts.limit) : 20;
+      _backCoverPrefetchRunning = true;
+      let fetched = 0;
+      try {
+        const missing = albumIds.filter(id => {
+          const alb = ALBUMS[id];
+          return alb && !alb.backCover && !alb.backCoverChecked && !_backCoverCheckedIds.has(id);
+        });
+        for (const id of missing.slice(0, limit)) {
+          const alb = ALBUMS[id];
+          if (!alb || alb.backCover || alb.backCoverChecked || _backCoverCheckedIds.has(id)) continue;
+          const url = await prefetchAlbumBackCover(alb);
+          if (url) fetched += 1;
+          if (delayMs > 0) await new Promise(r => setTimeout(r, delayMs));
+        }
+      } finally {
+        _backCoverPrefetchRunning = false;
+      }
+      return fetched;
+    }
+
+    function scheduleMissingBackCoversBackfill(priorityIds = []) {
+      const ordered = Array.from(new Set([...(Array.isArray(priorityIds) ? priorityIds : []), ...(state.crateIds || [])]));
+      const missing = ordered.filter(id => {
+        const alb = ALBUMS[id];
+        return alb && !alb.backCover && !alb.backCoverChecked && !_backCoverCheckedIds.has(id);
+      });
+      if (missing.length === 0) return 0;
+      prefetchBackCoversForShelf(missing);
+      return missing.length;
+    }
+
+    function openRecordArtLightbox(albumId) {
       const alb = ALBUMS[albumId];
       if (!alb) return;
-      if (!state.recordCoverFlipped) state.recordCoverFlipped = {};
-      if (!state.recordBackCoverLoading) state.recordBackCoverLoading = {};
-
-      if (state.recordCoverFlipped[albumId]) {
-        state.recordCoverFlipped[albumId] = false;
-        render();
-        return;
-      }
-
-      if (alb.backCover) {
-        state.recordCoverFlipped[albumId] = true;
-        render();
-        showToast("Back cover — double-tap to flip back");
-        return;
-      }
-
-      if (state.recordBackCoverLoading[albumId]) return;
-      state.recordBackCoverLoading[albumId] = true;
+      const needsFetch = !alb.backCover && !_backCoverCheckedIds.has(albumId);
+      state.artLightbox = { albumId, side: 0, loadingBack: needsFetch };
       render();
-      try {
-        const backUrl = await fetchAlbumBackCover(alb);
-        state.recordBackCoverLoading[albumId] = false;
-        if (backUrl) {
-          state.recordCoverFlipped[albumId] = true;
-          render();
-          showToast("Back cover — double-tap to flip back");
-        } else {
-          render();
-          showToast("No back cover photo available for this pressing");
-        }
-      } catch (e) {
-        state.recordBackCoverLoading[albumId] = false;
-        render();
-        showToast("Could not load back cover right now");
+      if (needsFetch) {
+        prefetchAlbumBackCover(alb).finally(() => {
+          if (state.artLightbox && state.artLightbox.albumId === albumId) {
+            state.artLightbox.loadingBack = false;
+            render();
+          }
+        });
+      } else if (alb.backCover) {
+        preloadBackCoverImage(alb.backCover);
       }
+    }
+
+    function closeRecordArtLightbox() {
+      if (!state.artLightbox) return;
+      state.artLightbox = null;
+      render();
+    }
+
+    function setRecordArtLightboxSide(side) {
+      if (!state.artLightbox) return;
+      const nextSide = side === 1 ? 1 : 0;
+      if (state.artLightbox.side === nextSide) return;
+      state.artLightbox.side = nextSide;
+      const alb = ALBUMS[state.artLightbox.albumId];
+      if (nextSide === 1 && alb && !alb.backCover && !_backCoverCheckedIds.has(alb.id) && !state.artLightbox.loadingBack) {
+        state.artLightbox.loadingBack = true;
+        render();
+        prefetchAlbumBackCover(alb).finally(() => {
+          if (state.artLightbox && state.artLightbox.albumId === alb.id) {
+            state.artLightbox.loadingBack = false;
+            render();
+          }
+        });
+        return;
+      }
+      render();
+    }
+
+    function renderRecordArtLightboxHtml() {
+      const lb = state.artLightbox;
+      if (!lb) return "";
+      const alb = ALBUMS[lb.albumId];
+      if (!alb) return "";
+      const isBack = lb.side === 1;
+      const frontUrl = alb.cover || VINYL_FALLBACK_SVG;
+      const backUrl = alb.backCover || "";
+
+      return `
+        <div id="record-art-lightbox" data-album-id="${alb.id}" data-cover-side="${isBack ? 'back' : 'front'}" role="dialog" aria-modal="true" aria-label="Expanded album artwork" class="fixed inset-0 z-[95] bg-zinc-950 flex flex-col justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] select-none">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-bold text-white truncate">${escapeStoryText(alb.title || 'Untitled')}</p>
+              <p class="text-xs text-zinc-400 truncate">${escapeStoryText(alb.artist || 'Unknown Artist')}</p>
+            </div>
+            <span id="record-art-lightbox-side-pill" class="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[10.5px] font-semibold text-amber-300 shrink-0">${isBack ? 'Back Cover' : 'Front Cover'}</span>
+            <button type="button" id="record-art-lightbox-close" aria-label="Close expanded artwork" class="w-9 h-9 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 shrink-0 transition">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div id="record-art-lightbox-stage" class="flex-1 flex items-center justify-center overflow-hidden py-4">
+            <div id="record-art-lightbox-card" class="w-full max-w-[92vw] max-h-[68vh] aspect-square flex items-center justify-center">
+              ${!isBack ? `
+                <img src="${frontUrl}" alt="${escapeStoryText(alb.title || '')} (front cover)" draggable="false" class="w-full h-full rounded-2xl object-contain shadow-2xl border border-zinc-800 bg-zinc-900" />
+              ` : (backUrl ? `
+                <img src="${backUrl}" alt="${escapeStoryText(alb.title || '')} (back cover)" draggable="false" class="w-full h-full rounded-2xl object-contain shadow-2xl border border-amber-400/40 bg-zinc-900" />
+              ` : (lb.loadingBack ? `
+                <div class="w-full h-full rounded-2xl border border-zinc-800 bg-zinc-900 flex flex-col items-center justify-center gap-2 text-center p-6">
+                  <span class="text-xs font-semibold text-amber-300">Loading back cover from Discogs…</span>
+                </div>
+              ` : `
+                <div class="w-full h-full rounded-2xl border border-zinc-800 bg-zinc-900 flex flex-col items-center justify-center gap-2 text-center p-6">
+                  <i data-lucide="disc-3" class="w-8 h-8 text-zinc-500"></i>
+                  <p class="text-xs font-semibold text-zinc-200">No back cover photo on Discogs</p>
+                  <p class="text-[11px] text-zinc-400">Swipe right to return to the front cover</p>
+                </div>
+              `))}
+            </div>
+          </div>
+
+          <div class="flex flex-col items-center gap-2.5">
+            <div class="flex items-center gap-2">
+              <button type="button" id="record-art-lightbox-front-btn" class="px-3 py-1 rounded-full text-[11px] font-semibold border transition ${!isBack ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:bg-zinc-800'}">Front</button>
+              <button type="button" id="record-art-lightbox-back-btn" class="px-3 py-1 rounded-full text-[11px] font-semibold border transition ${isBack ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:bg-zinc-800'}">Back</button>
+            </div>
+            <p class="text-[10.5px] text-zinc-400">Swipe left / right for back cover · Swipe away to close</p>
+          </div>
+        </div>
+      `;
     }
 
     function renderStoryView() {
@@ -10621,26 +10752,12 @@
               </div>
             </div>
 
-            <!-- Cover + Peeking Spinning Vinyl (double-tap to flip to back cover) -->
+            <!-- Cover + Peeking Spinning Vinyl (double-tap to open expanded viewer) -->
             <div class="flex items-center gap-4">
-              ${(() => {
-                const isFlipped = Boolean(state.recordCoverFlipped && state.recordCoverFlipped[album.id] && album.backCover);
-                const isLoadingBack = Boolean(state.recordBackCoverLoading && state.recordBackCoverLoading[album.id]);
-                return `
-              <div id="record-hero-cover" data-album-id="${album.id}" data-cover-side="${isFlipped ? 'back' : 'front'}" title="Double-tap to flip to back cover" role="button" tabindex="0" aria-label="Album cover. Double-tap to view back cover." class="record-cover-scene relative w-28 h-28 shrink-0 mr-4 cursor-pointer select-none">
+              <div id="record-hero-cover" data-album-id="${album.id}" title="Double-tap to expand album art" role="button" tabindex="0" aria-label="Album cover. Double-tap to expand." class="relative w-28 h-28 shrink-0 mr-4 cursor-pointer select-none" style="touch-action: manipulation;">
                 <div class="absolute top-1 -right-6 w-[104px] h-[104px] rounded-full vinyl-grooves vinyl-spin shadow-xl border border-zinc-800"></div>
-                <div class="record-cover-flipper relative z-10 ${isFlipped ? 'is-flipped' : ''}">
-                  <div class="record-cover-face">
-                    <img src="${album.cover}" alt="${album.title}" draggable="false" class="w-28 h-28 rounded-xl object-cover shadow-2xl border border-white/10" />
-                  </div>
-                  <div class="record-cover-face record-cover-face-back">
-                    <img src="${album.backCover || album.cover}" alt="${album.title} (back cover)" draggable="false" class="w-28 h-28 rounded-xl object-cover shadow-2xl border border-amber-400/40" />
-                    <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-zinc-950/80 border border-amber-400/40 text-[8.5px] font-bold uppercase tracking-wider text-amber-300">Back</span>
-                  </div>
-                </div>
-                ${isLoadingBack ? `<div class="absolute inset-0 z-20 rounded-xl bg-zinc-950/70 flex items-center justify-center"><span class="text-[10px] font-semibold text-amber-300">Loading…</span></div>` : ''}
-              </div>`;
-              })()}
+                <img src="${album.cover}" alt="${album.title}" draggable="false" class="relative z-10 w-28 h-28 rounded-xl object-cover shadow-2xl border border-white/10" />
+              </div>
               <div class="min-w-0 flex-1 pl-2">
                 <div class="flex items-center gap-1.5 flex-wrap mb-1">
                   <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-[10px] font-semibold text-zinc-300">${album.year}</span>
@@ -14494,22 +14611,78 @@
       // Story controls
       const heroCoverEl = document.getElementById("record-hero-cover");
       if (heroCoverEl) {
-        const albumIdForFlip = heroCoverEl.dataset.albumId || state.selectedAlbumId;
+        const albumIdForArt = heroCoverEl.dataset.albumId || state.selectedAlbumId;
+        if (typeof Image !== "undefined" && ALBUMS[albumIdForArt]) {
+          if (ALBUMS[albumIdForArt].backCover) preloadBackCoverImage(ALBUMS[albumIdForArt].backCover);
+          else if (!_backCoverCheckedIds.has(albumIdForArt)) prefetchAlbumBackCover(ALBUMS[albumIdForArt]);
+        }
         let lastCoverTapTs = 0;
         heroCoverEl.addEventListener("touchend", (e) => {
           const now = Date.now();
           if (now - lastCoverTapTs > 0 && now - lastCoverTapTs <= 320) {
             e.preventDefault();
             lastCoverTapTs = 0;
-            toggleRecordCoverSide(albumIdForFlip);
+            openRecordArtLightbox(albumIdForArt);
           } else {
             lastCoverTapTs = now;
           }
         }, { passive: false });
         heroCoverEl.addEventListener("dblclick", (e) => {
           e.preventDefault();
-          toggleRecordCoverSide(albumIdForFlip);
+          openRecordArtLightbox(albumIdForArt);
         });
+      }
+
+      const artLightboxEl = document.getElementById("record-art-lightbox");
+      if (artLightboxEl) {
+        const closeBtn = document.getElementById("record-art-lightbox-close");
+        const frontBtn = document.getElementById("record-art-lightbox-front-btn");
+        const backBtnLb = document.getElementById("record-art-lightbox-back-btn");
+        const stageEl = document.getElementById("record-art-lightbox-stage");
+        const cardEl = document.getElementById("record-art-lightbox-card");
+        if (closeBtn) closeBtn.addEventListener("click", () => closeRecordArtLightbox());
+        if (frontBtn) frontBtn.addEventListener("click", () => setRecordArtLightboxSide(0));
+        if (backBtnLb) backBtnLb.addEventListener("click", () => setRecordArtLightboxSide(1));
+        if (stageEl) {
+          let sx = 0, sy = 0, tracking = false;
+          stageEl.addEventListener("touchstart", (e) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            sx = e.touches[0].clientX;
+            sy = e.touches[0].clientY;
+            tracking = true;
+            if (cardEl) cardEl.style.transition = "none";
+          }, { passive: true });
+          stageEl.addEventListener("touchmove", (e) => {
+            if (!tracking || !e.touches || e.touches.length !== 1 || !cardEl) return;
+            const dx = e.touches[0].clientX - sx;
+            const dy = e.touches[0].clientY - sy;
+            if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+              cardEl.style.transform = `translateY(${dy}px) scale(${Math.max(0.86, 1 - Math.abs(dy) / 900)})`;
+              cardEl.style.opacity = String(Math.max(0.35, 1 - Math.abs(dy) / 380));
+            } else {
+              cardEl.style.transform = `translateX(${dx * 0.45}px)`;
+            }
+          }, { passive: true });
+          stageEl.addEventListener("touchend", (e) => {
+            if (!tracking) return;
+            tracking = false;
+            const touch = (e.changedTouches && e.changedTouches[0]) || null;
+            if (cardEl) {
+              cardEl.style.transition = "";
+              cardEl.style.transform = "";
+              cardEl.style.opacity = "";
+            }
+            if (!touch) return;
+            const dx = touch.clientX - sx;
+            const dy = touch.clientY - sy;
+            if (Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+              closeRecordArtLightbox();
+            } else if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+              if (dx < 0) setRecordArtLightboxSide(1);
+              else setRecordArtLightboxSide(0);
+            }
+          }, { passive: true });
+        }
       }
 
       const backBtn = document.getElementById("back-to-scan");
@@ -15512,7 +15685,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml();
+      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);
@@ -15650,7 +15823,13 @@
     loadChatConfigAndHistory();
     render();
     if (state.username && canCallCloudApi()) {
-      pullCloudShelf(state.username, true);
+      Promise.resolve(pullCloudShelf(state.username, true)).finally(() => {
+        if (typeof Image !== "undefined" && state.crateIds.length > 0) {
+          scheduleMissingBackCoversBackfill();
+        }
+      });
+    } else if (typeof Image !== "undefined" && state.crateIds.length > 0) {
+      scheduleMissingBackCoversBackfill();
     }
     // Register Android/PWA service worker on HTTPS or localhost (never breaks file:// offline bundle)
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof location !== "undefined" && (location.protocol === "https:" || location.hostname === "localhost")) {

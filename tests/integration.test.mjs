@@ -7322,9 +7322,9 @@ test("3D Crate view uses larger covers, slimmer scrubber, and reconciles sleeve 
 });
 
 // ============================================================================
-// 110. Record View: Double-Tap Album Artwork Flips to Back Cover
+// 110. Record View: Expanded Album Art Lightbox (Swipe Front/Back, Swipe Away) & Prefetch
 // ============================================================================
-test("Double-tapping album artwork in Record view flips to Discogs back cover and flips back", async () => {
+test("Double-tapping album art in Record view opens expanded lightbox with Front/Back swipe, swipe-away dismiss, and Discogs back-cover prefetch", async () => {
   const { default: handleDiscogsRequest } = await import("../netlify/functions/discogs.mjs");
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -7356,47 +7356,8 @@ test("Double-tapping album artwork in Record view flips to Discogs back cover an
   }
 
   const { evalInApp } = createClientHarness();
-  const flipRes = await evalInApp(`(async () => {
-    const id = "test-back-cover-1";
-    ALBUMS[id] = {
-      id,
-      title: "Kind of Blue",
-      artist: "Miles Davis",
-      year: "1959",
-      label: "Columbia",
-      catalogNo: "CS 8163",
-      genre: "Jazz",
-      cover: "https://img.discogs.com/front-sleeve.jpg",
-      backCover: "https://img.discogs.com/back-sleeve.jpg",
-      tagline: "Modal jazz landmark.",
-      story: ["Recorded in 1959."],
-      tracks: [],
-      personnel: [],
-      pressing: {}
-    };
-    state.activeTab = "story";
-    state.selectedAlbumId = id;
-    render();
-    const beforeHtml = document.getElementById("app-viewport").innerHTML;
-    await toggleRecordCoverSide(id);
-    const flippedHtml = document.getElementById("app-viewport").innerHTML;
-    await toggleRecordCoverSide(id);
-    const restoredHtml = document.getElementById("app-viewport").innerHTML;
-    return {
-      beforeFront: beforeHtml.includes('data-cover-side="front"'),
-      afterBack: flippedHtml.includes('data-cover-side="back"') && flippedHtml.includes("record-cover-flipper relative z-10 is-flipped"),
-      hasBackImg: flippedHtml.includes("https://img.discogs.com/back-sleeve.jpg"),
-      restoredFront: restoredHtml.includes('data-cover-side="front"')
-    };
-  })()`);
-  assert.equal(flipRes.beforeFront, true);
-  assert.equal(flipRes.afterBack, true);
-  assert.equal(flipRes.hasBackImg, true);
-  assert.equal(flipRes.restoredFront, true);
-
-  // Also verify on-demand fetchAlbumBackCover() executes cleanly without throwing ReferenceError
-  const onDemandRes = await evalInApp(`(async () => {
-    const id = "test-back-cover-ondemand";
+  const lbRes = await evalInApp(`(async () => {
+    const id = "test-lightbox-1";
     ALBUMS[id] = {
       id,
       title: "Blue Train",
@@ -7414,7 +7375,7 @@ test("Double-tapping album artwork in Record view flips to Discogs back cover an
       pressing: {}
     };
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url) => ({
+    globalThis.fetch = async () => ({
       ok: true,
       json: async () => ({
         ok: true,
@@ -7426,19 +7387,81 @@ test("Double-tapping album artwork in Record view flips to Discogs back cover an
       })
     });
     try {
+      // 1. Prefetch back covers for shelf items (as done after Discogs import)
+      const prefetchedCount = await prefetchBackCoversForShelf([id], { delayMs: 0, limit: 5 });
+
+      // 2. Render Record view: thumbnail must NOT have old flip markup
       state.activeTab = "story";
       state.selectedAlbumId = id;
       render();
-      await toggleRecordCoverSide(id);
-      const html = document.getElementById("app-viewport").innerHTML;
+      const recordHtml = document.getElementById("app-viewport").innerHTML;
+
+      // 3. Double-tap opens expanded lightbox on Front cover
+      openRecordArtLightbox(id);
+      const frontHtml = document.getElementById("app-viewport").innerHTML;
+
+      // 4. Swipe left switches to Back cover
+      setRecordArtLightboxSide(1);
+      const backHtml = document.getElementById("app-viewport").innerHTML;
+
+      // 5. Swipe away closes lightbox and returns to Record view
+      closeRecordArtLightbox();
+      const closedHtml = document.getElementById("app-viewport").innerHTML;
+
       return {
-        backCoverCached: ALBUMS[id].backCover,
-        flipped: html.includes('data-cover-side="back"') && html.includes("https://img.discogs.com/bt-back.jpg")
+        prefetchedCount,
+        cachedBack: ALBUMS[id].backCover,
+        noOldFlip: !recordHtml.includes("record-cover-flipper"),
+        lightboxOpenedFront: frontHtml.includes('id="record-art-lightbox"') && frontHtml.includes('data-cover-side="front"'),
+        lightboxSwipedBack: backHtml.includes('data-cover-side="back"') && backHtml.includes("https://img.discogs.com/bt-back.jpg"),
+        lightboxClosed: !closedHtml.includes('id="record-art-lightbox"')
       };
     } finally {
       globalThis.fetch = origFetch;
     }
   })()`);
-  assert.equal(onDemandRes.backCoverCached, "https://img.discogs.com/bt-back.jpg");
-  assert.equal(onDemandRes.flipped, true);
+  assert.equal(lbRes.prefetchedCount, 1);
+  assert.equal(lbRes.cachedBack, "https://img.discogs.com/bt-back.jpg");
+  assert.equal(lbRes.noOldFlip, true, "Old in-place thumbnail flip markup should be removed");
+  assert.equal(lbRes.lightboxOpenedFront, true, "Expanded album art lightbox should open on Front cover");
+  assert.equal(lbRes.lightboxSwipedBack, true, "Swiping left should reveal the prefetched Back cover");
+  assert.equal(lbRes.lightboxClosed, true, "Closing / swiping away should dismiss lightbox back to Record view");
+
+  // Verify existing-client backfill queues only shelf items missing backCover & not yet checked
+  const backfillRes = await evalInApp(`(async () => {
+    ALBUMS["existing-missing"] = { id: "existing-missing", title: "Time Out", artist: "Dave Brubeck", cover: "https://img.discogs.com/to-f.jpg", discogs: { releaseId: "999001" } };
+    ALBUMS["existing-has"] = { id: "existing-has", title: "Already Cached", artist: "Artist", cover: "https://img.discogs.com/c-f.jpg", backCover: "https://img.discogs.com/c-b.jpg" };
+    state.crateIds = ["existing-has", "existing-missing"];
+    const origFetch = globalThis.fetch;
+    const calledUrls = [];
+    globalThis.fetch = async (url, init) => {
+      calledUrls.push(String(url));
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          release: { cover: "https://img.discogs.com/to-f.jpg", backCover: "https://img.discogs.com/to-b.jpg" },
+          images: [
+            { type: "primary", uri: "https://img.discogs.com/to-f.jpg" },
+            { type: "secondary", uri: "https://img.discogs.com/to-b.jpg" }
+          ]
+        })
+      };
+    };
+    try {
+      const count = await prefetchBackCoversForShelf(state.crateIds, { delayMs: 0, limit: 10 });
+      return {
+        count,
+        backfilledUrl: ALBUMS["existing-missing"].backCover,
+        checkedFlag: ALBUMS["existing-missing"].backCoverChecked,
+        fetchCalls: calledUrls.length
+      };
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  })()`);
+  assert.equal(backfillRes.count, 1);
+  assert.equal(backfillRes.backfilledUrl, "https://img.discogs.com/to-b.jpg");
+  assert.equal(backfillRes.checkedFlag, true);
+  assert.equal(backfillRes.fetchCalls, 1, "Backfill should skip albums that already have backCover");
 });
