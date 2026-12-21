@@ -707,7 +707,7 @@ test("Scan tab removes yellow Photo button and wires round camera shutter direct
     'Upload button must sit in the top Lookup bar next to Scan'
   );
   assert.ok(
-    scanHtml.includes('id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/webm,audio/flac,audio/aac,audio/m4a,audio/x-m4a,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm"') && !scanHtml.match(/id="photo-library-input"[^>]*capture=/),
+    scanHtml.includes('id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm"') && !scanHtml.match(/id="photo-library-input"[^>]*capture=/),
     'Upload file input must accept explicit image and audio MIME types without capture'
   );
   assert.ok(
@@ -5902,7 +5902,7 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
   assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
   assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
   assert.ok(!scanHtml.includes('id="sound-file-input"'), "Sound panel must not render a separate upload option");
-  assert.ok(scanHtml.includes('id="photo-library-input"') && scanHtml.includes('audio/mpeg'), "Top Upload input accepts audio files");
+  assert.ok(scanHtml.includes('id="photo-library-input"') && scanHtml.includes('.mp3,.m4a,.wav'), "Top Upload input accepts audio files");
 
   const { default: identifyHandler } = await import(path.join(ROOT, "netlify/functions/identify.mjs"));
   const origFetch = globalThis.fetch;
@@ -6683,4 +6683,16 @@ test("95. Lookup context Clear button resets photo/errors/search/chat and all 8 
       assert.notEqual(sample[3], "Clear", "clearContext should be translated for " + lang);
     }
   }
+});
+
+test("96. Upload uses extension-only accept filter and live scan capture triggers camera shutter sound", () => {
+  assert.ok(
+    INDEX_HTML.includes('id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm"'),
+    "Upload input should use explicit extensions without image/* MIME types"
+  );
+  assert.ok(
+    INDEX_HTML.includes("function playCameraShutterSound()") &&
+    /async function captureLiveCameraFrame\(\)[\s\S]{0,260}playCameraShutterSound\(\)/.test(INDEX_HTML),
+    "captureLiveCameraFrame should invoke playCameraShutterSound()"
+  );
 });

@@ -651,8 +651,16 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.0.3";
+    const APP_VERSION = "0.0.4";
     const APP_CHANGELOG = [
+      {
+        version: "0.0.4",
+        date: "2026-12-20",
+        notes: [
+          "Changed Upload file picker to extension-based accept filter to avoid showing Take Photo or Video on iOS",
+          "Added synthesized Web Audio camera shutter sound during live scan capture"
+        ]
+      },
       {
         version: "0.0.3",
         date: "2026-12-20",
@@ -7843,11 +7851,59 @@
       await startLiveCamera(nextFacing);
     }
 
+    function playCameraShutterSound() {
+      try {
+        const AudioCtx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
+        if (!AudioCtx) return false;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime || 0;
+        const dur = 0.055;
+        const bufLen = Math.max(1, Math.floor((ctx.sampleRate || 44100) * dur));
+        const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate || 44100);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufLen; i++) {
+          const env = i < bufLen * 0.2 ? 1.0 : Math.exp(-((i - bufLen * 0.2) / (bufLen * 0.22)));
+          data[i] = (Math.random() * 2 - 1) * env * 0.65;
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(1900, now);
+        filter.Q.setValueAtTime(1.1, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.42, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start(now);
+
+        // Second subtle mechanical click (curtain close)
+        const osc = ctx.createOscillator();
+        const ogain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(280, now + 0.015);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.06);
+        ogain.gain.setValueAtTime(0.22, now + 0.015);
+        ogain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.connect(ogain);
+        ogain.connect(ctx.destination);
+        osc.start(now + 0.015);
+        osc.stop(now + 0.065);
+        setTimeout(() => { try { ctx.close(); } catch {} }, 250);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     async function captureLiveCameraFrame() {
       const vid = document.getElementById("live-camera-video");
       if (!vid || !state.cameraLive || !liveCameraStream) {
         return false;
       }
+      playCameraShutterSound();
       const vw = vid.videoWidth || 1280;
       const vh = vid.videoHeight || 960;
       const maxDim = state.scanMode === "pressing" ? 960 : 768;
@@ -8566,7 +8622,7 @@
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
-          <input id="photo-library-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/webm,audio/flac,audio/aac,audio/m4a,audio/x-m4a,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
+          <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
           <!-- Lookup Top Mode Bar: Scan | Upload | Listen | Search -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
