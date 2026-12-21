@@ -7,8 +7,7 @@ const DEFAULT_VISION_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "gemini-helium",
-  "gemini-4-neon",
-  "gemini-4-carbon"
+  "gemini-4-neon"
 ];
 
 // Fast, low-cost text generation chain for liner-notes story mode
@@ -94,8 +93,12 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fast
   const models = getGeminiModelCandidates({ isVision });
   let lastError = "Gemini API request failed";
   let lastStatus = 502;
+  const deadline = Date.now() + (fastMode ? 20000 : 22000);
 
   for (const model of models) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1500) break;
+    const perModelTimeout = Math.min(remainingMs, fastMode ? 7500 : (isVision ? 10000 : 9000));
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
     const baseGenConfig = {
       responseMimeType: "application/json",
@@ -112,26 +115,29 @@ async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fast
             generationConfig: baseGenConfig
           })
         },
-        fastMode ? 11000 : (isVision ? 14000 : 12000)
+        perModelTimeout
       );
 
       let gemData = await gemRes.json().catch(() => ({}));
       // If a model rejects thinkingConfig with HTTP 400, retry once without thinkingConfig
       if (!gemRes.ok && gemRes.status === 400 && baseGenConfig.thinkingConfig) {
-        const retryConfig = { responseMimeType: "application/json", maxOutputTokens: 1200, temperature: 0.2 };
-        gemRes = await fetchWithTimeout(
-          url,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts }],
-              generationConfig: retryConfig
-            })
-          },
-          11000
-        );
-        gemData = await gemRes.json().catch(() => ({}));
+        const retryRemaining = deadline - Date.now();
+        if (retryRemaining >= 1500) {
+          const retryConfig = { responseMimeType: "application/json", maxOutputTokens: 1200, temperature: 0.2 };
+          gemRes = await fetchWithTimeout(
+            url,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: retryConfig
+              })
+            },
+            Math.min(retryRemaining, 7500)
+          );
+          gemData = await gemRes.json().catch(() => ({}));
+        }
       }
 
       if (!gemRes.ok) {
@@ -637,7 +643,15 @@ ${fastScanSchemaSpec}`);
 
   const parts = [{ text: prompt }];
   if (isSoundScan) {
-    const cleanAudioMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const rawAudioMime = (String(mimeType || "audio/webm").split(";")[0].trim().toLowerCase()) || "audio/webm";
+    const audioMimeMap = {
+      "audio/m4a": "audio/mp4",
+      "audio/x-m4a": "audio/mp4",
+      "audio/x-wav": "audio/wav",
+      "audio/wave": "audio/wav",
+      "audio/mp3": "audio/mpeg"
+    };
+    const cleanAudioMime = audioMimeMap[rawAudioMime] || rawAudioMime;
     parts.push({ inline_data: { mime_type: cleanAudioMime, data: audioBase64 } });
   } else if (!isStoryOnly) {
     parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });

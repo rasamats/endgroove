@@ -4589,17 +4589,25 @@
         if (!canCallCloudApi()) {
           throw new Error("PREVIEW_MODE");
         }
-        const res = await fetch("/.netlify/functions/identify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "sound",
-            audioBase64,
-            mimeType,
-            language: getEffectiveLanguage(),
-            ...getDiscogsAuthPayload()
-          })
-        });
+        const soundAbort = typeof AbortController === "function" ? new AbortController() : null;
+        const soundTimer = soundAbort ? setTimeout(() => soundAbort.abort(), 24000) : null;
+        let res;
+        try {
+          res = await fetch("/.netlify/functions/identify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: soundAbort ? soundAbort.signal : undefined,
+            body: JSON.stringify({
+              action: "sound",
+              audioBase64,
+              mimeType,
+              language: getEffectiveLanguage(),
+              ...getDiscogsAuthPayload()
+            })
+          });
+        } finally {
+          if (soundTimer) clearTimeout(soundTimer);
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok || !data.album) {
           if (data.needsApiKey) {
@@ -4629,9 +4637,10 @@
         state.soundAnalyzing = false;
         state.soundListening = false;
         state.soundStatusText = "";
+        const isSoundAbort = err && (err.name === "AbortError" || /aborted/i.test(String(err.message)));
         state.soundError = (err && err.message === "PREVIEW_MODE")
           ? "Sound recognition requires the deployed Netlify app (cloud API)."
-          : ((err && err.message) || "Could not recognize audio. Try holding closer to the speaker.");
+          : (isSoundAbort ? "Sound recognition timed out. Try a shorter clip closer to the speaker or upload an MP3/M4A file." : ((err && err.message) || "Could not recognize audio. Try holding closer to the speaker."));
         showToast("Couldn't recognize sound");
         render();
       }
@@ -4845,17 +4854,25 @@
         if (!canCallCloudApi()) {
           throw new Error("PREVIEW_MODE");
         }
-        const res = await fetch("/.netlify/functions/identify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageBase64: state.customPhotoBase64,
-            mimeType: "image/jpeg",
-            scanMode: mode,
-            language: getEffectiveLanguage(),
-            ...getDiscogsAuthPayload()
-          })
-        });
+        const scanAbort = typeof AbortController === "function" ? new AbortController() : null;
+        const scanTimer = scanAbort ? setTimeout(() => scanAbort.abort(), 24000) : null;
+        let res;
+        try {
+          res = await fetch("/.netlify/functions/identify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: scanAbort ? scanAbort.signal : undefined,
+            body: JSON.stringify({
+              imageBase64: state.customPhotoBase64,
+              mimeType: "image/jpeg",
+              scanMode: mode,
+              language: getEffectiveLanguage(),
+              ...getDiscogsAuthPayload()
+            })
+          });
+        } finally {
+          if (scanTimer) clearTimeout(scanTimer);
+        }
         if (bar) bar.style.width = "75%";
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok || !data.album) {
