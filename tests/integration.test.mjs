@@ -7186,6 +7186,51 @@ test("107. Lookup opens with the camera off for guests and established clients",
   assert.equal(establishedDiscogs.evalInApp("state.activeTab"), "scan", "Clients with a connected Discogs account must start in Lookup (scan)");
 });
 
+test("A guest shelf without cover art survives a cold start with its ratings and pressing matches", () => {
+  const guest = createClientHarness();
+  const csv = [
+    "Artist,Title,Label,Catalog#,Released,release_id,master_id,CollectionFolder,Rating",
+    "Sample Quintet,One More Take,Sample Records,Q-11,1961,101,99,Test Jazz,4",
+    "Sample Quintet,One More Take,Sample Records,Q-12,1965,102,99,Test Jazz,3"
+  ].join("\n");
+  assert.equal(guest.evalInApp(`importShelfFromCsvText(${JSON.stringify(csv)})`).addedCount, 2);
+  const { evalInApp: run } = createClientHarness({ initialStorage: Object.fromEntries(guest.storage) });
+  assert.equal(run("state.crateIds.length"), 2);
+  assert.equal(run('getAlbumRating("discogs-101")'), 4);
+  assert.equal(run('getCrateById(getAlbumCrateId("discogs-102")).name'), "Test Jazz");
+  assert.equal(run('buildShelfLookup()({releaseId:"101"}).kind'), "exact");
+  assert.equal(run('buildShelfLookup()({releaseId:"103",masterId:"99"}).kind'), "different");
+  assert.equal(run(`importShelfFromCsvText(${JSON.stringify(csv)})`).addedCount, 0);
+});
+
+test("A live camera barcode opens Search and shows the matching shelf badge or miss", async () => {
+  const { evalInApp: run, elements } = createClientHarness({
+    fetchHandler: async (url, options) => {
+      const { barcode } = JSON.parse(options.body || "{}");
+      const results = barcode === "886976805715"
+        ? [{ title: "Kind of Blue", artist: "Miles Davis", releaseId: "32" }] : [];
+      return { ok: true, json: async () => ({ results }) };
+    }
+  });
+  run(`
+    ALBUMS.owned = {id:"owned",title:"Kind of Blue",artist:"Miles Davis",discogs:{releaseId:"32"}};
+    state.crateIds = ["owned"];
+    globalThis.setInterval = callback => { window.tick = callback; return 1; };
+    globalThis.clearInterval = () => {};
+    window.BarcodeDetector = class { async detect() { return [{rawValue:window.code}]; } };
+  `);
+  async function detect(code) {
+    await run(`state.scanMode="barcode"; state.cameraLive=true; window.code="${code}"; startLiveBarcodeLoop(); window.tick()`);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(run("state.cameraLive"), false);
+    assert.equal(run("state.scanMode"), "search");
+    assert.equal(run("state.barcodeQuery"), code);
+    return elements.get("app-viewport").innerHTML;
+  }
+  assert.match(await detect("886976805715"), /data-shelf-match="exact"/);
+  assert.match(await detect("99999999999997"), /No pressing found for barcode 99999999999997/);
+});
+
 test("Empty barcode and text searches show the appropriate message and recover on a successful search", async () => {
   const { evalInApp, elements } = createClientHarness({
     fetchHandler: async (url, opts) => {
@@ -8129,6 +8174,9 @@ test("Shelf checks distinguish exact releases, other pressings and uncertain alb
   assert.deepEqual([...html.matchAll(/data-shelf-match="(\w+)"/g)].map(m => m[1]), ["exact", "different", "album"]);
   assert.equal(run("buildShelfLookup()({masterId:71,releaseId:32}).copies[0].id"), "mine");
   assert.equal(run("buildShelfLookup()({masterId:71,releaseId:32}).copies.length"), 2);
+  assert.equal(run('buildShelfLookup()({releaseId:"discogs-32"}).kind'), "exact");
+  assert.equal(run('buildShelfLookup()({artist:"Miles Davis",title:"Kind of Blue",releaseId:31}).kind'), "album",
+    "Matching title and artist alone do not establish that two releases share a master");
   run("openSearchedAlbum(state.manualLookupResults[0])");
   assert.equal(run("state.selectedAlbumId"), "mine", "Use local ID for an existing release");
   assert.equal(run("ALBUMS.mine.catalogNo"), "CS 8163");
@@ -8142,6 +8190,17 @@ test("Shelf checks distinguish exact releases, other pressings and uncertain alb
   assert.equal(run("ALBUMS[state.selectedAlbumId].discogs.masterId"), "71");
   run("state.crateIds = []");
   assert.doesNotMatch(run("renderScanView() + renderStoryView()"), /data-shelf-match/);
+});
+
+test("Saving a record from a friend's shelf keeps its data and ownership badge after reload", () => {
+  const guest = createClientHarness();
+  guest.evalInApp(`
+    ALBUMS.friendLP = {id:"friendLP",artist:"John Coltrane",title:"Blue Train",discogs:{releaseId:"33"}};
+    toggleCrate("friendLP");
+  `);
+  const { evalInApp: run } = createClientHarness({ initialStorage: Object.fromEntries(guest.storage) });
+  assert.equal(run('buildShelfLookup()({releaseId:33}).kind'), "exact");
+  assert.equal(run('ALBUMS.friendLP.title'), "Blue Train");
 });
 
 test("Cover and sound matches never assert pressing certainty or overwrite a saved release", async () => {
@@ -8162,6 +8221,9 @@ test("Cover and sound matches never assert pressing certainty or overwrite a sav
   assert.equal(run('ALBUMS["discogs-32"].catalogNo'), "CS 8163");
   assert.match(run("renderScanView()"), /data-shelf-match="album"/);
   assert.match(run("renderStoryView()"), /My &lt;label&gt;/);
+  assert.match(run("renderStoryView()"), /Possible catalog number from scan · guess/);
+  assert.match(run("renderStoryView()"), /id="compare-pressings-btn"/);
+  assert.doesNotMatch(run("renderStoryView()"), /id="save-crate-btn"/, "An uncertain scan must not offer to remove a saved copy");
   await run('identifyAudioBase64("mock-audio")');
   assert.match(run("renderStoryView()"), /data-shelf-match="album"/);
   run(`
@@ -8173,4 +8235,91 @@ test("Cover and sound matches never assert pressing certainty or overwrite a sav
   assert.equal(run('buildShelfLookup()({releaseId:"99"}).kind'), "album");
   run('linkImportedRelease(ALBUMS["discogs-99"],"99","71")');
   assert.equal(run('buildShelfLookup()({releaseId:"99"}).kind'), "exact");
+});
+
+test("CSV round trips keep guesses tentative and never downgrade confirmed copies", () => {
+  const { evalInApp: source } = createClientHarness();
+  const backup = source(`
+    selectLookupAlbum(normalizeAlbum({id:"discogs-32", title:"Kind of Blue", artist:"Miles Davis",
+      catalogNo:"Guess", label:"Estimated", year:"1959", discogs:{releaseId:"32"},
+      pressing:{runoutSample:"Side A"}}), true);
+    state.crateIds = ["discogs-32"];
+    state.discogsCollectionIds = ["discogs-32"];
+    state.albumRatings["discogs-32"] = 4;
+    buildShelfCsv(state.crateIds).csv
+  `);
+  const { evalInApp: run } = createClientHarness();
+  const restore = csv => run(`importShelfFromCsvText(${JSON.stringify(csv)})`);
+  const match = 'buildShelfLookup()({releaseId:"32"}).kind';
+  assert.equal(restore(backup).addedCount, 1);
+  assert.equal(restore(backup).addedCount, 0);
+  assert.equal(run(match), "album");
+  const official = "Artist,Title,Catalog#,Label,Released,Release_id,CollectionFolder\nMiles Davis,Kind of Blue,CS 8163,Columbia,1977,32,Jazz";
+  assert.equal(restore(official).addedCount, 0);
+  assert.equal(run(match), "exact");
+  restore(backup);
+  assert.equal(run(match), "exact");
+  const copy = run('ALBUMS["discogs-32"]');
+  assert.equal(copy.catalogNo, "CS 8163");
+  assert.equal(copy.pressing.catalog, "CS 8163");
+  assert.equal(copy.year, "1977");
+  assert.equal(copy.label, "Columbia");
+  assert.equal(run('state.albumRatings["discogs-32"]'), 4);
+});
+
+test("A matching Discogs reload replaces tentative pressing details just once", async () => {
+  const release = { id: 32, year: 1977, artists: [{name: "Miles Davis"}], title: "Kind of Blue",
+    labels: [{ name: "Columbia", catno: "CS 8163" }] };
+  const { evalInApp: run } = createClientHarness({
+    fetchHandler: async () => ({ ok: true, json: async () => ({ releases: [{basic_information:release}] }) })
+  });
+  run(`
+    selectLookupAlbum(normalizeAlbum({id:"discogs-32", title:"Kind of Blue", artist:"Miles Davis",
+      catalogNo:"Guess", discogs:{releaseId:"32"}, pressing:{runoutSample:"Side A"}}), true);
+    state.crateIds = ["discogs-32"];
+    state.albumCrateMap["discogs-32"] = "jazz";
+  `);
+  await run('importDiscogsCollection("collector")');
+  release.labels[0].catno = "Do not overwrite";
+  await run('importDiscogsCollection("collector")');
+  const copy = run('ALBUMS["discogs-32"]');
+  assert.equal(copy.catalogNo, "CS 8163");
+  assert.equal(copy.pressing.catalog, "CS 8163");
+  assert.equal(copy.pressing.runoutSample, "Side A");
+  assert.equal(run('state.albumCrateMap["discogs-32"]'), "jazz");
+  assert.equal(run('buildShelfLookup()({releaseId:"32"}).kind'), "exact");
+});
+
+test("Shelf sync uses numeric Discogs IDs from proxy results and avoids duplicates on reload", async () => {
+  const { evalInApp: run, recordedRequests } = createClientHarness({
+    fetchHandler: async (url, opts = {}) => {
+      const {action} = JSON.parse(opts.body || "{}");
+      const results = [{id:"discogs-32", releaseId:"32", masterId:"71"}];
+      const releases = [{basic_information:{id:32, master_id:71, title:"Kind of Blue", artists:[{name:"Miles Davis"}]}}];
+      return {ok:true, status:200, json: async () => action === "search" ? {results} : action === "import" ? {releases} : {}};
+    }
+  });
+  run(`
+    state.discogsUsername = "collector"; state.discogsToken = "mock";
+    importShelfFromCsvText("Artist,Title\\nMiles Davis,Kind of Blue");
+  `);
+  const local = run("state.crateIds[0]");
+  await run("syncSingleShelfItemToDiscogs(state.crateIds[0])");
+  const sent = recordedRequests.map(r => JSON.parse(r.body || "{}")).find(b => b.action === "add");
+  assert.equal(sent.releaseId, "32");
+  assert.equal(run("ALBUMS[state.crateIds[0]].discogs.masterId"), "71");
+  assert.equal(run('buildShelfLookup()({releaseId:"32"}).kind'), "album");
+  await run('importDiscogsCollection("collector")');
+  assert.deepEqual(Array.from(run("state.crateIds")), [local]);
+  assert.equal(run('buildShelfLookup()({releaseId:"32"}).kind'), "exact");
+
+  run(`
+    ALBUMS.legacy = normalizeAlbum({id:"legacy", title:"Legacy", discogs:{releaseId:"discogs-41"}});
+    ALBUMS.alias = normalizeAlbum({id:"alias", title:"Alias", discogs:{releaseId:"41"}});
+    ALBUMS.bulk = normalizeAlbum({id:"bulk", title:"Bulk", discogs:{releaseId:"discogs-42"}});
+  `);
+  await run('syncSingleShelfItemToDiscogs("legacy")');
+  await run('bulkAddShelfToDiscogs(["alias", "bulk"])');
+  const adds = recordedRequests.map(r => JSON.parse(r.body || "{}")).filter(b => b.action === "add");
+  assert.deepEqual(adds.map(b => b.releaseId), ["32", "41", "42"]);
 });
