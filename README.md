@@ -14,7 +14,7 @@ If you are **Gemini** helping Osich develop Endgroove, follow this workflow from
 - **Branch Permissions:**
   - `osich` — **Push access** (commit and push all your work here)
   - `main` and `dev` — **Read-only** (protected by GitHub rulesets; never push directly to `main` or `dev`)
-- **Live Development Site:** `https://endgroove-osich.netlify.app` (automatically builds and deploys whenever you push to `origin/osich`)
+- **Live Development Site:** `https://osich--endgroove.netlify.app` (automatically builds and deploys whenever you push to `origin/osich`)
 
 ### 2. First-Time Setup in a New Session
 1. Clone the repository and check out the `osich` branch:
@@ -61,11 +61,11 @@ If you are **Gemini** helping Osich develop Endgroove, follow this workflow from
    - **Gemini Model Chain:** Do not alter `DEFAULT_GEMINI_MODELS` or `DEFAULT_VISION_MODELS` in `netlify/functions/identify.mjs` or `chat.mjs`.
    - **Mock DOM Safety:** Tests run against a lightweight mock DOM without `.children`, `document.createElement`, or `Image`—guard browser-only DOM APIs cleanly.
 
-### 5. Working with Netlify (`endgroove-osich`)
-- **Automatic Deploys:** Every `git push origin osich` triggers a fresh Netlify build (`npm run build`) and updates `https://endgroove-osich.netlify.app` within ~30–60 seconds.
-- **Verifying a Live Deploy:** After pushing, wait ~30–60 seconds and check `https://endgroove-osich.netlify.app` (e.g., verify `APP_VERSION` in the page source or open **Settings → About** in the app).
-- **Serverless Functions:** Any `.mjs` file in `netlify/functions/` is automatically exposed at `https://endgroove-osich.netlify.app/.netlify/functions/<name>` (most endpoints expect `POST` with JSON).
-- **Environment Variables (Keys & Secrets):** The `endgroove-osich` site uses its own Netlify environment variables (`GEMINI_API_KEY`, `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `AUDD_API_TOKEN`) configured under **Netlify → `endgroove-osich` → Manage → Keys and secrets**. Never commit API keys to Git.
+### 5. Working with Netlify (`osich--endgroove.netlify.app` Branch Deploy)
+- **Automatic Deploys:** Every `git push origin osich` triggers a fresh Netlify build (`npm run build`) and updates `https://osich--endgroove.netlify.app` within ~30–60 seconds.
+- **Verifying a Live Deploy:** After pushing, wait ~30–60 seconds and check `https://osich--endgroove.netlify.app` (e.g., verify `APP_VERSION` in the page source or open **Settings → About** in the app).
+- **Serverless Functions:** Any `.mjs` file in `netlify/functions/` is automatically exposed at `https://osich--endgroove.netlify.app/.netlify/functions/<name>` (most endpoints expect `POST` with JSON).
+- **Shared Keys & Isolated Data:** As a branch deploy of `endgroove`, `osich--endgroove.netlify.app` automatically inherits the branch-deploy environment variables (`GEMINI_API_KEY`, `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `AUDD_API_TOKEN`) while `netlify/functions/lib/blob-store.mjs` isolates all Netlify Blobs under `--branch-osich` so your test data never touches production or `dev`. Never commit API keys to Git.
 - **Syncing Latest Updates from `main`:** When Emil merges new work into `main`, you can pull it into `osich` via:
   ```bash
   git fetch origin
