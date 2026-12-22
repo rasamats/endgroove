@@ -681,7 +681,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.19";
+    const APP_VERSION = "0.1.20";
     const APP_CHANGELOG = [
       {
         version: "0.1.19",
@@ -893,6 +893,10 @@
     const BUILD_COMMIT_SHA = "336c1d37a9f599bb6d36f76e2bf67e68e07cb120";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
+    const BUILD_BRANCH = "";
+    function formatVersionDisplay() {
+      return BUILD_BRANCH ? `v${APP_VERSION}-${BUILD_BRANCH}` : `v${APP_VERSION}`;
+    }
     const BUILD_REPO_URL = "";
     const FEEDBACK_EMAIL_TO = "emil.rasamat@gmail.com";
 
@@ -13666,7 +13670,7 @@
                       <p id="about-studio-credit" class="text-[10.5px] font-semibold text-amber-400 mt-0.5">by Record Set Studio</p>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                      <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">v${APP_VERSION}</span>
+                      <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">${formatVersionDisplay()}</span>
                       <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300">${shaShort}</span>
                     </div>
                   </div>
@@ -13675,7 +13679,7 @@
                   <div id="settings-version-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("versionTitle")}</span>
-                      <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">v${APP_VERSION}</span>
+                      <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">${formatVersionDisplay()}</span>
                     </div>
                     <details id="settings-changelog-details" class="group">
                       <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200 transition">

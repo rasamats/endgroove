@@ -110,6 +110,31 @@ export function resolveRepoUrl(targetHtmlPath = DEFAULT_HTML) {
   return "";
 }
 
+export function resolveBranchName(targetHtmlPath = DEFAULT_HTML) {
+  const envBranch = (
+    process.env.BRANCH ||
+    process.env.HEAD ||
+    process.env.GITHUB_REF_NAME ||
+    process.env.VERCEL_GIT_COMMIT_REF ||
+    process.env.CF_PAGES_BRANCH ||
+    ""
+  ).trim();
+  if (envBranch && envBranch !== "HEAD") return envBranch.replace(/[^a-zA-Z0-9._/-]/g, "");
+
+  try {
+    const gitBranch = execSync("git rev-parse --abbrev-ref HEAD", {
+      cwd: path.dirname(targetHtmlPath),
+      stdio: ["ignore", "pipe", "ignore"]
+    })
+      .toString("utf8")
+      .trim();
+    if (gitBranch && gitBranch !== "HEAD") return gitBranch.replace(/[^a-zA-Z0-9._/-]/g, "");
+  } catch {
+    // Not inside a git checkout
+  }
+  return "";
+}
+
 export function resolveCommitInfo(targetHtmlPath = DEFAULT_HTML) {
   const repoUrl = resolveRepoUrl(targetHtmlPath);
 
@@ -152,7 +177,8 @@ export function resolveCommitInfo(targetHtmlPath = DEFAULT_HTML) {
     .replace(/const BUILD_COMMIT_SOURCE = "[^"]*";/, 'const BUILD_COMMIT_SOURCE = "";')
     .replace(/const BUILD_COMMIT_URL = "[^"]*";/, 'const BUILD_COMMIT_URL = "";')
     .replace(/const BUILD_REPO_URL = "[^"]*";/, 'const BUILD_REPO_URL = "";')
-    .replace(/const APP_VERSION = "[^"]*";/, 'const APP_VERSION = "";');
+    .replace(/const APP_VERSION = "[^"]*";/, 'const APP_VERSION = "";')
+    .replace(/const BUILD_BRANCH = "[^"]*";/, 'const BUILD_BRANCH = "";');
   const fallbackSha = crypto.createHash("sha1").update(normalized).digest("hex");
   return { sha: fallbackSha, source: "build", repoUrl, commitUrl: "" };
 }
@@ -187,10 +213,18 @@ export function stampBuildSha(targetHtmlPath = DEFAULT_HTML) {
     );
   }
 
+  const branch = resolveBranchName(targetHtmlPath);
+  if (branch && /const BUILD_BRANCH = "[^"]*";/.test(updated)) {
+    updated = updated.replace(
+      /const BUILD_BRANCH = "[^"]*";/,
+      `const BUILD_BRANCH = "${branch}";`
+    );
+  }
+
   if (updated !== html) {
     fs.writeFileSync(targetHtmlPath, updated, "utf8");
   }
-  return { sha, source, repoUrl, commitUrl, version };
+  return { sha, source, repoUrl, commitUrl, version, branch };
 }
 
 const invokedDirectly =

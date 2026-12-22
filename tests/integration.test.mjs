@@ -6496,7 +6496,7 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
         version: APP_VERSION,
         hasBadge: settingsHtml.includes('id="app-version-badge"'),
         hasVersionCard: settingsHtml.includes('id="settings-version-card"'),
-        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v" + APP_VERSION + "<"),
+        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">" + formatVersionDisplay() + "<"),
         hasChangelog: settingsHtml.includes('id="settings-changelog-details"') && settingsHtml.includes("Release Notes"),
         changelogHasYt: settingsHtml.includes("YouTube as a streaming option")
       };
@@ -7937,4 +7937,25 @@ test("119. discogs.mjs falls back to Discogs Master, MusicBrainz + Cover Art Arc
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+// 120. Dynamic branch name in displayed version string (stamp-build-sha.mjs & Settings)
+test("120. version string includes branch name via BUILD_BRANCH and stamp-build-sha.mjs", async () => {
+  const { stampBuildSha } = await import("../scripts/stamp-build-sha.mjs");
+  const tmpHtml = path.join(os.tmpdir(), "endgroove-branch-test-" + Date.now() + ".html");
+  fs.writeFileSync(tmpHtml, 'const APP_VERSION = "1.2.3";\nconst BUILD_COMMIT_SHA = "";\nconst BUILD_COMMIT_SOURCE = "";\nconst BUILD_COMMIT_URL = "";\nconst BUILD_BRANCH = "";\n', "utf8");
+  const origBranch = process.env.BRANCH;
+  try {
+    process.env.BRANCH = "osich";
+    const res = stampBuildSha(tmpHtml);
+    assert.equal(res.branch, "osich");
+    const stamped = fs.readFileSync(tmpHtml, "utf8");
+    assert.ok(stamped.includes('const BUILD_BRANCH = "osich";'), "Must stamp BUILD_BRANCH from env");
+  } finally {
+    if (origBranch === undefined) delete process.env.BRANCH;
+    else process.env.BRANCH = origBranch;
+    if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
+  }
+  const { evalInApp } = createClientHarness();
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.20", "Unstamped git source stays clean without hardcoded branch");
 });
