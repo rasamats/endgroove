@@ -5,6 +5,12 @@
 [functions]
   directory = "netlify/functions"
 
+[[redirects]]
+  from = "/s/*"
+  to = "/.netlify/functions/share-page?id=:splat"
+  status = 200
+  force = true
+
 [[headers]]
   for = "/"
   [headers.values]

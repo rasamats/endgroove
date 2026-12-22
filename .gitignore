@@ -1,0 +1,18 @@
+node_modules/
+.netlify/
+.DS_Store
+
+# Android build outputs, local config & signing secrets (NEVER commit)
+android/build/
+android/.gradle/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/app/src/main/assets/www/
+*.jks
+*.keystore
+*.p12
+*.pepk
+*.apk
+*.aab
+play-service-account*.json

@@ -55,6 +55,8 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       albumRatings: body.albumRatings && typeof body.albumRatings === "object" ? body.albumRatings : {},
       following: Array.isArray(body.following) ? body.following.filter(Boolean) : [],
       streamingService: body.streamingService || "apple",
+      feedClearedAt: Math.max(0, Number(body.feedClearedAt) || 0),
+      shelfViewPrefs: body.shelfViewPrefs && typeof body.shelfViewPrefs === "object" ? body.shelfViewPrefs : undefined,
       importedAlbums,
       updatedAt: Date.now()
     };

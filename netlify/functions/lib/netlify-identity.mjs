@@ -48,8 +48,14 @@ export function normalizeIdentityUser(raw) {
   const baseName = umeta.nickname || umeta.full_name || umeta.name || (email ? email.split("@")[0] : "Collector");
   const nickname = sanitizeNickname(baseName) || "Collector";
   const handle = sanitizeHandle(umeta.handle || nickname || (email ? email.split("@")[0] : "collector"));
-  const providerRaw = String(umeta.oauth_provider || ameta.provider || "email").toLowerCase();
-  const provider = ["apple", "google", "facebook", "email"].includes(providerRaw) ? providerRaw : "email";
+  const ametaProviders = Array.isArray(ameta.providers) ? ameta.providers.map(p => String(p || "").toLowerCase()) : [];
+  const providerCandidate = String(
+    umeta.oauth_provider ||
+    ameta.provider ||
+    ametaProviders.find(p => ["google", "apple", "facebook"].includes(p)) ||
+    "email"
+  ).toLowerCase();
+  const provider = ["apple", "google", "facebook", "email"].includes(providerCandidate) ? providerCandidate : "email";
   const roles = Array.isArray(ameta.roles)
     ? ameta.roles.map(r => String(r || "").trim()).filter(Boolean)
     : [];
@@ -59,10 +65,10 @@ export function normalizeIdentityUser(raw) {
     identityId: String(raw.id || ""),
     provider,
     email,
-    name: sanitizeNickname(umeta.full_name || nickname) || nickname,
+    name: sanitizeNickname(umeta.full_name || umeta.name || nickname) || nickname,
     nickname,
     handle,
-    avatarUrl: sanitizeAvatarUrl(umeta.avatar_url || umeta.avatarUrl || ""),
+    avatarUrl: sanitizeAvatarUrl(umeta.avatar_url || umeta.avatarUrl || umeta.picture || ""),
     roles,
     managedBy: "netlify-identity",
     confirmed: Boolean(raw.confirmed_at || raw.email_confirmed_at || provider !== "email")
@@ -85,15 +91,11 @@ export async function fetchIdentitySettings(origin, { fetchImpl = fetch, force =
       headers: { Accept: "application/json" }
     });
     if (!res.ok) {
-      const off = { enabled: false, autoconfirm: false, disableSignup: false, external: {} };
-      settingsCache.set(origin, { ts: now, data: off });
-      return off;
+      return { enabled: false, autoconfirm: false, disableSignup: false, external: {} };
     }
     const data = await res.json().catch(() => null);
     if (!data || typeof data !== "object" || typeof data.external !== "object") {
-      const off = { enabled: false, autoconfirm: false, disableSignup: false, external: {} };
-      settingsCache.set(origin, { ts: now, data: off });
-      return off;
+      return { enabled: false, autoconfirm: false, disableSignup: false, external: {} };
     }
     const result = {
       enabled: true,

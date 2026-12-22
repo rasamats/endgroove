@@ -1,0 +1,122 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Optional local signing properties (gitignored — copy from android/keystore.properties.example)
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+def resolveSigningProp = { String envKey, String propKey ->
+    def envVal = System.getenv(envKey)
+    if (envVal != null && !envVal.trim().isEmpty()) return envVal.trim()
+    def propVal = keystoreProps.getProperty(propKey)
+    return propVal != null ? propVal.trim() : ""
+}
+
+def releaseStorePath = resolveSigningProp("ENDGROOVE_KEYSTORE_PATH", "storeFile")
+def releaseStorePass = resolveSigningProp("ENDGROOVE_KEYSTORE_PASSWORD", "storePassword")
+def releaseKeyAlias  = resolveSigningProp("ENDGROOVE_KEY_ALIAS", "keyAlias")
+def releaseKeyPass   = resolveSigningProp("ENDGROOVE_KEY_PASSWORD", "keyPassword")
+def hasReleaseKeystore = !releaseStorePath.isEmpty() && !releaseStorePass.isEmpty() && !releaseKeyAlias.isEmpty() && !releaseKeyPass.isEmpty()
+
+def resolvedVersionCode = (project.findProperty("versionCode")
+        ?: System.getenv("ENDGROOVE_VERSION_CODE")
+        ?: "1").toString().toInteger()
+def resolvedVersionName = (project.findProperty("versionName")
+        ?: System.getenv("ENDGROOVE_VERSION_NAME")
+        ?: "1.0.0").toString()
+
+android {
+    namespace 'app.endgroove'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "app.endgroove"
+        minSdk 24
+        targetSdk 34
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+        buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://endgroove.netlify.app\""
+        buildConfigField "String", "APP_FLAVOR", "\"prod\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                def ksFile = new File(releaseStorePath)
+                storeFile ksFile.isAbsolute() ? ksFile : rootProject.file(releaseStorePath)
+                storePassword releaseStorePass
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        prod {
+            dimension "environment"
+            applicationId "app.endgroove"
+            buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://endgroove.netlify.app\""
+            buildConfigField "String", "APP_FLAVOR", "\"prod\""
+        }
+        dev {
+            dimension "environment"
+            applicationId "app.endgroove.dev"
+            versionNameSuffix "-dev"
+            buildConfigField "String", "ENDGROOVE_BASE_URL", "\"https://dev--endgroove.netlify.app\""
+            buildConfigField "String", "APP_FLAVOR", "\"dev\""
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    // Play Store Android App Bundle (.aab) split configuration
+    bundle {
+        language {
+            // Keep all 8 in-app languages bundled in the base module
+            enableSplit = false
+        }
+        density {
+            enableSplit = true
+        }
+        abi {
+            enableSplit = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+// Copy latest web index.html into assets/www/index.html for offline shelf mode before building
+tasks.register('syncOfflineWebAssets', Copy) {
+    from(rootProject.file('../index.html'))
+    into(file('src/main/assets/www'))
+}
+
+preBuild.dependsOn('syncOfflineWebAssets')

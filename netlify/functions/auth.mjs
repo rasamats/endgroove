@@ -108,27 +108,66 @@ export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim());
 }
 
+export function getRequestOrigin(req) {
+  const url = new URL(req.url);
+  const fwdHost = String(req.headers.get("x-forwarded-host") || req.headers.get("host") || url.host || "")
+    .split(",")[0]
+    .trim();
+  const host = fwdHost || url.host;
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  const rawFwdProto = String(req.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const proto = rawFwdProto === "http" || rawFwdProto === "https"
+    ? (isLocal ? rawFwdProto : "https")
+    : (isLocal ? url.protocol.replace(":", "") : "https");
+  return `${proto}://${host}`;
+}
+
+export function isAllowedReturnOrigin(candidate, currentOrigin) {
+  try {
+    if (!candidate) return false;
+    const cand = new URL(candidate);
+    const curr = new URL(currentOrigin);
+    if (cand.origin === curr.origin) return true;
+    if (cand.protocol === "https:" && cand.hostname.endsWith(".netlify.app") && curr.hostname.endsWith(".netlify.app")) {
+      // Allow same Netlify site across branch deploys (e.g. dev--mysite.netlify.app <-> mysite.netlify.app)
+      const baseCurr = curr.hostname.split("--").pop();
+      const baseCand = cand.hostname.split("--").pop();
+      return Boolean(baseCurr && baseCurr === baseCand);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function looksLikeJwt(token) {
+  const parts = String(token || "").trim().split(".");
+  return parts.length === 3 && parts.every(p => p.length > 0);
+}
+
 function getProviderConfig(provider, origin) {
   const callbackBase = `${origin}/.netlify/functions/auth`;
   if (provider === "google") {
     const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
     const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
+    const overrideRedirect = (process.env.GOOGLE_REDIRECT_URI || "").trim();
     return {
       configured: Boolean(clientId && clientSecret),
       clientId,
       clientSecret,
-      redirectUri: `${callbackBase}?provider=google&action=callback`,
+      redirectUri: overrideRedirect || `${callbackBase}?provider=google&action=callback`,
       requiredEnv: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
     };
   }
   if (provider === "facebook") {
     const clientId = (process.env.FACEBOOK_APP_ID || "").trim();
     const clientSecret = (process.env.FACEBOOK_APP_SECRET || "").trim();
+    const overrideRedirect = (process.env.FACEBOOK_REDIRECT_URI || "").trim();
     return {
       configured: Boolean(clientId && clientSecret),
       clientId,
       clientSecret,
-      redirectUri: `${callbackBase}?provider=facebook&action=callback`,
+      redirectUri: overrideRedirect || `${callbackBase}?provider=facebook&action=callback`,
       requiredEnv: ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET"]
     };
   }
@@ -136,14 +175,16 @@ function getProviderConfig(provider, origin) {
     const clientId = (process.env.APPLE_CLIENT_ID || "").trim();
     const teamId = (process.env.APPLE_TEAM_ID || "").trim();
     const keyId = (process.env.APPLE_KEY_ID || "").trim();
-    const privateKey = (process.env.APPLE_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
+    const rawKey = (process.env.APPLE_PRIVATE_KEY || "").trim().replace(/^["']|["']$/g, "");
+    const privateKey = rawKey.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n").trim();
+    const overrideRedirect = (process.env.APPLE_REDIRECT_URI || "").trim();
     return {
       configured: Boolean(clientId && teamId && keyId && privateKey),
       clientId,
       teamId,
       keyId,
       privateKey,
-      redirectUri: `${callbackBase}?provider=apple&action=callback`,
+      redirectUri: overrideRedirect || `${callbackBase}?provider=apple&action=callback`,
       requiredEnv: ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"]
     };
   }
@@ -229,7 +270,11 @@ function publicUser(u) {
 }
 
 function redirectToApp(origin, payload) {
-  const encoded = base64UrlEncode(JSON.stringify(payload));
+  let safePayload = payload;
+  if (payload && payload.user && typeof payload.user.avatarUrl === "string" && payload.user.avatarUrl.startsWith("data:") && payload.user.avatarUrl.length > 2048) {
+    safePayload = { ...payload, user: { ...payload.user, avatarUrl: "" } };
+  }
+  const encoded = base64UrlEncode(JSON.stringify(safePayload));
   return new Response(null, {
     status: 302,
     headers: { Location: `${origin}/#auth=${encoded}` }
@@ -245,7 +290,7 @@ export async function handleAuthRequest(
   { store: injectedStore = null, storeFactory = null, fetchImpl = null, identitySettings = null, identityAdmin = null } = {}
 ) {
   const url = new URL(req.url);
-  const origin = `${url.protocol}//${url.host}`;
+  const origin = getRequestOrigin(req);
   const providerParam = String(url.searchParams.get("provider") || "").toLowerCase();
   const queryAction = String(url.searchParams.get("action") || "").toLowerCase();
   const activeFetch = fetchImpl || fetch;
@@ -295,7 +340,9 @@ export async function handleAuthRequest(
       }
     }
 
-    const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam }, STATE_TTL_MS);
+    const requestedReturn = String(url.searchParams.get("returnOrigin") || "").trim();
+    const safeReturnOrigin = isAllowedReturnOrigin(requestedReturn, origin) ? requestedReturn : origin;
+    const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam, returnOrigin: safeReturnOrigin }, STATE_TTL_MS);
     const built = buildOAuthAuthorizeUrl(providerParam, origin, stateToken);
     if (!built.ok) {
       const hint = providerParam === "google"
@@ -320,7 +367,7 @@ export async function handleAuthRequest(
     let code = url.searchParams.get("code") || "";
     let stateToken = url.searchParams.get("state") || "";
     let appleUserRaw = "";
-    let oauthErr = url.searchParams.get("error") || "";
+    let oauthErr = url.searchParams.get("error_description") || url.searchParams.get("error_message") || url.searchParams.get("error") || "";
 
     if (req.method === "POST") {
       const form = await req.formData().catch(() => null);
@@ -328,16 +375,17 @@ export async function handleAuthRequest(
         code = String(form.get("code") || code);
         stateToken = String(form.get("state") || stateToken);
         appleUserRaw = String(form.get("user") || "");
-        oauthErr = String(form.get("error") || oauthErr);
+        oauthErr = String(form.get("error_description") || form.get("error") || oauthErr);
       }
     }
 
-    if (oauthErr) {
-      return redirectToApp(origin, { error: `${providerParam} sign-in cancelled (${oauthErr})` });
-    }
     const verifiedState = verifyToken(stateToken);
+    const errTargetOrigin = (verifiedState && isAllowedReturnOrigin(verifiedState.returnOrigin, origin)) ? verifiedState.returnOrigin : origin;
+    if (oauthErr) {
+      return redirectToApp(errTargetOrigin, { error: `${providerParam} sign-in cancelled (${oauthErr})` });
+    }
     if (!verifiedState || verifiedState.provider !== providerParam || !code) {
-      return redirectToApp(origin, { error: "Invalid or expired sign-in session. Please try again." });
+      return redirectToApp(errTargetOrigin, { error: "Invalid or expired sign-in session. Please try again." });
     }
 
     const cfg = getProviderConfig(providerParam, origin);
@@ -360,15 +408,21 @@ export async function handleAuthRequest(
           })
         });
         const tokData = await tokRes.json().catch(() => ({}));
-        if (!tokRes.ok || !tokData.access_token) throw new Error("Google token exchange failed");
+        if (!tokRes.ok || !tokData.access_token) {
+          const detail = tokData.error_description || tokData.error || `HTTP ${tokRes.status}`;
+          throw new Error(`Google token exchange failed (${detail})`);
+        }
         const uRes = await activeFetch("https://www.googleapis.com/oauth2/v3/userinfo", {
           headers: { Authorization: `Bearer ${tokData.access_token}` }
         });
         const uData = await uRes.json().catch(() => ({}));
+        if (!uRes.ok || !uData.sub) {
+          throw new Error("Could not load Google account profile.");
+        }
         profile = {
           providerId: `google:${uData.sub}`,
           email: String(uData.email || "").toLowerCase(),
-          name: uData.name || uData.given_name || "Collector",
+          name: uData.name || uData.given_name || (uData.email ? String(uData.email).split("@")[0] : "Collector"),
           avatarUrl: uData.picture || "",
           provider: "google"
         };
@@ -381,20 +435,32 @@ export async function handleAuthRequest(
         });
         const tokRes = await activeFetch(`https://graph.facebook.com/v19.0/oauth/access_token?${tokParams.toString()}`);
         const tokData = await tokRes.json().catch(() => ({}));
-        if (!tokRes.ok || !tokData.access_token) throw new Error("Facebook token exchange failed");
+        if (!tokRes.ok || !tokData.access_token) {
+          const detail = (tokData.error && tokData.error.message) || tokData.error_description || `HTTP ${tokRes.status}`;
+          throw new Error(`Facebook token exchange failed (${detail})`);
+        }
         const uRes = await activeFetch(
           `https://graph.facebook.com/v19.0/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokData.access_token)}`
         );
         const uData = await uRes.json().catch(() => ({}));
+        if (!uRes.ok || !uData.id) {
+          const detail = (uData.error && uData.error.message) || `HTTP ${uRes.status}`;
+          throw new Error(`Could not load Facebook account profile (${detail}).`);
+        }
         profile = {
           providerId: `facebook:${uData.id}`,
           email: String(uData.email || "").toLowerCase(),
-          name: uData.name || "Collector",
+          name: uData.name || (uData.email ? String(uData.email).split("@")[0] : "Collector"),
           avatarUrl: uData.picture && uData.picture.data ? uData.picture.data.url : "",
           provider: "facebook"
         };
       } else if (providerParam === "apple") {
-        const clientSecret = buildAppleClientSecret(cfg);
+        let clientSecret = "";
+        try {
+          clientSecret = buildAppleClientSecret(cfg);
+        } catch (keyErr) {
+          throw new Error("Apple Sign-In private key (APPLE_PRIVATE_KEY) is invalid. Check PEM formatting in Netlify Environment Variables.");
+        }
         const tokRes = await activeFetch("https://appleid.apple.com/auth/token", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -407,8 +473,20 @@ export async function handleAuthRequest(
           })
         });
         const tokData = await tokRes.json().catch(() => ({}));
-        if (!tokRes.ok || !tokData.id_token) throw new Error("Apple token exchange failed");
-        const idPayload = JSON.parse(base64UrlDecode(String(tokData.id_token).split(".")[1] || ""));
+        if (!tokRes.ok || !tokData.id_token) {
+          const detail = tokData.error_description || tokData.error || `HTTP ${tokRes.status}`;
+          throw new Error(`Apple token exchange failed (${detail})`);
+        }
+        let idPayload = null;
+        try {
+          const jwtParts = String(tokData.id_token).split(".");
+          if (jwtParts.length === 3) {
+            idPayload = JSON.parse(base64UrlDecode(jwtParts[1]));
+          }
+        } catch {}
+        if (!idPayload || !idPayload.sub) {
+          throw new Error("Apple returned an invalid identity token.");
+        }
         let appleName = "";
         if (appleUserRaw) {
           try {
@@ -461,9 +539,11 @@ export async function handleAuthRequest(
       await store.setJSON(userKey, user);
 
       const sessionToken = signToken({ sub: user.id, handle: user.handle, provider: user.provider });
-      return redirectToApp(origin, { ok: true, user: publicUser(user), token: sessionToken });
+      const targetOrigin = isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin;
+      return redirectToApp(targetOrigin, { ok: true, user: publicUser(user), token: sessionToken });
     } catch (err) {
-      return redirectToApp(origin, { error: err.message || `${providerParam} sign-in failed` });
+      const targetOrigin = isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin;
+      return redirectToApp(targetOrigin, { error: err.message || `${providerParam} sign-in failed` });
     }
   }
 
@@ -613,25 +693,30 @@ export async function handleAuthRequest(
       return Response.json({ ok: true, user: publicUser(user) });
     }
 
-    // 2. Otherwise verify as a Netlify Identity JWT (with automatic refresh fallback)
-    const idCfg = await resolveIdentity();
-    if (idCfg.enabled && (token || refreshToken)) {
-      if (token) {
-        const idUserRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
-        if (idUserRes.ok) {
-          return Response.json({ ok: true, user: idUserRes.user, token, refreshToken, managedBy: "netlify-identity" });
+    // 2. Otherwise verify as a Netlify Identity JWT (with automatic refresh fallback).
+    // Note: Do not gate behind /.netlify/identity/settings probe when a JWT or refreshToken is already present,
+    // so Google / Identity callbacks succeed even if the settings self-fetch fails or is uncached.
+    const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
+    if (!isOfflineMockOnly && (token || refreshToken)) {
+      const idCfg = identitySettings ? identitySettings : (looksLikeJwt(token) || refreshToken ? { enabled: true } : await resolveIdentity());
+      if (idCfg.enabled) {
+        if (token) {
+          const idUserRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
+          if (idUserRes.ok) {
+            return Response.json({ ok: true, user: idUserRes.user, token, refreshToken, managedBy: "netlify-identity" });
+          }
         }
-      }
-      if (refreshToken) {
-        const refRes = await identityRefresh(origin, refreshToken, { fetchImpl: activeFetch });
-        if (refRes.ok) {
-          return Response.json({
-            ok: true,
-            user: refRes.user,
-            token: refRes.token,
-            refreshToken: refRes.refreshToken,
-            managedBy: "netlify-identity"
-          });
+        if (refreshToken) {
+          const refRes = await identityRefresh(origin, refreshToken, { fetchImpl: activeFetch });
+          if (refRes.ok) {
+            return Response.json({
+              ok: true,
+              user: refRes.user,
+              token: refRes.token,
+              refreshToken: refRes.refreshToken,
+              managedBy: "netlify-identity"
+            });
+          }
         }
       }
     }
@@ -666,7 +751,10 @@ export async function handleAuthRequest(
     }
 
     // Netlify Identity JWT profile update (persists nickname & avatar_url directly into Identity user_metadata)
-    const idCfg = await resolveIdentity();
+    const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
+    const idCfg = isOfflineMockOnly
+      ? { enabled: false }
+      : (identitySettings ? identitySettings : (looksLikeJwt(token) ? { enabled: true } : await resolveIdentity()));
     if (idCfg.enabled && token) {
       const updRes = await identityUpdateUser(
         origin,

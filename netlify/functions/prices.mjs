@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import { openScopedBlobStore } from "./lib/blob-store.mjs";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
+const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 function buildDiscogsAuthHeader({ token, oauthToken, oauthTokenSecret } = {}) {
   const consumerKey = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
@@ -25,7 +27,7 @@ function formatMoney(value, currency = "USD") {
   }
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 3500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -33,6 +35,330 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function isReasonableVinylPrice(num) {
+  return Number.isFinite(num) && num >= 4 && num <= 2500;
+}
+
+function cleanRetailerQuery(artist, title) {
+  const cleanTitle = String(title || "").trim();
+  const rawArtist = String(artist || "").trim();
+  const isGenericArtist = /^(various|various artists|v\/a|va|unknown|unknown artist|soundtrack|ost)$/i.test(rawArtist);
+  if (cleanTitle && isGenericArtist) return cleanTitle;
+  return [rawArtist, cleanTitle].filter(Boolean).join(" ").trim();
+}
+
+function parseDateToIso(raw) {
+  const s = String(raw || "").replace(/^Sold\s+/i, "").trim();
+  if (!s) return "";
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2000 && d.getUTCFullYear() <= 2035) {
+    return d.toISOString().slice(0, 10);
+  }
+  return "";
+}
+
+function computeMedian(nums) {
+  const valid = (nums || []).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+  if (!valid.length) return null;
+  const mid = Math.floor(valid.length / 2);
+  const med = valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+  return Math.round(med * 100) / 100;
+}
+
+export function parseDiscogsSalesHistoryHtml(html) {
+  if (!html || typeof html !== "string") return null;
+  const result = { lastSoldDate: "", lowest: null, median: null, highest: null, sales: [] };
+
+  const extractLabeledMoney = (labelRe) => {
+    const m = html.match(new RegExp(labelRe + "[\\s\\S]{0,180}?\\$([0-9,]+(?:\\.[0-9]{2})?)", "i"));
+    if (!m) return null;
+    const num = Number(String(m[1]).replace(/,/g, ""));
+    return isReasonableVinylPrice(num) ? Math.round(num * 100) / 100 : null;
+  };
+  result.lowest = extractLabeledMoney("(?:Lowest|Low)");
+  result.median = extractLabeledMoney("Median");
+  result.highest = extractLabeledMoney("(?:Highest|High)");
+
+  const lastSoldMatch = html.match(/Last\s+Sold[\s\S]{0,140}?((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2})/i);
+  if (lastSoldMatch && lastSoldMatch[1]) {
+    result.lastSoldDate = parseDateToIso(lastSoldMatch[1]);
+  }
+
+  // Extract individual dated sales from embedded JSON or table rows
+  const seen = new Set();
+  const pushSale = (dateRaw, priceRaw, condition = "") => {
+    const date = parseDateToIso(dateRaw);
+    const price = Number(String(priceRaw || "").replace(/,/g, ""));
+    if (!date || !isReasonableVinylPrice(price)) return;
+    const rounded = Math.round(price * 100) / 100;
+    const key = `${date}|${rounded}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.sales.push({
+      date,
+      price: rounded,
+      formatted: formatMoney(rounded, "USD"),
+      condition: String(condition || "").trim(),
+      source: "discogs"
+    });
+  };
+
+  // Pattern A: table rows with date + $price
+  const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rm;
+  while ((rm = rowRe.exec(html)) !== null) {
+    const row = rm[1];
+    const dm = row.match(/(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4})/i);
+    const pm = row.match(/\$([0-9,]+\.[0-9]{2})/);
+    if (dm && pm) {
+      const condMatch = row.match(/\b(Mint \(M\)|Near Mint \(NM or M-\)|Very Good Plus \(VG\+\)|Very Good \(VG\)|NM|VG\+|VG)\b/i);
+      pushSale(dm[1], pm[1], condMatch ? condMatch[1] : "");
+    }
+    if (result.sales.length >= 30) break;
+  }
+
+  // Pattern B: JSON sales arrays (e.g. {"date":"2026-10-01","price":32.5})
+  const jsonSaleRe = /"(?:date|sold_at|soldDate)"\s*:\s*"([^"]+)"[^}]{0,180}?"(?:price|value|amount)"\s*:\s*"?([0-9]+(?:\.[0-9]{1,2})?)"?/gi;
+  let jsm;
+  while ((jsm = jsonSaleRe.exec(html)) !== null) {
+    pushSale(jsm[1], jsm[2], "");
+    if (result.sales.length >= 30) break;
+  }
+
+  result.sales.sort((a, b) => a.date.localeCompare(b.date));
+  if (result.sales.length && !result.lastSoldDate) {
+    result.lastSoldDate = result.sales[result.sales.length - 1].date;
+  }
+  if (result.sales.length) {
+    const prices = result.sales.map(s => s.price);
+    if (!result.lowest) result.lowest = Math.min(...prices);
+    if (!result.highest) result.highest = Math.max(...prices);
+    if (!result.median) result.median = computeMedian(prices);
+  }
+
+  if (!result.lowest && !result.median && !result.highest && !result.sales.length) return null;
+  return {
+    lastSoldDate: result.lastSoldDate,
+    lowest: result.lowest,
+    lowestFormatted: result.lowest ? formatMoney(result.lowest, "USD") : "",
+    median: result.median,
+    medianFormatted: result.median ? formatMoney(result.median, "USD") : "",
+    highest: result.highest,
+    highestFormatted: result.highest ? formatMoney(result.highest, "USD") : "",
+    salesCount: result.sales.length,
+    sales: result.sales
+  };
+}
+
+export function parseEbayListingsFromRss(xml, { isSold = false } = {}) {
+  if (!xml || typeof xml !== "string" || !xml.includes("<item")) return [];
+  const items = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  let m;
+  while ((m = itemRe.exec(xml)) !== null) {
+    const block = m[1];
+    const titleMatch = block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i);
+    const title = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, "").trim() : "";
+    if (!title || /^shop on ebay$/i.test(title)) continue;
+    const linkMatch = block.match(/<link>([^<]+)<\/link>/i);
+    const url = linkMatch ? linkMatch[1].trim() : "";
+    const pubMatch = block.match(/<pubDate>([^<]+)<\/pubDate>/i);
+    const date = pubMatch ? parseDateToIso(pubMatch[1]) : "";
+    const priceMatch = block.match(/(?:CurrentPrice|BuyItNowPrice)[^>]*>\s*([0-9,]+(?:\.[0-9]{1,2})?)/i)
+      || block.match(/\$([0-9,]+\.[0-9]{2})/);
+    if (!priceMatch) continue;
+    const price = Number(String(priceMatch[1]).replace(/,/g, ""));
+    if (!isReasonableVinylPrice(price)) continue;
+    const rounded = Math.round(price * 100) / 100;
+    items.push({
+      title: title.slice(0, 120),
+      price: rounded,
+      formatted: formatMoney(rounded, "USD"),
+      date,
+      url,
+      isSold: Boolean(isSold),
+      source: "ebay"
+    });
+    if (items.length >= 20) break;
+  }
+  return items;
+}
+
+export function parseEbayListingsFromHtml(html, { isSold = false } = {}) {
+  if (!html || typeof html !== "string") return [];
+  const items = [];
+  // Match both legacy .s-item and modern .s-card listing blocks
+  const blockRe = /<li[^>]*class="[^"]*(?:s-item|s-card)[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+  let m;
+  while ((m = blockRe.exec(html)) !== null) {
+    const block = m[1];
+    if (/shop on ebay/i.test(block)) continue;
+    const priceMatch = block.match(/class="[^"]*(?:s-item__price|s-card__price|POSITIVE)[^"]*"[^>]*>(?:<[^>]+>)*\s*\$([0-9,]+(?:\.[0-9]{2})?)/i)
+      || block.match(/\$([0-9,]+\.[0-9]{2})/);
+    if (!priceMatch) continue;
+    const price = Number(String(priceMatch[1]).replace(/,/g, ""));
+    if (!isReasonableVinylPrice(price)) continue;
+    const rounded = Math.round(price * 100) / 100;
+    const titleMatch = block.match(/class="[^"]*(?:s-item__title|s-card__title)[^"]*"[^>]*>(?:<[^>]+>)*([^<]{3,140})/i);
+    const title = titleMatch ? titleMatch[1].replace(/^New Listing\s*/i, "").trim() : "";
+    const urlMatch = block.match(/href="(https:\/\/www\.ebay\.com\/itm\/[^"?]+)/i);
+    const dateMatch = block.match(/Sold\s+((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4})/i);
+    items.push({
+      title: title.slice(0, 120),
+      price: rounded,
+      formatted: formatMoney(rounded, "USD"),
+      date: dateMatch ? parseDateToIso(dateMatch[1]) : "",
+      url: urlMatch ? urlMatch[1] : "",
+      isSold: Boolean(isSold),
+      source: "ebay"
+    });
+    if (items.length >= 20) break;
+  }
+  // Fallback: if no <li> card blocks matched (e.g. minimal HTML snippet), extract direct s-item__price / s-card__price matches
+  if (items.length === 0) {
+    const priceOnlyRe = /class="[^"]*(?:s-item__price|s-card__price)[^"]*"[^>]*>(?:<[^>]+>)*\s*\$([0-9,]+(?:\.[0-9]{2})?)/gi;
+    let pm;
+    while ((pm = priceOnlyRe.exec(html)) !== null) {
+      const price = Number(String(pm[1]).replace(/,/g, ""));
+      if (!isReasonableVinylPrice(price)) continue;
+      const rounded = Math.round(price * 100) / 100;
+      const urlMatch = html.match(/href="(https:\/\/www\.ebay\.com\/itm\/[^"?]+)/i);
+      items.push({
+        title: "",
+        price: rounded,
+        formatted: formatMoney(rounded, "USD"),
+        date: "",
+        url: urlMatch ? urlMatch[1] : "",
+        isSold: Boolean(isSold),
+        source: "ebay"
+      });
+      if (items.length >= 12) break;
+    }
+  }
+  return items;
+}
+
+/**
+ * Extract the lowest plausible vinyl price (and optional product URL) from store HTML.
+ * Supports JSON-LD, OpenGraph price tags, Amazon a-offscreen / a-price-whole,
+ * eBay s-item__price, and currency patterns near matching product text.
+ */
+export function extractPriceFromHtml(html, { title = "", artist = "", domain = "", store = "" } = {}) {
+  if (!html || typeof html !== "string") return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
+  const candidates = [];
+
+  const pushCandidate = (rawVal, currency = "USD", weight = 1) => {
+    const cleaned = String(rawVal || "").replace(/,/g, "").trim();
+    const num = Number(cleaned);
+    if (isReasonableVinylPrice(num)) {
+      candidates.push({ num, currency: currency || "USD", weight });
+    }
+  };
+
+  // 1. Store-specific high-precision selectors
+  if (store === "amazon") {
+    const offscreenRe = /class="a-offscreen"[^>]*>\s*\$([0-9,]+(?:\.[0-9]{2})?)\s*</gi;
+    let m;
+    while ((m = offscreenRe.exec(html)) !== null) {
+      pushCandidate(m[1], "USD", 3);
+    }
+    const wholeRe = /class="a-price-whole"[^>]*>([0-9,]+)[^<]*<span[^>]*class="a-price-decimal"[^>]*>\.<\/span><\/span><span[^>]*class="a-price-fraction"[^>]*>([0-9]{2})/gi;
+    while ((m = wholeRe.exec(html)) !== null) {
+      pushCandidate(`${m[1]}.${m[2]}`, "USD", 3);
+    }
+  }
+
+  if (store === "ebay") {
+    const ebayRe = /class="[^"]*s-item__price[^"]*"[^>]*>(?:<[^>]+>)*\s*\$([0-9,]+(?:\.[0-9]{2})?)/gi;
+    let m;
+    while ((m = ebayRe.exec(html)) !== null) {
+      pushCandidate(m[1], "USD", 3);
+    }
+  }
+
+  // 2. JSON-LD, Next.js __NEXT_DATA__, & RSC escaped JSON offers
+  const jsonLdPriceRe = /(?:\\?"|")(?:lowPrice|price|price_usd|retailPrice|unitPrice|minPrice|amount)(?:\\?"|")\s*:\s*(?:\\?"|")?([0-9]+(?:\.[0-9]{1,2})?)(?:\\?"|")?/gi;
+  let jm;
+  while ((jm = jsonLdPriceRe.exec(html)) !== null) {
+    pushCandidate(jm[1], "USD", 2);
+  }
+  const formattedPriceRe = /(?:\\?"|")(?:formattedPrice|displayPrice)(?:\\?"|")\s*:\s*(?:\\?"|")\$([0-9,]+(?:\.[0-9]{2})?)(?:\\?"|")/gi;
+  let fm;
+  while ((fm = formattedPriceRe.exec(html)) !== null) {
+    pushCandidate(fm[1], "USD", 3);
+  }
+
+  // 3. OpenGraph / meta product:price:amount
+  const metaPriceRe = /property="(?:product|og):price:amount"\s+content="([0-9]+(?:\.[0-9]{1,2})?)"/gi;
+  let mm;
+  while ((mm = metaPriceRe.exec(html)) !== null) {
+    pushCandidate(mm[1], "USD", 2);
+  }
+
+  // 4. Generic currency patterns near title/artist or anywhere in product cards
+  if (candidates.length === 0) {
+    const tokens = [title, artist]
+      .join(" ")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(w => w.length >= 3);
+    const priceRe = /\$\s*([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2})\b/g;
+    let pm;
+    while ((pm = priceRe.exec(html)) !== null) {
+      const idx = pm.index;
+      const windowText = html.slice(Math.max(0, idx - 350), Math.min(html.length, idx + 350)).toLowerCase();
+      // Skip obvious shipping / coupon / promo / cart threshold prices
+      if (/free shipping|shipping|save \$|off orders|gift card|cart total/i.test(windowText)) continue;
+      const matchesToken = tokens.length === 0 || tokens.some(t => windowText.includes(t));
+      pushCandidate(pm[1], "USD", matchesToken ? 2 : 1);
+      if (candidates.length >= 12) break;
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
+  }
+
+  // Prefer highest weight tier, then lowest reasonable price within that tier
+  const maxWeight = Math.max(...candidates.map(c => c.weight));
+  const bestTier = candidates.filter(c => c.weight === maxWeight).sort((a, b) => a.num - b.num);
+  const chosen = bestTier[0];
+
+  // Try extracting a direct product link if domain is given
+  let productUrl = "";
+  if (domain && store === "amazon") {
+    const dpMatch = html.match(/href="(\/[^"]*\/dp\/[A-Z0-9]{10}[^"]*)"/i);
+    if (dpMatch && dpMatch[1]) productUrl = `https://${domain}${dpMatch[1].replace(/&amp;/g, "&")}`;
+  } else if (domain && store === "ebay") {
+    const itmMatch = html.match(/href="(https:\/\/www\.ebay\.com\/itm\/[^"?]+)"/i);
+    if (itmMatch && itmMatch[1]) productUrl = itmMatch[1];
+  } else if (domain && store === "roughtrade") {
+    const rtMatch = html.match(/href="(\/en-us\/product\/[^"?#]+)"/i);
+    if (rtMatch && rtMatch[1]) productUrl = `https://${domain}${rtMatch[1]}`;
+  } else if (domain && store === "bandcamp") {
+    const tokens = [artist, title].join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+    const bcRe = /href="(https:\/\/[a-z0-9-]+\.bandcamp\.com\/album\/[a-z0-9_-]+)(?:[?"&#]|")/gi;
+    let bm;
+    while ((bm = bcRe.exec(html)) !== null) {
+      const candidate = bm[1];
+      const lowerUrl = candidate.toLowerCase();
+      if (!tokens.length || tokens.some(t => lowerUrl.includes(t))) {
+        productUrl = candidate;
+        break;
+      }
+    }
+  }
+
+  return {
+    priceNum: chosen.num,
+    formatted: formatMoney(chosen.num, chosen.currency),
+    currency: chosen.currency,
+    productUrl
+  };
 }
 
 async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) {
@@ -78,24 +404,78 @@ async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) 
   }
 
   try {
-    const statsRes = await fetchWithTimeout(
-      `https://api.discogs.com/marketplace/stats/${encodeURIComponent(resolvedReleaseId)}?curr_abbr=USD`,
-      { headers }
-    );
-    if (statsRes.ok) {
+    const salesHistoryUrl = `https://www.discogs.com/sell/history/${encodeURIComponent(resolvedReleaseId)}`;
+    const [statsRes, suggRes, histRes] = await Promise.all([
+      fetchWithTimeout(
+        `https://api.discogs.com/marketplace/stats/${encodeURIComponent(resolvedReleaseId)}?curr_abbr=USD`,
+        { headers }
+      ),
+      authHeader
+        ? fetchWithTimeout(
+            `https://api.discogs.com/marketplace/price_suggestions/${encodeURIComponent(resolvedReleaseId)}`,
+            { headers }
+          ).catch(() => null)
+        : Promise.resolve(null),
+      fetchWithTimeout(
+        salesHistoryUrl,
+        {
+          headers: {
+            "User-Agent": BROWSER_UA,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "en-US,en;q=0.9"
+          }
+        },
+        3800
+      ).catch(() => null)
+    ]);
+
+    let salesHistory = null;
+    if (histRes && histRes.ok) {
+      const histHtml = await histRes.text().catch(() => "");
+      salesHistory = parseDiscogsSalesHistoryHtml(histHtml);
+    }
+
+    let conditionPrices = null;
+    if (suggRes && suggRes.ok) {
+      const sugg = await suggRes.json().catch(() => ({}));
+      const pickGrade = (key) => {
+        const entry = sugg && sugg[key];
+        if (!entry || entry.value == null) return null;
+        const val = Number(entry.value);
+        if (!Number.isFinite(val) || val <= 0) return null;
+        const cur = entry.currency || "USD";
+        return { value: Math.round(val * 100) / 100, currency: cur, formatted: formatMoney(val, cur) };
+      };
+      const parsed = {
+        mint: pickGrade("Mint (M)"),
+        nearMint: pickGrade("Near Mint (NM or M-)"),
+        vgPlus: pickGrade("Very Good Plus (VG+)"),
+        vg: pickGrade("Very Good (VG)")
+      };
+      if (parsed.mint || parsed.nearMint || parsed.vgPlus || parsed.vg) {
+        conditionPrices = parsed;
+      }
+    }
+
+    if (statsRes && statsRes.ok) {
       const stats = await statsRes.json().catch(() => ({}));
-      const lp = stats.lowest_price && stats.lowest_price.value != null
-        ? formatMoney(stats.lowest_price.value, stats.lowest_price.currency || "USD")
+      const lpNum = stats.lowest_price && stats.lowest_price.value != null ? Number(stats.lowest_price.value) : null;
+      const lp = Number.isFinite(lpNum) && lpNum > 0
+        ? formatMoney(lpNum, stats.lowest_price.currency || "USD")
         : "";
       const count = typeof stats.num_for_sale === "number" ? stats.num_for_sale : null;
       return {
         source: "discogs",
         name: "Discogs Marketplace",
         releaseId: resolvedReleaseId,
-        live: Boolean(lp || count !== null),
+        live: Boolean(lp || count !== null || conditionPrices),
         lowestPrice: lp,
+        lowestPriceValue: Number.isFinite(lpNum) && lpNum > 0 ? Math.round(lpNum * 100) / 100 : null,
         numForSale: count,
         currency: (stats.lowest_price && stats.lowest_price.currency) || "USD",
+        conditionPrices,
+        salesHistory,
+        salesHistoryUrl,
         url: marketplaceUrl,
         statusText: count === 0
           ? "0 copies currently for sale"
@@ -118,84 +498,241 @@ async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) 
 }
 
 async function lookupEbayOfferings({ artist, title }) {
-  const q = [artist, title, "vinyl LP"].filter(Boolean).join(" ").trim();
+  const q = [cleanRetailerQuery(artist, title), "vinyl LP"].filter(Boolean).join(" ").trim();
   const activeUrl = `https://www.ebay.com/sch/176985/i.html?_nkw=${encodeURIComponent(q)}&_sop=15`;
-  const soldUrl = `https://www.ebay.com/sch/176985/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`;
+  const activeRssUrl = `${activeUrl}&_rss=1`;
+  const soldUrl = `https://www.ebay.com/sch/176985/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13`;
+  const soldRssUrl = `${soldUrl}&_rss=1`;
 
-  const clientId = (process.env.EBAY_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.EBAY_CLIENT_SECRET || "").trim();
-  if (!clientId || !clientSecret || !q) {
+  if (!q) {
     return {
       source: "ebay",
       name: "eBay Vinyl",
       live: false,
       lowestPrice: "",
       listingCount: null,
+      soldLowest: "",
+      soldMedian: "",
+      soldMedianValue: null,
+      soldCount: null,
+      recentSales: [],
       url: activeUrl,
       soldUrl,
       statusText: "Check active & sold vinyl listings"
     };
   }
 
+  const htmlHeaders = {
+    "User-Agent": BROWSER_UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9",
+    "Accept-Language": "en-US,en;q=0.9"
+  };
+
+  const fetchActive = async () => {
+    const clientId = (process.env.EBAY_CLIENT_ID || "").trim();
+    const clientSecret = (process.env.EBAY_CLIENT_SECRET || "").trim();
+
+    // 1. Official eBay Browse API when configured
+    if (clientId && clientSecret) {
+      try {
+        const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+        const tokRes = await fetchWithTimeout("https://api.ebay.com/identity/v1/oauth2/token", {
+          method: "POST",
+          headers: {
+            "Authorization": `Basic ${basic}`,
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          body: "grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope"
+        });
+        const tokData = await tokRes.json().catch(() => ({}));
+        if (tokRes.ok && tokData.access_token) {
+          const sParams = new URLSearchParams({
+            q,
+            category_ids: "176985",
+            sort: "price",
+            limit: "8"
+          });
+          const res = await fetchWithTimeout(
+            `https://api.ebay.com/buy/browse/v1/item_summary/search?${sParams.toString()}`,
+            { headers: { Authorization: `Bearer ${tokData.access_token}` } }
+          );
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            const items = Array.isArray(data.itemSummaries) ? data.itemSummaries : [];
+            const priced = items
+              .map(it => ({
+                price: it.price && it.price.value ? Number(it.price.value) : null,
+                currency: (it.price && it.price.currency) || "USD",
+                url: it.itemWebUrl || ""
+              }))
+              .filter(it => isReasonableVinylPrice(it.price))
+              .sort((a, b) => a.price - b.price);
+            if (priced.length) {
+              const total = typeof data.total === "number" ? data.total : priced.length;
+              return {
+                lowestPrice: formatMoney(priced[0].price, priced[0].currency),
+                lowestValue: Math.round(priced[0].price * 100) / 100,
+                count: total,
+                url: priced[0].url || activeUrl
+              };
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 2. Public eBay RSS + HTML fallback for active listings
+    try {
+      const rssRes = await fetchWithTimeout(activeRssUrl, { headers: htmlHeaders }, 3000).catch(() => null);
+      if (rssRes && rssRes.ok) {
+        const xml = await rssRes.text();
+        const rssItems = parseEbayListingsFromRss(xml, { isSold: false });
+        if (rssItems.length) {
+          rssItems.sort((a, b) => a.price - b.price);
+          return {
+            lowestPrice: rssItems[0].formatted,
+            lowestValue: rssItems[0].price,
+            count: rssItems.length,
+            url: rssItems[0].url || activeUrl
+          };
+        }
+      }
+    } catch {}
+
+    try {
+      const htmlRes = await fetchWithTimeout(activeUrl, { headers: htmlHeaders }, 3500);
+      if (htmlRes && htmlRes.ok) {
+        const html = await htmlRes.text();
+        const items = parseEbayListingsFromHtml(html, { isSold: false });
+        if (items.length) {
+          items.sort((a, b) => a.price - b.price);
+          return {
+            lowestPrice: items[0].formatted,
+            lowestValue: items[0].price,
+            count: items.length,
+            url: items[0].url || activeUrl
+          };
+        }
+        const parsed = extractPriceFromHtml(html, { title, artist, domain: "www.ebay.com", store: "ebay" });
+        if (parsed.formatted) {
+          return {
+            lowestPrice: parsed.formatted,
+            lowestValue: parsed.priceNum,
+            count: null,
+            url: parsed.productUrl || activeUrl
+          };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  const fetchSold = async () => {
+    try {
+      const rssRes = await fetchWithTimeout(soldRssUrl, { headers: htmlHeaders }, 3000).catch(() => null);
+      if (rssRes && rssRes.ok) {
+        const xml = await rssRes.text();
+        const rssItems = parseEbayListingsFromRss(xml, { isSold: true });
+        if (rssItems.length) return rssItems;
+      }
+    } catch {}
+    try {
+      const htmlRes = await fetchWithTimeout(soldUrl, { headers: htmlHeaders }, 3500).catch(() => null);
+      if (htmlRes && htmlRes.ok) {
+        const html = await htmlRes.text();
+        const items = parseEbayListingsFromHtml(html, { isSold: true });
+        if (items.length) return items;
+      }
+    } catch {}
+    return [];
+  };
+
+  const [active, soldItems] = await Promise.all([fetchActive(), fetchSold()]);
+  const soldPrices = soldItems.map(it => it.price).filter(isReasonableVinylPrice);
+  const soldLowNum = soldPrices.length ? Math.min(...soldPrices) : null;
+  const soldHighNum = soldPrices.length ? Math.max(...soldPrices) : null;
+  const soldMedNum = computeMedian(soldPrices);
+
+  const statusParts = [];
+  if (active && active.lowestPrice) {
+    statusParts.push(`Active from ${active.lowestPrice}${active.count ? ` (${active.count})` : ""}`);
+  }
+  if (soldMedNum) {
+    statusParts.push(`Sold median ${formatMoney(soldMedNum, "USD")}${soldItems.length ? ` (${soldItems.length})` : ""}`);
+  }
+
+  return {
+    source: "ebay",
+    name: "eBay Vinyl",
+    live: Boolean((active && active.lowestPrice) || soldMedNum),
+    lowestPrice: (active && active.lowestPrice) || "",
+    lowestValue: (active && active.lowestValue) || null,
+    listingCount: (active && active.count) || null,
+    soldLowest: soldLowNum ? formatMoney(soldLowNum, "USD") : "",
+    soldMedian: soldMedNum ? formatMoney(soldMedNum, "USD") : "",
+    soldMedianValue: soldMedNum,
+    soldHigh: soldHighNum ? formatMoney(soldHighNum, "USD") : "",
+    soldCount: soldItems.length || null,
+    recentSales: soldItems.slice(0, 6),
+    url: (active && active.url) || activeUrl,
+    soldUrl,
+    statusText: statusParts.length ? statusParts.join(" · ") : "Browse active & sold vinyl listings"
+  };
+}
+
+async function lookupAmazonOfferings({ artist, title }) {
+  const qVinyl = encodeURIComponent([cleanRetailerQuery(artist, title), "vinyl LP"].filter(Boolean).join(" "));
+  const searchUrl = `https://www.amazon.com/s?k=${qVinyl}&i=popular`;
+  if (!artist && !title) {
+    return {
+      source: "amazon",
+      name: "Amazon Vinyl",
+      live: false,
+      lowestPrice: "",
+      url: searchUrl,
+      statusText: "Check new & third-party vinyl prices"
+    };
+  }
   try {
-    const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-    const tokRes = await fetchWithTimeout("https://api.ebay.com/identity/v1/oauth2/token", {
-      method: "POST",
+    const res = await fetchWithTimeout(searchUrl, {
       headers: {
-        "Authorization": `Basic ${basic}`,
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: "grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope"
-    });
-    const tokData = await tokRes.json().catch(() => ({}));
-    if (tokRes.ok && tokData.access_token) {
-      const sParams = new URLSearchParams({
-        q,
-        category_ids: "176985",
-        sort: "price",
-        limit: "5"
-      });
-      const res = await fetchWithTimeout(
-        `https://api.ebay.com/buy/browse/v1/item_summary/search?${sParams.toString()}`,
-        { headers: { Authorization: `Bearer ${tokData.access_token}` } }
-      );
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const items = Array.isArray(data.itemSummaries) ? data.itemSummaries : [];
-        const cheapest = items.find(it => it.price && it.price.value);
-        const lp = cheapest ? formatMoney(cheapest.price.value, cheapest.price.currency || "USD") : "";
-        const total = typeof data.total === "number" ? data.total : items.length;
+        "User-Agent": BROWSER_UA,
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9"
+      }
+    }, 3500);
+    if (res.ok) {
+      const html = await res.text();
+      const parsed = extractPriceFromHtml(html, { title, artist, domain: "www.amazon.com", store: "amazon" });
+      if (parsed.formatted) {
         return {
-          source: "ebay",
-          name: "eBay Vinyl",
-          live: Boolean(lp),
-          lowestPrice: lp,
-          listingCount: total,
-          url: (cheapest && cheapest.itemWebUrl) || activeUrl,
-          soldUrl,
-          statusText: lp ? `From ${lp}${total ? ` · ${total} listings` : ""}` : "Check active & sold listings"
+          source: "amazon",
+          name: "Amazon Vinyl",
+          live: true,
+          lowestPrice: parsed.formatted,
+          url: parsed.productUrl || searchUrl,
+          statusText: `From ${parsed.formatted} · New & third-party`
         };
       }
     }
   } catch {}
 
   return {
-    source: "ebay",
-    name: "eBay Vinyl",
+    source: "amazon",
+    name: "Amazon Vinyl",
     live: false,
     lowestPrice: "",
-    listingCount: null,
-    url: activeUrl,
-    soldUrl,
-    statusText: "Check active & sold vinyl listings"
+    url: searchUrl,
+    statusText: "Check new & third-party vinyl prices"
   };
 }
 
-async function lookupShopifyRetailer({ id, name, domain, searchUrl, artist, title }) {
-  const q = [artist, title].filter(Boolean).join(" ").trim();
+async function lookupShopifyRetailer({ id, name, domain, searchUrl, fallbackStatus, artist, title }) {
+  const q = cleanRetailerQuery(artist, title);
   if (!q) {
-    return { id, name, live: false, price: "", url: searchUrl, statusText: "Search vinyl stock" };
+    return { id, name, live: false, price: "", url: searchUrl, statusText: fallbackStatus || "Search vinyl stock" };
   }
+  // 1. Shopify predictive search JSON
   try {
     const suggestUrl = `https://${domain}/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=4`;
     const res = await fetchWithTimeout(suggestUrl, { headers: { "User-Agent": USER_AGENT } }, 3000);
@@ -221,10 +758,143 @@ async function lookupShopifyRetailer({ id, name, domain, searchUrl, artist, titl
       }
     }
   } catch {}
-  return { id, name, live: false, price: "", url: searchUrl, statusText: "Check current stock & price" };
+
+  // 2. HTML fallback if Shopify suggest didn't return a match
+  try {
+    const htmlRes = await fetchWithTimeout(searchUrl, {
+      headers: { "User-Agent": BROWSER_UA, "Accept": "text/html" }
+    }, 3000);
+    if (htmlRes.ok) {
+      const html = await htmlRes.text();
+      const parsed = extractPriceFromHtml(html, { title, artist, domain, store: id });
+      if (parsed.formatted) {
+        return {
+          id,
+          name,
+          live: true,
+          price: parsed.formatted,
+          inStock: true,
+          url: parsed.productUrl || searchUrl,
+          statusText: `${parsed.formatted} · Vinyl listing`
+        };
+      }
+    }
+  } catch {}
+
+  // 3. Title-only fallback if artist+title returned no price (e.g. compilations or differing artist credit)
+  if (title && q.toLowerCase() !== String(title).trim().toLowerCase()) {
+    try {
+      const titleSearchUrl = searchUrl.replace(/([?&]q=)[^&]*/i, `$1${encodeURIComponent(String(title).trim())}`);
+      const htmlRes = await fetchWithTimeout(titleSearchUrl, {
+        headers: { "User-Agent": BROWSER_UA, "Accept": "text/html" }
+      }, 3000);
+      if (htmlRes.ok) {
+        const html = await htmlRes.text();
+        const parsed = extractPriceFromHtml(html, { title, artist: "", domain, store: id });
+        if (parsed.formatted) {
+          return {
+            id,
+            name,
+            live: true,
+            price: parsed.formatted,
+            inStock: true,
+            url: parsed.productUrl || titleSearchUrl,
+            statusText: `${parsed.formatted} · Vinyl listing`
+          };
+        }
+      }
+    } catch {}
+  }
+
+  return { id, name, live: false, price: "", url: searchUrl, statusText: fallbackStatus || "Check current stock & price" };
 }
 
-export async function handlePricesRequest(req) {
+async function lookupHtmlRetailer({ id, name, domain, searchUrl, fallbackStatus, artist, title }) {
+  const q = [artist, title].filter(Boolean).join(" ").trim();
+  if (!q) {
+    return { id, name, live: false, price: "", url: searchUrl, statusText: fallbackStatus || "Check current stock & price" };
+  }
+  try {
+    const res = await fetchWithTimeout(searchUrl, {
+      headers: {
+        "User-Agent": BROWSER_UA,
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9"
+      }
+    }, 3500);
+    if (res.ok) {
+      const html = await res.text();
+      const parsed = extractPriceFromHtml(html, { title, artist, domain, store: id });
+      if (parsed.formatted) {
+        return {
+          id,
+          name,
+          live: true,
+          price: parsed.formatted,
+          inStock: true,
+          url: parsed.productUrl || searchUrl,
+          statusText: `${parsed.formatted} · Live store price`
+        };
+      }
+    }
+  } catch {}
+  return { id, name, live: false, price: "", url: searchUrl, statusText: fallbackStatus || "Check current stock & price" };
+}
+
+async function lookupBandcampRetailer({ searchUrl, artist, title }) {
+  const q = [artist, title].filter(Boolean).join(" ").trim();
+  const base = {
+    id: "bandcamp",
+    name: "Bandcamp",
+    live: false,
+    price: "",
+    url: searchUrl,
+    statusText: "Direct from artist & label"
+  };
+  if (!q) return base;
+  try {
+    const res = await fetchWithTimeout(searchUrl, {
+      headers: { "User-Agent": BROWSER_UA, "Accept": "text/html" }
+    }, 3000);
+    if (res.ok) {
+      const html = await res.text();
+      const parsed = extractPriceFromHtml(html, { title, artist, domain: "bandcamp.com", store: "bandcamp" });
+      if (parsed.formatted) {
+        return {
+          ...base,
+          live: true,
+          price: parsed.formatted,
+          url: parsed.productUrl || searchUrl,
+          statusText: `${parsed.formatted} · Direct from artist`
+        };
+      }
+      // If search page returned a direct Bandcamp album URL, inspect album page for vinyl/LP price
+      if (parsed.productUrl) {
+        try {
+          const albRes = await fetchWithTimeout(parsed.productUrl, {
+            headers: { "User-Agent": BROWSER_UA, "Accept": "text/html" }
+          }, 2500);
+          if (albRes.ok) {
+            const albHtml = await albRes.text();
+            const albParsed = extractPriceFromHtml(albHtml, { title, artist, domain: "bandcamp.com", store: "bandcamp" });
+            if (albParsed.formatted) {
+              return {
+                ...base,
+                live: true,
+                price: albParsed.formatted,
+                url: parsed.productUrl,
+                statusText: `${albParsed.formatted} · Direct from artist`
+              };
+            }
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+  return base;
+}
+
+export async function handlePricesRequest(req, { historyStore: injectedHistoryStore, storeFactory = null } = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -242,79 +912,160 @@ export async function handlePricesRequest(req) {
     return Response.json({ error: "Missing album artist, title, or releaseId" }, { status: 400 });
   }
 
-  const qVinyl = encodeURIComponent([artist, title, "vinyl LP"].filter(Boolean).join(" "));
-  const qPlain = encodeURIComponent([artist, title].filter(Boolean).join(" "));
+  const qPlain = encodeURIComponent(cleanRetailerQuery(artist, title));
   const authHeader = buildDiscogsAuthHeader({
     token: body.token,
     oauthToken: body.oauthToken,
     oauthTokenSecret: body.oauthTokenSecret
   });
 
-  const [discogs, ebay, ttl] = await Promise.all([
+  const [discogs, ebay, amazon, ttl, roughTrade, acousticSounds, amoeba, bandcamp] = await Promise.all([
     lookupDiscogsOfferings({ releaseId, artist, title, authHeader }),
     lookupEbayOfferings({ artist, title }),
+    lookupAmazonOfferings({ artist, title }),
     lookupShopifyRetailer({
       id: "turntablelab",
       name: "Turntable Lab",
       domain: "www.turntablelab.com",
       searchUrl: `https://www.turntablelab.com/search?q=${qPlain}`,
+      fallbackStatus: "Check current stock & price",
+      artist,
+      title
+    }),
+    lookupShopifyRetailer({
+      id: "roughtrade",
+      name: "Rough Trade",
+      domain: "www.roughtrade.com",
+      searchUrl: `https://www.roughtrade.com/en-us/search?q=${qPlain}`,
+      fallbackStatus: "Indie pressings & exclusives",
+      artist,
+      title
+    }),
+    lookupHtmlRetailer({
+      id: "acousticsounds",
+      name: "Acoustic Sounds",
+      domain: "store.acousticsounds.com",
+      searchUrl: `https://store.acousticsounds.com/index.cfm?get=results&searchtext=${qPlain}`,
+      fallbackStatus: "Audiophile & 180g pressings",
+      artist,
+      title
+    }),
+    lookupHtmlRetailer({
+      id: "amoeba",
+      name: "Amoeba Music",
+      domain: "www.amoeba.com",
+      searchUrl: `https://www.amoeba.com/search/?search_term=${qPlain}&format=vinyl`,
+      fallbackStatus: "New & used vinyl catalog",
+      artist,
+      title
+    }),
+    lookupBandcampRetailer({
+      searchUrl: `https://bandcamp.com/search?q=${qPlain}`,
       artist,
       title
     })
   ]);
 
-  const amazon = {
-    source: "amazon",
-    name: "Amazon Vinyl",
-    live: false,
-    lowestPrice: "",
-    url: `https://www.amazon.com/s?k=${qVinyl}&i=popular`,
-    statusText: "Check new & third-party vinyl prices"
+  const retailers = [ttl, roughTrade, acousticSounds, amoeba, bandcamp];
+  const allStores = [discogs, ebay, amazon, ...retailers];
+  const pricedStoresCount = allStores.filter(s => Boolean(s && (s.lowestPrice || s.price))).length;
+
+  const parsePriceNum = (str) => {
+    if (typeof str === "number" && Number.isFinite(str) && str > 0) return Math.round(str * 100) / 100;
+    const m = String(str || "").match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
   };
 
-  const retailers = [
-    ttl,
-    {
-      id: "roughtrade",
-      name: "Rough Trade",
-      live: false,
-      price: "",
-      url: `https://www.roughtrade.com/en-us/search?q=${qPlain}`,
-      statusText: "Indie pressings & exclusives"
-    },
-    {
-      id: "acousticsounds",
-      name: "Acoustic Sounds",
-      live: false,
-      price: "",
-      url: `https://store.acousticsounds.com/index.cfm?get=results&searchtext=${qPlain}`,
-      statusText: "Audiophile & 180g pressings"
-    },
-    {
-      id: "amoeba",
-      name: "Amoeba Music",
-      live: false,
-      price: "",
-      url: `https://www.amoeba.com/search/?search_term=${qPlain}&format=vinyl`,
-      statusText: "New & used vinyl catalog"
-    },
-    {
-      id: "bandcamp",
-      name: "Bandcamp",
-      live: false,
-      price: "",
-      url: `https://bandcamp.com/search?q=${qPlain}&item_type=a`,
-      statusText: "Direct from artist & label"
+  const today = new Date().toISOString().slice(0, 10);
+  const snap = {
+    date: today,
+    discogsLow: discogs.lowestPriceValue || parsePriceNum(discogs.lowestPrice),
+    nm: discogs.conditionPrices && discogs.conditionPrices.nearMint ? discogs.conditionPrices.nearMint.value : null,
+    vgPlus: discogs.conditionPrices && discogs.conditionPrices.vgPlus ? discogs.conditionPrices.vgPlus.value : null,
+    ebay: parsePriceNum(ebay.lowestPrice),
+    ebaySold: ebay.soldMedianValue || null,
+    amazon: parsePriceNum(amazon.lowestPrice)
+  };
+
+  // Combine actual dated past sales from Discogs Sales History & eBay Sold listings
+  const discogsPastSales = (discogs.salesHistory && Array.isArray(discogs.salesHistory.sales)) ? discogs.salesHistory.sales : [];
+  const ebayPastSales = Array.isArray(ebay.recentSales) ? ebay.recentSales : [];
+  const recentSales = [...discogsPastSales, ...ebayPastSales]
+    .filter(s => s && Number.isFinite(s.price) && s.price > 0)
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+    .slice(0, 8);
+
+  const mergeHistoricalPoints = (baseList) => {
+    const byDate = new Map();
+    for (const pt of baseList) {
+      if (pt && pt.date) byDate.set(pt.date, { ...pt });
     }
-  ];
+    for (const sale of discogsPastSales) {
+      if (!sale.date) continue;
+      const cur = byDate.get(sale.date) || { date: sale.date };
+      cur.discogsSold = sale.price;
+      byDate.set(sale.date, cur);
+    }
+    for (const sale of ebayPastSales) {
+      if (!sale.date) continue;
+      const cur = byDate.get(sale.date) || { date: sale.date };
+      cur.ebaySold = sale.price;
+      byDate.set(sale.date, cur);
+    }
+    const hasAnyPrice = snap.discogsLow || snap.nm || snap.vgPlus || snap.ebay || snap.ebaySold || snap.amazon;
+    if (hasAnyPrice) {
+      const cur = byDate.get(today) || { date: today };
+      byDate.set(today, { ...cur, ...snap });
+    }
+    return Array.from(byDate.values())
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .slice(-90);
+  };
+
+  const historyKeyRaw = discogs.releaseId
+    ? `rel_${discogs.releaseId}`
+    : `q_${[artist, title].filter(Boolean).join("_").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 80)}`;
+  let priceHistory = [];
+  if (historyKeyRaw && historyKeyRaw !== "q_") {
+    try {
+      const historyStore = await openScopedBlobStore("endgroove-price-history", {
+        reqUrl: req.url,
+        injectedStore: injectedHistoryStore,
+        storeFactory
+      });
+      const prev = (await historyStore.get(historyKeyRaw, { type: "json" })) || [];
+      const list = Array.isArray(prev) ? prev.filter(pt => pt && pt.date) : [];
+      priceHistory = mergeHistoricalPoints(list);
+      if (priceHistory.length) {
+        await historyStore.setJSON(historyKeyRaw, priceHistory);
+      }
+    } catch {
+      priceHistory = mergeHistoricalPoints([]);
+    }
+  }
+
+  const camelQuery = encodeURIComponent([artist, title, "vinyl"].filter(Boolean).join(" ").trim());
+  const historyLinks = {
+    discogsSalesHistory: discogs.releaseId
+      ? `https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}`
+      : `https://www.discogs.com/search/?q=${qPlain}&type=release`,
+    camelCamelCamel: `https://camelcamelcamel.com/search?sq=${camelQuery}`
+  };
 
   return Response.json({
     ok: true,
     checkedAt: Date.now(),
+    pricedStoresCount,
+    totalStoresCount: allStores.length,
     discogs,
     ebay,
     amazon,
-    retailers
+    retailers,
+    priceHistory,
+    recentSales,
+    historyLinks
   });
 }
 
