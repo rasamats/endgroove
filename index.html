@@ -681,8 +681,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.21";
+    const APP_VERSION = "0.1.22";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.22",
+        date: "2026-12-22",
+        notes: [
+          "Restore records without cover art when reopening My Shelf.",
+          "Show camera barcode results in Search, including matches on My Shelf.",
+          "Keep unverified pressings marked for review when exporting and importing a CSV."
+        ]
+      },
       {
         version: "0.1.21",
         date: "2026-12-22",
@@ -1013,6 +1022,11 @@
 
     const ALBUM_TRANSLATIONS = {};
 
+
+    // A saved shelf can load during startup before the scanner initializes.
+    const VINYL_FALLBACK_SVG = "data:image/svg+xml," + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#18181b"/><circle cx="150" cy="150" r="118" fill="#09090b" stroke="#27272a" stroke-width="3"/><circle cx="150" cy="150" r="88" fill="none" stroke="#27272a" stroke-width="1.5"/><circle cx="150" cy="150" r="58" fill="none" stroke="#27272a" stroke-width="1.5"/><circle cx="150" cy="150" r="38" fill="#f59e0b"/><circle cx="150" cy="150" r="8" fill="#09090b"/></svg>`
+    );
 
     function normalizeAlbum(raw) {
       if (!raw || typeof raw !== "object") return raw;
@@ -1383,6 +1397,7 @@
       searchCountry: "",
       lastIdentifiedAlbumId: null,
       lastLookupWasScan: false,
+      lastScanMatch: null,
       profilePublic: false,
       socialSection: "feed", // 'feed' | 'people'
       socialSearchQuery: "",
@@ -4591,6 +4606,11 @@
         showToast(opts.barcode ? "Enter or scan a UPC / EAN barcode" : "Enter a title, artist, genre, year, or label");
         return;
       }
+      // The live detector, shutter, photo upload and typed UPC all share these results.
+      if (opts.barcode) {
+        state.scanMode = "search";
+        state.barcodeQuery = q;
+      }
       state.manualLookupBusy = true;
       state.manualLookupResults = [];
       state.manualLookupNotice = "";
@@ -4664,13 +4684,12 @@
     // once per results list so reimports and removals are reflected immediately.
     function shelfIdentity(album) {
       const d = album.discogs || album;
-      const release = String(d.releaseId || album.discogsReleaseId || "").trim();
+      const release = discogsReleaseNumber(d.releaseId || album.discogsReleaseId);
       const master = String(d.masterId || parseDiscogsIdFromUrl(d.masterUrl, "master")).trim();
       const name = /^(unknown artist|various artists|various)$/i.test(album.artist || "") ||
         /^(untitled|unknown|untitled release)$/i.test(album.title || "")
         ? "" : normalizeArtistTitleKey(album.artist, album.title);
-      return { release: /^[1-9]\d*$/.test(release) ? release : "",
-        master: /^[1-9]\d*$/.test(master) ? master : "", name };
+      return { release, master: /^[1-9]\d*$/.test(master) ? master : "", name };
     }
 
     function buildShelfLookup() {
@@ -4702,7 +4721,8 @@
         let kind = "album";
         if (release && !fromScan && !candidate.pressingUnconfirmed) {
           if (releases.get(release)?.some(e => !e.album.pressingUnconfirmed)) kind = "exact";
-          else if (Array.from(matches).every(e => e.release && e.release !== release && !e.album.pressingUnconfirmed)) kind = "different";
+          else if (master && masters.has(master) &&
+            Array.from(matches).every(e => e.release && e.release !== release && !e.album.pressingUnconfirmed)) kind = "different";
         }
         return { kind, copies };
       };
@@ -4737,8 +4757,9 @@
       // the collector's details when a search or a scan finds the same release.
       const release = shelfIdentity(candidate).release;
       const savedId = state.crateIds.find(key => key === candidate.id ||
-        (release && String(ALBUMS[key]?.discogs?.releaseId || ALBUMS[key]?.discogsReleaseId || "").trim() === release));
+        (release && discogsReleaseNumber(ALBUMS[key]?.discogs?.releaseId || ALBUMS[key]?.discogsReleaseId) === release));
       const saved = savedId && ALBUMS[savedId];
+      state.lastScanMatch = fromScan && saved ? { catalogNo: candidate.catalogNo || "" } : null;
       if (!saved) {
         if (fromScan) candidate.pressingUnconfirmed = true;
         state.importedAlbums[candidate.id] = candidate;
@@ -4750,7 +4771,7 @@
     }
 
     function openSearchedAlbum(hit) {
-      const relId = hit.releaseId ? String(hit.releaseId) : "";
+      const relId = discogsReleaseNumber(hit.releaseId);
       const id = relId ? `discogs-${relId}` : (hit.id || `scan-${Date.now()}`);
       const albumObj = {
         id,
@@ -5183,6 +5204,7 @@
 
     function openAlbumStory(albumId) {
       if (!albumId || !ALBUMS[albumId]) return;
+      if (state.activeTab === "crate") state.lastScanMatch = null;
       state.selectedAlbumId = albumId;
       state.activeTab = "story";
       state.storySection = "pressing";
@@ -5616,10 +5638,7 @@
           if (localBarcode) {
             state.isScanning = false;
             if (overlay) overlay.classList.add("hidden");
-            state.barcodeQuery = localBarcode;
-            state.scanMode = "search";
             showToast(`Barcode ${localBarcode} read on-device — searching Discogs…`);
-            render();
             await searchCatalogManual(localBarcode, { barcode: true });
             return;
           }
@@ -5704,10 +5723,6 @@
         return;
       }
     }
-
-    const VINYL_FALLBACK_SVG = "data:image/svg+xml," + encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#18181b"/><circle cx="150" cy="150" r="118" fill="#09090b" stroke="#27272a" stroke-width="3"/><circle cx="150" cy="150" r="88" fill="none" stroke="#27272a" stroke-width="1.5"/><circle cx="150" cy="150" r="58" fill="none" stroke="#27272a" stroke-width="1.5"/><circle cx="150" cy="150" r="38" fill="#f59e0b"/><circle cx="150" cy="150" r="8" fill="#09090b"/></svg>`
-    );
 
     function isDiscogsConnected() {
       const hasOAuth = Boolean(state.discogsOAuthToken && state.discogsOAuthSecret && state.discogsUsername);
@@ -6000,10 +6015,31 @@
       return !existingCatalog || !incomingCatalog || existingCatalog === incomingCatalog;
     }
 
-    function linkImportedRelease(album, releaseId, masterId) {
-      delete album.pressingUnconfirmed;
+    // Search results include an app ID ("discogs-123") alongside the numeric
+    // releaseId. Accept either shape, including old shelf entries using the app ID.
+    function discogsReleaseNumber(value) {
+      const match = String(value || "").trim().match(/^(?:discogs-)?([1-9]\d*)$/);
+      return match ? match[1] : "";
+    }
+
+    function linkImportedRelease(album, releaseId, masterId, details = {}) {
       const d = album.discogs || (album.discogs = {});
-      if (!d.releaseId) {
+      const wasUnconfirmed = album.pressingUnconfirmed;
+      if (wasUnconfirmed && !details.pressingUnconfirmed && discogsReleaseNumber(d.releaseId) === releaseId) {
+        // Replace only tentative scan data. Keep the collector's rating, crate,
+        // image, liner notes and any actual runout markings.
+        const catalog = String(details.catalogNo || "").trim();
+        if (catalog && !/^(none|unknown|—|LP)$/i.test(catalog)) {
+          album.catalogNo = catalog;
+          if (album.pressing) album.pressing.catalog = catalog;
+        }
+        if (details.label) album.label = details.label;
+        if (/^\d{4}$/.test(details.year)) album.year = String(details.year);
+        d.releaseLabel = [album.label, album.catalogNo, `[r${releaseId}]`].filter(Boolean).join(" ");
+        delete album.pressingUnconfirmed;
+      }
+      if (!discogsReleaseNumber(d.releaseId) || d.releaseId === `discogs-${releaseId}`) {
+        if (details.pressingUnconfirmed) album.pressingUnconfirmed = true;
         d.releaseId = releaseId;
         d.releaseUrl = `https://www.discogs.com/release/${releaseId}`;
         d.marketplaceUrl = `https://www.discogs.com/sell/release/${releaseId}?ev=rb`;
@@ -6058,7 +6094,7 @@
         preExistingCrateIds.forEach(cid => {
           const alb = ALBUMS[cid];
           if (!alb) return;
-          const rId = alb.discogs && alb.discogs.releaseId ? String(alb.discogs.releaseId).trim() : "";
+          const rId = discogsReleaseNumber(alb.discogs?.releaseId);
           const mId = alb.discogs && alb.discogs.masterId ? String(alb.discogs.masterId).trim() : "";
           if (rId) {
             if (!existingByReleaseId[rId]) existingByReleaseId[rId] = cid;
@@ -6131,7 +6167,9 @@
             }
 
             if (albumId && ALBUMS[albumId]) {
-              linkImportedRelease(ALBUMS[albumId], relId, masterId);
+              linkImportedRelease(ALBUMS[albumId], relId, masterId, {
+                catalogNo: bi.labels?.[0]?.catno, label: bi.labels?.[0]?.name, year: bi.year
+              });
             } else {
               const built = buildAlbumFromDiscogsItem(item);
               albumId = built.id;
@@ -6214,11 +6252,11 @@
     }
 
     function isReleaseIdSyncedToDiscogs(releaseId) {
-      const target = String(releaseId || "").trim();
+      const target = discogsReleaseNumber(releaseId);
       if (!target) return "";
       for (const syncedId of state.discogsCollectionIds) {
         const a = ALBUMS[syncedId];
-        if (a && a.discogs && String(a.discogs.releaseId || "").trim() === target) {
+        if (discogsReleaseNumber(a?.discogs?.releaseId) === target) {
           return syncedId;
         }
       }
@@ -6257,7 +6295,7 @@
       render();
       try {
         // Resolve Discogs releaseId automatically if missing (e.g. scanned/CSV-imported record)
-        let relId = album.discogs && album.discogs.releaseId ? String(album.discogs.releaseId).trim() : "";
+        let relId = discogsReleaseNumber(album.discogs?.releaseId);
         if (!relId) {
           const searchQuery = [album.artist, album.title].filter(Boolean).join(" ").trim();
           if (searchQuery) {
@@ -6267,13 +6305,11 @@
               ...getDiscogsAuthPayload()
             });
             const hits = Array.isArray(searchData && searchData.results) ? searchData.results : [];
-            const topHit = hits.find(r => r && r.id) || null;
-            if (topHit && topHit.id) {
-              relId = String(topHit.id);
-              if (!album.discogs) album.discogs = {};
-              album.discogs.releaseId = relId;
-              if (topHit.master_id && !album.discogs.masterId) album.discogs.masterId = String(topHit.master_id);
-              if (state.importedAlbums[albumId]) state.importedAlbums[albumId] = album;
+            const topHit = hits.find(r => r && discogsReleaseNumber(r.releaseId || r.id));
+            if (topHit) {
+              relId = discogsReleaseNumber(topHit.releaseId || topHit.id);
+              const masterId = String(topHit.masterId || topHit.master_id || "");
+              linkImportedRelease(album, relId, masterId, { pressingUnconfirmed: true });
             }
           }
         }
@@ -6301,10 +6337,12 @@
 
     async function toggleDiscogsCollection(albumId) {
       const album = ALBUMS[albumId];
-      if (!album || !album.discogs || !album.discogs.releaseId) {
+      const releaseId = discogsReleaseNumber(album?.discogs?.releaseId);
+      if (!releaseId) {
         showToast("No Discogs release ID matched for this album");
         return;
       }
+      album.discogs.releaseId = releaseId;
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
         showToast("Connect your Discogs token to add directly to Discogs");
@@ -6418,7 +6456,7 @@
 
       const syncedReleaseIds = new Set();
       state.discogsCollectionIds.forEach(sid => {
-        const rel = String(ALBUMS[sid]?.discogs?.releaseId || "").trim();
+        const rel = discogsReleaseNumber(ALBUMS[sid]?.discogs?.releaseId);
         if (rel) syncedReleaseIds.add(rel);
       });
 
@@ -6432,8 +6470,9 @@
           continue;
         }
         const album = ALBUMS[id];
-        const relId = String(album?.discogs?.releaseId || "").trim();
+        const relId = discogsReleaseNumber(album?.discogs?.releaseId);
         if (!album || !relId) continue;
+        album.discogs.releaseId = relId;
         if (state.discogsCollectionIds.includes(id) || syncedReleaseIds.has(relId)) {
           if (!state.discogsCollectionIds.includes(id)) {
             state.discogsCollectionIds.unshift(id);
@@ -6536,7 +6575,8 @@
         "Master_id",
         "On_Discogs",
         "Discogs_URL",
-        "Cover_URL"
+        "Cover_URL",
+        "Pressing_Unconfirmed"
       ];
       const rows = list.map(a => {
         const crateId = getAlbumCrateId(a.id);
@@ -6559,7 +6599,8 @@
           escapeCsvCell((a.discogs && a.discogs.masterId) || ""),
           escapeCsvCell(onDiscogs),
           escapeCsvCell((a.discogs && a.discogs.releaseUrl) || ""),
-          escapeCsvCell(coverVal)
+          escapeCsvCell(coverVal),
+          escapeCsvCell(a.pressingUnconfirmed ? "Yes" : "No")
         ].join(",");
       });
       const csv = "\uFEFF" + [header.join(","), ...rows].join("\r\n");
@@ -6708,7 +6749,7 @@
       const byArtistTitle = {};
       Object.values(ALBUMS).forEach(a => {
         if (!a) return;
-        const rid = String(a.discogs?.releaseId || "").trim();
+        const rid = discogsReleaseNumber(a.discogs?.releaseId);
         if (rid && !byReleaseId[rid]) byReleaseId[rid] = a.id;
         const atKey = normalizeArtistTitleKey(a.artist, a.title);
         if (atKey && (!byArtistTitle[atKey] || !rid)) byArtistTitle[atKey] = a.id;
@@ -6744,8 +6785,10 @@
         const masterId = pick(row, ["masterid"]).replace(/[^0-9]/g, "") || parseDiscogsIdFromUrl(discogsUrl, "master");
         if (!title && !releaseId) continue;
 
-        const label = pick(row, ["label", "recordlabel"]) || "Independent";
-        const catalogNo = pick(row, ["catalog", "catalogno", "catno", "catalognumber"]) || (releaseId ? `r${releaseId}` : "—");
+        const rawLabel = pick(row, ["label", "recordlabel"]);
+        const rawCatalog = pick(row, ["catalog", "catalogno", "catno", "catalognumber"]);
+        const label = rawLabel || "Independent";
+        const catalogNo = rawCatalog || (releaseId ? `r${releaseId}` : "—");
         const yearRaw = pick(row, ["year", "released", "releaseyear"]);
         const yearMatch = yearRaw.match(/\b(19\d\d|20\d\d)\b/);
         const year = yearMatch ? yearMatch[1] : (yearRaw || "Unknown");
@@ -6757,20 +6800,21 @@
         const onDiscogsRaw = pick(row, ["ondiscogs", "synced", "indiscogs"]).toLowerCase();
         const isDiscogsCsv = headerMap.collectionfolder !== undefined || headerMap.dateadded !== undefined || headerMap.collectionmediacondition !== undefined;
         const onDiscogs = ["yes", "true", "1", "y"].includes(onDiscogsRaw) || (isDiscogsCsv && Boolean(releaseId));
+        const pressingUnconfirmed = /^(yes|true|1|y)$/i.test(pick(row, ["pressingunconfirmed"]));
         const coverRaw = pick(row, ["coverurl", "cover", "imageurl", "image"]);
         const cover = /^https?:\/\//i.test(coverRaw) ? coverRaw : VINYL_FALLBACK_SVG;
 
         const atKey = normalizeArtistTitleKey(artist, title || `Release #${releaseId}`);
         let albumId = releaseId ? byReleaseId[releaseId] : byArtistTitle[atKey];
-        if (releaseId && albumId && onDiscogs && ALBUMS[albumId].pressingUnconfirmed) {
-          linkImportedRelease(ALBUMS[albumId], releaseId, masterId);
+        if (releaseId && albumId && onDiscogs && !pressingUnconfirmed && ALBUMS[albumId].pressingUnconfirmed) {
+          linkImportedRelease(ALBUMS[albumId], releaseId, masterId, { catalogNo: rawCatalog, label: rawLabel, year });
           linkedRelease = true;
         }
         if (releaseId && !albumId && atKey) {
           const candidate = byArtistTitle[atKey];
           if (candidate && canLinkImportedRelease(ALBUMS[candidate], masterId, catalogNo)) {
             albumId = candidate;
-            linkImportedRelease(ALBUMS[albumId], releaseId, masterId);
+            linkImportedRelease(ALBUMS[albumId], releaseId, masterId, { pressingUnconfirmed });
             byReleaseId[releaseId] = albumId;
             linkedRelease = true;
           }
@@ -6784,6 +6828,7 @@
             id: albumId,
             title: finalTitle,
             artist,
+            ...(pressingUnconfirmed ? { pressingUnconfirmed: true } : {}),
             year,
             label,
             catalogNo,
@@ -6892,6 +6937,8 @@
     function toggleCrate(albumId) {
       const idx = state.crateIds.indexOf(albumId);
       if (idx === -1) {
+        // A record saved from a public shelf may only exist in the current view.
+        if (ALBUMS[albumId] && !state.importedAlbums[albumId]) state.importedAlbums[albumId] = ALBUMS[albumId];
         state.crateIds.unshift(albumId);
         if (state.autoAssignCrates) {
           autoAssignAlbumsToCrates([albumId], { silent: true });
@@ -9023,10 +9070,8 @@
           const hits = await detector.detect(vid);
           const rawVal = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).replace(/[^0-9]/g, "") : "";
           if (rawVal && rawVal.length >= 8) {
-            state.barcodeQuery = rawVal;
             stopLiveCamera(true);
             showToast(`Detected barcode ${rawVal}`);
-            render();
             searchCatalogManual(rawVal, { barcode: true });
           }
         } catch (e) {}
@@ -9244,10 +9289,8 @@
             const hits = await det.detect(canvas);
             const rawVal = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).replace(/[^0-9]/g, "") : "";
             if (rawVal && rawVal.length >= 8) {
-              state.barcodeQuery = rawVal;
               stopLiveCamera(true);
               showToast(`Scanned barcode ${rawVal}`);
-              render();
               searchCatalogManual(rawVal, { barcode: true });
               return true;
             }
@@ -10670,6 +10713,7 @@
       const inCrate = state.crateIds.includes(album.id);
       const fromLookup = state.lastIdentifiedAlbumId === album.id;
       const shelfMatch = fromLookup ? buildShelfLookup()(rawSelected, state.lastLookupWasScan) : null;
+      const scanMatch = fromLookup && inCrate && state.lastScanMatch;
       const verified = state.pressingVerified[album.id];
       const svc = getServiceConfig();
       const isLoadingStory = state.storyLoadingId === album.id;
@@ -11106,11 +11150,15 @@
                 <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
                   ${album.catalogNo}
                 </button>
+              ${scanMatch ? `
+                <button type="button" id="compare-pressings-btn" class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-zinc-950">Compare pressings</button>
+              ` : `
                 <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition ${inCrate ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'}">
                   <i data-lucide="${inCrate ? 'check' : 'plus'}" class="w-3.5 h-3.5"></i>
                   <span>${inCrate ? t("onShelf") : t("addToShelf")}</span>
                 </button>
-              ${inCrate ? `
+              `}
+              ${inCrate && !scanMatch ? `
                 <select id="story-move-crate-select" aria-label="Assign to crate" class="crate-select max-w-[120px] px-2.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-amber-300 focus:outline-none focus:border-amber-400">
                   <option value="">No crate</option>
                   ${state.crates.map(c => `<option value="${c.id}" ${getAlbumCrateId(album.id) === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
@@ -11157,6 +11205,8 @@
             </div>
 
             ${renderShelfMatch(shelfMatch, true)}
+            ${scanMatch && scanMatch.catalogNo && scanMatch.catalogNo !== album.catalogNo
+              ? `<p class="mt-1 text-xs text-amber-400">Possible catalog number from scan · ${escapeHtml(scanMatch.catalogNo)}</p>` : ""}
             <p class="text-xs text-zinc-300 mt-4 leading-relaxed italic border-l-2 border-amber-400/60 pl-3">
               ${album.tagline}
             </p>
@@ -15223,6 +15273,20 @@
             const selected = document.querySelector(".manual-hit-btn[data-last-result]");
             selected?.scrollIntoView?.({ block: "center" });
           }
+        });
+      }
+
+      const comparePressings = document.getElementById("compare-pressings-btn");
+      if (comparePressings) {
+        comparePressings.addEventListener("click", () => {
+          const album = ALBUMS[state.selectedAlbumId];
+          if (!album) return;
+          state.activeTab = "scan";
+          state.scanMode = "search";
+          state.manualLookupQuery = album.title;
+          state.searchArtist = album.artist;
+          state.barcodeQuery = state.searchYear = state.searchGenre = state.searchLabel = state.searchCountry = "";
+          searchCatalogManual(album.title);
         });
       }
 
