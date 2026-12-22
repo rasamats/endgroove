@@ -7,5 +7,9 @@
 		<string>applinks:endgroove.netlify.app</string>
 		<string>applinks:dev--endgroove.netlify.app</string>
 	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.app.endgroove.ios</string>
+	</array>
 </dict>
 </plist>

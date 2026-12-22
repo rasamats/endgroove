@@ -681,7 +681,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.23";
+    const APP_VERSION = "0.1.24";
     const APP_CHANGELOG = [
       {
         version: "0.1.19",
@@ -8134,6 +8134,7 @@
           })
         });
       } catch {}
+      triggerNativeHaptic("success");
       showToast("Report submitted. Our team reviews reports within 24 hours.");
       render();
     }
@@ -8155,6 +8156,7 @@
           });
         } catch {}
       }
+      triggerNativeHaptic("warning");
       showToast(`Blocked @${target}. Their posts are now hidden.`);
       render();
     }
@@ -8211,7 +8213,33 @@
       showToast("Your Endgroove account and data have been deleted.");
     }
 
+    function triggerNativeHaptic(style = "light") {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "haptic", style: String(style || "light") });
+        } else if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(style === "medium" || style === "heavy" ? 18 : 10);
+        }
+      } catch {}
+    }
+
+    function syncIosWidget(album) {
+      try {
+        if (!album || !album.title) return;
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({
+            action: "updateWidget",
+            albumId: String(album.id || ""),
+            title: String(album.title || ""),
+            artist: String(album.artist || "Unknown Artist"),
+            year: String(album.year || "")
+          });
+        }
+      } catch {}
+    }
+
     async function startDemoLookup() {
+      triggerNativeHaptic("light");
       state.activeTab = "scan";
       state.scanSubMode = "search";
       state.searchQuery = "Miles Davis Kind of Blue";

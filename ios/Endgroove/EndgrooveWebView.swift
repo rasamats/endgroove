@@ -2,6 +2,7 @@ import SafariServices
 import SwiftUI
 import UIKit
 import WebKit
+import WidgetKit
 
 struct EndgrooveWebView: UIViewRepresentable {
     @ObservedObject var navigator: EndgrooveNavigator
@@ -241,6 +242,37 @@ struct EndgrooveWebView: UIViewRepresentable {
                 let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
                 try? data.write(to: tmpURL)
                 presentActivitySheet(items: [tmpURL])
+            case "haptic":
+                let style = (body["style"] as? String ?? "light").lowercased()
+                DispatchQueue.main.async {
+                    switch style {
+                    case "success":
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    case "warning":
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    case "error":
+                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    case "selection":
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    case "medium":
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    case "heavy":
+                        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                    default:
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                }
+            case "updateWidget":
+                let albumId = body["albumId"] as? String ?? ""
+                let title = body["title"] as? String ?? ""
+                let artist = body["artist"] as? String ?? ""
+                let year = body["year"] as? String ?? ""
+                if !title.isEmpty {
+                    SharedCrateStore.saveLastRecord(albumId: albumId, title: title, artist: artist, year: year)
+                    if #available(iOS 14.0, *) {
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
+                }
             default:
                 break
             }
