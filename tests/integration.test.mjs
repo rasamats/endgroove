@@ -4479,7 +4479,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
 
       return {
         hasCrateShareBtn: crateHtml.includes('data-share-crate-album="discogs-773311"') && crateHtml.includes("share-crate-btn"),
-        hasStoryLinkBtn: storyHtml.includes('id="story-copy-link-btn"'),
+        hasStoryShareBtn: storyHtml.includes('id="story-share-social-btn"') && !storyHtml.includes('id="story-copy-link-btn"'),
         classicOfflineUrl,
         cloudUrl,
         fallbackHashUrl
@@ -4488,7 +4488,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
   `);
 
   assert.equal(senderOut.hasCrateShareBtn, true, "My Shelf album card must render 1-tap Share link button");
-  assert.equal(senderOut.hasStoryLinkBtn, true, "Story view must render direct Link button");
+  assert.equal(senderOut.hasStoryShareBtn, true, "Story view must render Share button without redundant Link button");
   assert.ok(senderOut.classicOfflineUrl.includes("?album=kind-of-blue"), `Expected curated ?album= link, got ${senderOut.classicOfflineUrl}`);
   assert.equal(senderOut.cloudUrl, "https://endgroove.netlify.app/s/ShrAbc1234");
   assert.equal(postedShareBody.action, "createAlbumShare");
@@ -7718,4 +7718,22 @@ test("115. Landscape 3D view supports toggling full-screen minimal mode to hide/
   })()`);
   assert.equal(res.hasMinimalClass, true, "Dragging down should apply crate-landscape-minimal class");
   assert.equal(res.restoredNoMinimal, true, "Dragging up should remove crate-landscape-minimal class and restore album info");
+});
+
+// ============================================================================
+// 116. Record View Rating Row Prevents Label/Circle Overlap on Narrow Screens
+// ============================================================================
+test("116. Record view rating bar wraps cleanly and keeps Rating label non-shrinking next to vinyl circles", () => {
+  const { evalInApp } = createClientHarness();
+  const html = evalInApp(`(() => {
+    ALBUMS["rt1"] = { id: "rt1", title: "Blue Train", artist: "John Coltrane", year: "1957", label: "Blue Note", genre: "Jazz", cover: "", tagline: "", story: [], tracks: [], personnel: [], pressing: {} };
+    state.activeTab = "story";
+    state.selectedAlbumId = "rt1";
+    render();
+    return document.getElementById("app-viewport").innerHTML;
+  })()`);
+  assert.ok(html.includes('id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-between'), "Rating row must use flex-wrap so actions wrap instead of crushing Rating label into circles");
+  assert.ok(html.includes('shrink-0 whitespace-nowrap'), "Rating label group must not shrink or overlap rating circles");
+  assert.ok(!html.includes('id="story-copy-link-btn"'), "Redundant Link button must be removed from Record view");
+  assert.ok(html.includes('id="story-share-social-btn"'), "Share button must remain in Record view");
 });
