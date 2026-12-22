@@ -43,7 +43,7 @@ If you are **Gemini** helping Osich develop Endgroove, follow this workflow from
 
 ### 4. Development & Release Workflow
 1. Make your edits on the `osich` branch.
-2. **Versioning:** Increment the patch digit of the version in both `package.json` (`"version"`) and `index.html` (`const APP_VERSION = "..."`) whenever shipping a new build/feature.
+2. **Versioning:** On every new commit/build/feature, increment the patch digit of the version in both `package.json` (`"version"`) and `index.html` (`const APP_VERSION = "..."`). Keep `const BUILD_BRANCH = "";` empty in Git—`scripts/stamp-build-sha.mjs` stamps the active branch name (`v0.1.xx-osich`, `v0.1.xx-dev`, etc.) dynamically at build time on Netlify to prevent merge conflicts.
 3. **Run the full test suite before every commit:**
    ```bash
    npm test
@@ -60,6 +60,7 @@ If you are **Gemini** helping Osich develop Endgroove, follow this workflow from
    - **Shelf View Prefs Schema:** `getShelfViewPrefs()` must return only its exact existing 8 keys (`updatedAt` is attached only during serialization).
    - **Gemini Model Chain:** Do not alter `DEFAULT_GEMINI_MODELS` or `DEFAULT_VISION_MODELS` in `netlify/functions/identify.mjs` or `chat.mjs`.
    - **Mock DOM Safety:** Tests run against a lightweight mock DOM without `.children`, `document.createElement`, or `Image`—guard browser-only DOM APIs cleanly.
+   - **Dynamic Branch Stamping:** Never hardcode `"osich"` or `"dev"` into `const BUILD_BRANCH = "";` in `index.html`; let `npm run build` (`scripts/stamp-build-sha.mjs`) inject it from the environment/git branch.
 
 ### 5. Working with Netlify (`osich--endgroove.netlify.app` Branch Deploy)
 - **Automatic Deploys:** Every `git push origin osich` triggers a fresh Netlify build (`npm run build`) and updates `https://osich--endgroove.netlify.app` within ~30–60 seconds.
