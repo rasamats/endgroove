@@ -612,7 +612,7 @@
     <div class="day-status-bar hidden sm:flex shrink-0 h-11 px-6 items-center justify-between bg-[#0c0c0f]/90 z-30 select-none">
       <span class="text-xs font-semibold tracking-tight text-zinc-100" id="status-time">9:41</span>
       <div class="w-24 h-6 bg-black rounded-full border border-zinc-800/80 flex items-center justify-end pr-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-500/80" id="camera-dot" title="Camera active"></span>
+        <span class="w-2 h-2 rounded-full bg-zinc-700" id="camera-dot" title="Camera off"></span>
       </div>
       <div class="flex items-center gap-1.5 text-zinc-200">
         <i data-lucide="signal" class="w-3.5 h-3.5"></i>
@@ -681,8 +681,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.20";
+    const APP_VERSION = "0.1.21";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.21",
+        date: "2026-12-22",
+        notes: [
+          "Start in Lookup and see which editions are on My Shelf when searching or scanning.",
+          "Keep distinct Discogs pressings separate on import and show useful feedback for empty searches.",
+          "Use Now Playing to share a spin. Browsing records stays private."
+        ]
+      },
       {
         version: "0.1.19",
         date: "2026-12-21",
@@ -1373,6 +1382,7 @@
       searchLabel: "",
       searchCountry: "",
       lastIdentifiedAlbumId: null,
+      lastLookupWasScan: false,
       profilePublic: false,
       socialSection: "feed", // 'feed' | 'people'
       socialSearchQuery: "",
@@ -1381,6 +1391,7 @@
       sharedFeed: [], // shared album posts
       feedClearedAt: 0, // per-user watermark so cleared posts stay hidden
       recentSpins: [], // recent listen/spin events across community
+      spinPosting: false,
       transfers: [], // collector-to-collector record transfer tickets
       transferModal: null, // { type: "offer"|"ask", albumId, albumSnapshot, targetUser, note, busy, error }
       editingPostId: null,
@@ -1476,6 +1487,8 @@
       manualLookupQuery: "",
       manualLookupBusy: false,
       manualLookupResults: [],
+      lastSearchHit: null,
+      manualLookupNotice: "",
       storyLoadingId: null,
       storyNoticeById: {},
       cameraLive: false,
@@ -1550,6 +1563,7 @@
           genre: album.genre,
           cover: compactCover,
           formats: String(fmt || "Vinyl, LP"),
+          ...(album.pressingUnconfirmed ? { pressingUnconfirmed: true } : {}),
           discogs: {
             releaseId: String(d.releaseId || ""),
             masterId: String(d.masterId || ((String(d.masterUrl || "").match(/\/master\/(\d+)/) || [])[1] || ""))
@@ -1839,6 +1853,7 @@
               cover: a.cover && a.cover.length < 300 ? a.cover : "",
               discogs: { releaseId: (a.discogs && a.discogs.releaseId) || "", masterId: (a.discogs && a.discogs.masterId) || "" },
               isDiscogsImport: Boolean(a.isDiscogsImport),
+              ...(a.pressingUnconfirmed ? { pressingUnconfirmed: true } : {}),
               _compact: true
             };
           });
@@ -4182,24 +4197,11 @@
           // Ignore storage errors
         }
         if (!discogsOAuthHandledOnBoot) {
-          state.activeTab = getDefaultLandingTab();
+          // Everyone can use Lookup before signing in. Camera access stays opt-in.
+          state.activeTab = "scan";
         }
       }
     })();
-
-    function hasLoggedInAccount() {
-      return Boolean(
-        (state.authUser && state.authToken) ||
-        state.username ||
-        state.discogsOAuthToken ||
-        state.discogsToken ||
-        state.discogsUsername
-      );
-    }
-
-    function getDefaultLandingTab() {
-      return hasLoggedInAccount() ? "scan" : "settings";
-    }
 
     function getServiceConfig() {
       return STREAMING_SERVICES[state.streamingService] || STREAMING_SERVICES.apple;
@@ -4591,6 +4593,8 @@
       }
       state.manualLookupBusy = true;
       state.manualLookupResults = [];
+      state.manualLookupNotice = "";
+      state.scanError = null;
       render();
       const fallbackTerm = [q, artist, genre, year, label].filter(Boolean).join(" ");
       try {
@@ -4641,23 +4645,108 @@
           }
         }
         state.manualLookupResults = results;
-        if (results.length > 0) state.scanError = null;
         if (results.length === 0) {
-          if (barcodeDigits) {
-            state.scanError = {
-              title: "Album Not Found",
-              message: `No vinyl pressing matched barcode "${barcodeDigits}". Double-check the digits, try Cover Art or Label & Deadwax, or retry.`,
-              canRetrySamePhoto: false
-            };
-          }
-          showToast(`No vinyl matches found for "${fallbackTerm || q}"`);
+          state.manualLookupNotice = isBarcode
+            ? `No pressing found for barcode ${digitsOnly || q}. Check the digits or scan the cover or label.`
+            : `No matches for “${[fallbackTerm, country].filter(Boolean).join(" ")}”. Try fewer filters or a different spelling.`;
+          showToast(isBarcode ? "No matching barcode" : "No matching records");
         }
-      } catch (err) {
-        showToast(err.message || "Search failed");
+      } catch {
+        state.manualLookupNotice = "Couldn’t reach the catalog. Check your connection and try again.";
+        showToast("Search unavailable");
       } finally {
         state.manualLookupBusy = false;
         render();
       }
+    }
+
+    // Discogs can return many editions for one query. Index the active shelf
+    // once per results list so reimports and removals are reflected immediately.
+    function shelfIdentity(album) {
+      const d = album.discogs || album;
+      const release = String(d.releaseId || album.discogsReleaseId || "").trim();
+      const master = String(d.masterId || parseDiscogsIdFromUrl(d.masterUrl, "master")).trim();
+      const name = /^(unknown artist|various artists|various)$/i.test(album.artist || "") ||
+        /^(untitled|unknown|untitled release)$/i.test(album.title || "")
+        ? "" : normalizeArtistTitleKey(album.artist, album.title);
+      return { release: /^[1-9]\d*$/.test(release) ? release : "",
+        master: /^[1-9]\d*$/.test(master) ? master : "", name };
+    }
+
+    function buildShelfLookup() {
+      const releases = new Map(), masters = new Map(), names = new Map();
+      function index(map, key, entry) {
+        if (!key) return;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(entry);
+      }
+      for (const id of state.crateIds) {
+        const album = ALBUMS[id];
+        if (!album) continue;
+        const entry = { album, ...shelfIdentity(album) };
+        index(releases, entry.release, entry);
+        index(masters, entry.master, entry);
+        index(names, entry.name, entry);
+      }
+      return (candidate, fromScan = false) => {
+        const { release, master, name } = shelfIdentity(candidate);
+        const matches = new Set(releases.get(release));
+        for (const entry of masters.get(master) || []) matches.add(entry);
+        for (const entry of names.get(name) || []) {
+          if (!master || !entry.master || entry.master === master) matches.add(entry);
+        }
+        if (!matches.size) return null;
+        const copies = Array.from(matches, entry => entry.album);
+        // Image and audio recognition can borrow the first Discogs search
+        // result. Its release ID alone cannot prove which pressing was scanned.
+        let kind = "album";
+        if (release && !fromScan && !candidate.pressingUnconfirmed) {
+          if (releases.get(release)?.some(e => !e.album.pressingUnconfirmed)) kind = "exact";
+          else if (Array.from(matches).every(e => e.release && e.release !== release && !e.album.pressingUnconfirmed)) kind = "different";
+        }
+        return { kind, copies };
+      };
+    }
+
+    function renderShelfMatch(match, detailed = false) {
+      if (!match) return "";
+      const { kind, copies } = match;
+      const exact = kind === "exact";
+      const label = exact ? "This pressing is on My Shelf" :
+        kind === "different" ? "Same album · Different pressing" : "Album on My Shelf · Check pressing";
+      const badge = `<span data-shelf-match="${kind}" class="inline-flex items-center gap-1 text-[11px] font-semibold ${exact ? 'text-emerald-300' : 'text-amber-400'}">
+        <i data-lucide="${exact ? 'check-circle-2' : kind === 'different' ? 'arrow-left-right' : 'scan-line'}" class="w-3.5 h-3.5 shrink-0"></i>${label}</span>`;
+      if (!detailed) return badge;
+      const lines = copies.map(copy => {
+        const crate = getCrateById(getAlbumCrateId(copy.id));
+        const parts = [copy.year, copy.label, copy.catalogNo, crate?.name]
+          .filter(v => v && !/^(unknown|none|—|LP|vinyl LP)$/i.test(v));
+        return `<p class="text-xs text-zinc-300 break-words">${escapeHtml(parts.join(" · ") || copy.title)}</p>`;
+      });
+      return `<div id="record-shelf-match" class="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 space-y-1">
+        ${badge}
+        <span class="block text-[10px] uppercase tracking-wide text-zinc-400">${copies.length > 1 ? "Your copies" : "Your copy"}</span>
+        ${lines[0]}
+        ${lines.length > 1 ? `<details><summary class="text-xs text-zinc-400 cursor-pointer">Show ${lines.length - 1} more on My Shelf</summary>${lines.slice(1).join("")}</details>` : ""}
+        ${kind === "album" ? '<p class="text-[11px] text-zinc-400">Compare the catalog number and runout with your copy.</p>' : ""}
+      </div>`;
+    }
+
+    function selectLookupAlbum(candidate, fromScan) {
+      // A CSV entry may have a local ID. Reuse its shelf record and preserve
+      // the collector's details when a search or a scan finds the same release.
+      const release = shelfIdentity(candidate).release;
+      const savedId = state.crateIds.find(key => key === candidate.id ||
+        (release && String(ALBUMS[key]?.discogs?.releaseId || ALBUMS[key]?.discogsReleaseId || "").trim() === release));
+      const saved = savedId && ALBUMS[savedId];
+      if (!saved) {
+        if (fromScan) candidate.pressingUnconfirmed = true;
+        state.importedAlbums[candidate.id] = candidate;
+        ALBUMS[candidate.id] = candidate;
+      }
+      state.selectedAlbumId = saved ? saved.id : candidate.id;
+      state.lastIdentifiedAlbumId = state.selectedAlbumId;
+      state.lastLookupWasScan = fromScan;
     }
 
     function openSearchedAlbum(hit) {
@@ -4692,6 +4781,7 @@
         },
         pressing: {
           editionName: `${hit.year && hit.year !== "Unknown" ? hit.year + " " : ""}${hit.label || "Vinyl"} (${hit.format || "LP"})`,
+          country: hit.country || "—",
           runoutMatrix: hit.catno || (relId ? `r${relId}` : "—"),
           plants: hit.label || "—",
           hallmarks: hit.format || "Vinyl, LP",
@@ -4704,6 +4794,7 @@
           releaseUrl: relId ? `https://www.discogs.com/release/${relId}` : discogsSearchUrl(`${hit.artist} ${hit.title}`),
           marketplaceUrl: relId ? `https://www.discogs.com/sell/release/${relId}?ev=rb` : `https://www.discogs.com/sell/list?q=${encodeURIComponent(`${hit.artist} ${hit.title}`)}&format=Vinyl`,
           releaseId: relId,
+          masterId: String(hit.masterId || ""),
           releaseLabel: relId ? `${hit.label || "Discogs"} ${hit.catno || ""} [r${relId}]`.trim() : `${hit.artist} — ${hit.title}`
         },
         appleMusic: {
@@ -4714,16 +4805,13 @@
         },
         isDiscogsImport: true
       };
-      state.importedAlbums[id] = albumObj;
-      ALBUMS[id] = albumObj;
-      state.selectedAlbumId = id;
-      state.lastIdentifiedAlbumId = id;
+      selectLookupAlbum(albumObj, false);
+      state.lastSearchHit = hit;
       state.showManualLookup = false;
-      state.manualLookupResults = [];
       state.customPhotoUrl = null;
       state.customPhotoBase64 = null;
       persistCrate();
-      openAlbumStory(id);
+      openAlbumStory(state.selectedAlbumId);
       showToast(`Matched "${albumObj.title}"`);
     }
 
@@ -5105,9 +5193,6 @@
       if (alb && alb.isDiscogsImport && (!alb.storyLoaded || alb.storyLang !== getEffectiveLanguage())) {
         loadFullStoryForAlbum(albumId);
       }
-      if (alb) {
-        recordUserSpin(alb, "record");
-      }
       if (canCallCloudApi()) {
         loadAlbumPrices(albumId);
       }
@@ -5308,16 +5393,12 @@
         }
 
         const identified = data.album;
-        state.importedAlbums[identified.id] = identified;
-        ALBUMS[identified.id] = identified;
-        state.selectedAlbumId = identified.id;
-        state.lastIdentifiedAlbumId = identified.id;
+        selectLookupAlbum(identified, true);
         state.lastRecognizedTrack = data.recognizedTrack || "";
         state.soundAnalyzing = false;
         state.soundStatusText = "";
         state.soundError = "";
         persistCrate();
-        recordUserSpin(identified, "listen");
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
@@ -5422,7 +5503,9 @@
       state.soundListening = false;
       state.barcodeQuery = "";
       state.barcodeResults = [];
+      state.manualLookupResults = [];
       state.manualLookupQuery = "";
+      state.manualLookupNotice = "";
       state.searchArtist = "";
       state.searchGenre = "";
       state.searchYear = "";
@@ -5579,10 +5662,7 @@
         const identified = data.album;
         // Prefer user's photo if Discogs didn't return cover art
         if (!identified.cover) identified.cover = state.customPhotoUrl;
-        state.importedAlbums[identified.id] = identified;
-        ALBUMS[identified.id] = identified;
-        state.selectedAlbumId = identified.id;
-        state.lastIdentifiedAlbumId = identified.id;
+        selectLookupAlbum(identified, true);
         state.customPhotoUrl = null;
         state.customPhotoBase64 = null;
         state.scanError = null;
@@ -5905,6 +5985,36 @@
       };
     }
 
+    // A master or title identifies the album, not a specific pressing. Only use
+    // these weaker matches to link a shelf entry that still lacks a release ID.
+    function canLinkImportedRelease(album, masterId, catalogNo) {
+      if (!album || String(album.discogs?.releaseId || "").trim()) return false;
+      const existingMaster = String(album.discogs?.masterId || "").trim();
+      if (masterId && existingMaster && masterId !== existingMaster) return false;
+      const catalogKey = value => {
+        const key = String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+        return /^(lp|none|unknown|r\d+)$/.test(key) ? "" : key;
+      };
+      const existingCatalog = catalogKey(album.catalogNo);
+      const incomingCatalog = catalogKey(catalogNo);
+      return !existingCatalog || !incomingCatalog || existingCatalog === incomingCatalog;
+    }
+
+    function linkImportedRelease(album, releaseId, masterId) {
+      delete album.pressingUnconfirmed;
+      const d = album.discogs || (album.discogs = {});
+      if (!d.releaseId) {
+        d.releaseId = releaseId;
+        d.releaseUrl = `https://www.discogs.com/release/${releaseId}`;
+        d.marketplaceUrl = `https://www.discogs.com/sell/release/${releaseId}?ev=rb`;
+      }
+      if (masterId && !d.masterId) {
+        d.masterId = masterId;
+        d.masterUrl = `https://www.discogs.com/master/${masterId}`;
+      }
+      if (state.importedAlbums[album.id]) state.importedAlbums[album.id] = album;
+    }
+
     async function importDiscogsCollection(overrideUsername) {
       const targetUser = String(overrideUsername || state.discogsUsername || state.discogsPublicUserDraft || "").trim();
       if (!targetUser) {
@@ -5941,25 +6051,22 @@
         const existingDiscogsSet = new Set(state.discogsCollectionIds);
         const newlyAddedIds = [];
 
-        // Build cross-ID deduplication maps across all existing shelf records
-        // so reloading from Discogs NEVER duplicates scanned, CSV-imported, or curated records
-        const normShelfKey = (artistStr, titleStr) => {
-          const a = String(artistStr || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-          const t = String(titleStr || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-          return (a && t) ? `${a}::${t}` : "";
-        };
+        // Preserve local IDs, ratings and crates across reloads.
         const existingByReleaseId = {};
-        const existingByMasterId = {};
-        const existingByArtistTitle = {};
+        const unlinkedByMasterId = {};
+        const unlinkedByArtistTitle = {};
         preExistingCrateIds.forEach(cid => {
           const alb = ALBUMS[cid];
           if (!alb) return;
           const rId = alb.discogs && alb.discogs.releaseId ? String(alb.discogs.releaseId).trim() : "";
           const mId = alb.discogs && alb.discogs.masterId ? String(alb.discogs.masterId).trim() : "";
-          if (rId && !existingByReleaseId[rId]) existingByReleaseId[rId] = cid;
-          if (mId && !existingByMasterId[mId]) existingByMasterId[mId] = cid;
-          const k = normShelfKey(alb.artist, alb.title);
-          if (k && !existingByArtistTitle[k]) existingByArtistTitle[k] = cid;
+          if (rId) {
+            if (!existingByReleaseId[rId]) existingByReleaseId[rId] = cid;
+            return;
+          }
+          if (mId && !unlinkedByMasterId[mId]) unlinkedByMasterId[mId] = cid;
+          const k = normalizeArtistTitleKey(alb.artist, alb.title);
+          if (k && !unlinkedByArtistTitle[k]) unlinkedByArtistTitle[k] = cid;
         });
 
         while (page <= totalPages && page <= maxPages) {
@@ -6014,22 +6121,17 @@
               ? bi.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).filter(Boolean).join(", ")
               : "";
             const discogsTitle = String(bi.title || "").trim();
-            const artistTitleKey = normShelfKey(discogsArtist, discogsTitle);
-
-            let albumId = curatedByReleaseId[relId]
-              || existingByReleaseId[relId]
-              || (masterId ? existingByMasterId[masterId] : "")
-              || (artistTitleKey ? existingByArtistTitle[artistTitleKey] : "");
+            const artistTitleKey = normalizeArtistTitleKey(discogsArtist, discogsTitle);
+            let albumId = existingByReleaseId[relId] || curatedByReleaseId[relId];
+            if (!albumId) {
+              const candidate = unlinkedByMasterId[masterId] || unlinkedByArtistTitle[artistTitleKey];
+              if (candidate && canLinkImportedRelease(ALBUMS[candidate], masterId, bi.labels?.[0]?.catno)) {
+                albumId = candidate;
+              }
+            }
 
             if (albumId && ALBUMS[albumId]) {
-              // Enrich existing shelf record with verified Discogs IDs without creating a duplicate
-              const existingAlb = ALBUMS[albumId];
-              if (!existingAlb.discogs) existingAlb.discogs = {};
-              if (!existingAlb.discogs.releaseId) existingAlb.discogs.releaseId = relId;
-              if (masterId && !existingAlb.discogs.masterId) existingAlb.discogs.masterId = masterId;
-              if (state.importedAlbums[albumId]) {
-                state.importedAlbums[albumId] = existingAlb;
-              }
+              linkImportedRelease(ALBUMS[albumId], relId, masterId);
             } else {
               const built = buildAlbumFromDiscogsItem(item);
               albumId = built.id;
@@ -6039,10 +6141,8 @@
               }
             }
 
-            // Register newly seen IDs in dedup maps for subsequent pages/items in the same run
-            if (relId && !existingByReleaseId[relId]) existingByReleaseId[relId] = albumId;
-            if (masterId && !existingByMasterId[masterId]) existingByMasterId[masterId] = albumId;
-            if (artistTitleKey && !existingByArtistTitle[artistTitleKey]) existingByArtistTitle[artistTitleKey] = albumId;
+            // Only the same release may reuse this entry on later pages.
+            existingByReleaseId[relId] = albumId;
 
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
@@ -6557,8 +6657,9 @@
     }
 
     function normalizeArtistTitleKey(artist, title) {
-      const cleanA = String(artist || "").replace(/\s*\(\d+\)$/, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-      const cleanT = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const clean = value => String(value || "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const cleanA = clean(String(artist || "").replace(/\s*\(\d+\)$/, ""));
+      const cleanT = clean(title);
       return cleanA && cleanT ? `${cleanA}||${cleanT}` : "";
     }
 
@@ -6610,7 +6711,7 @@
         const rid = String(a.discogs?.releaseId || "").trim();
         if (rid && !byReleaseId[rid]) byReleaseId[rid] = a.id;
         const atKey = normalizeArtistTitleKey(a.artist, a.title);
-        if (atKey && !byArtistTitle[atKey]) byArtistTitle[atKey] = a.id;
+        if (atKey && (!byArtistTitle[atKey] || !rid)) byArtistTitle[atKey] = a.id;
       });
 
       const ensureCrateByName = (rawName) => {
@@ -6630,6 +6731,7 @@
       let skippedCount = 0;
       let cratesCreated = 0;
       let ratingsApplied = 0;
+      let linkedRelease = false;
       const seenInBatch = new Set();
 
       for (let r = 1; r < matrix.length; r++) {
@@ -6659,7 +6761,20 @@
         const cover = /^https?:\/\//i.test(coverRaw) ? coverRaw : VINYL_FALLBACK_SVG;
 
         const atKey = normalizeArtistTitleKey(artist, title || `Release #${releaseId}`);
-        let albumId = (releaseId && byReleaseId[releaseId]) || (atKey && byArtistTitle[atKey]) || "";
+        let albumId = releaseId ? byReleaseId[releaseId] : byArtistTitle[atKey];
+        if (releaseId && albumId && onDiscogs && ALBUMS[albumId].pressingUnconfirmed) {
+          linkImportedRelease(ALBUMS[albumId], releaseId, masterId);
+          linkedRelease = true;
+        }
+        if (releaseId && !albumId && atKey) {
+          const candidate = byArtistTitle[atKey];
+          if (candidate && canLinkImportedRelease(ALBUMS[candidate], masterId, catalogNo)) {
+            albumId = candidate;
+            linkImportedRelease(ALBUMS[albumId], releaseId, masterId);
+            byReleaseId[releaseId] = albumId;
+            linkedRelease = true;
+          }
+        }
 
         if (!albumId) {
           const slugBase = `${artist}-${title || releaseId}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "record";
@@ -6694,7 +6809,7 @@
           ALBUMS[albumId] = built;
           state.importedAlbums[albumId] = built;
           if (releaseId) byReleaseId[releaseId] = albumId;
-          if (atKey) byArtistTitle[atKey] = albumId;
+          if (atKey && !byArtistTitle[atKey]) byArtistTitle[atKey] = albumId;
         }
 
         if (seenInBatch.has(albumId) || state.crateIds.includes(albumId)) {
@@ -6729,7 +6844,7 @@
         state.crateIds = newlyAddedIds.concat(state.crateIds);
       }
 
-      if (addedCount > 0 || cratesCreated > 0 || ratingsApplied > 0) {
+      if (addedCount > 0 || cratesCreated > 0 || ratingsApplied > 0 || linkedRelease) {
         persistCrate();
       }
       render();
@@ -8153,61 +8268,50 @@
       } catch (e) {}
     }
 
-    function recordUserSpin(album, source = "record") {
-      if (!album || !album.title) return;
-      const handle = sanitizeUsername(state.username || state.currentUser || "");
-      if (!handle) return;
-      const now = Date.now();
-      const spin = {
-        id: `spin_${now}_${Math.random().toString(36).slice(2, 7)}`,
-        username: handle,
-        nickname: state.nickname || handle,
-        avatarUrl: state.avatarUrl || "",
-        albumId: album.id || "",
-        albumTitle: album.title || "",
-        albumArtist: album.artist || "Unknown Artist",
-        albumYear: album.year ? String(album.year) : "",
-        albumCover: (album.cover && /^https?:\/\//i.test(album.cover)) ? album.cover : "",
-        source,
-        spunAt: now
-      };
-      const dedupeWindowMs = 10 * 60 * 1000;
-      const existing = Array.isArray(state.recentSpins) ? state.recentSpins : [];
-      const filtered = existing.filter(s => {
-        if (!s) return false;
-        const sameUser = String(s.username || "").toLowerCase() === handle;
-        const sameAlbum = (spin.albumId && s.albumId === spin.albumId) ||
-          (String(s.albumTitle || "").toLowerCase() === spin.albumTitle.toLowerCase() &&
-           String(s.albumArtist || "").toLowerCase() === spin.albumArtist.toLowerCase());
-        return !(sameUser && sameAlbum && (now - Number(s.spunAt || 0)) < dedupeWindowMs);
-      });
-      state.recentSpins = [spin, ...filtered].slice(0, 120);
-      saveLocalRecentSpins();
-
-      if (canCallCloudApi()) {
-        const headers = { "Content-Type": "application/json" };
-        if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
-        fetch("/.netlify/functions/social", {
+    // Looking up a record or recognizing music nearby is not consent to post it.
+    async function postNowPlaying() {
+      const album = ALBUMS[state.selectedAlbumId];
+      if (!album || !album.title || state.spinPosting) return;
+      const handle = sanitizeUsername(state.authUser && state.authUser.handle);
+      if (!handle || !state.authToken) {
+        state.showAuthModal = true;
+        render();
+        showToast("Sign in to post Now Playing");
+        return;
+      }
+      if (!canCallCloudApi()) {
+        showToast("Connect to Endgroove to post Now Playing");
+        return;
+      }
+      state.spinPosting = true;
+      render();
+      try {
+        const response = await fetch("/.netlify/functions/social", {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
           body: JSON.stringify({
             action: "spin",
-            username: spin.username,
-            nickname: spin.nickname,
-            avatarUrl: spin.avatarUrl,
-            albumId: spin.albumId,
-            albumTitle: spin.albumTitle,
-            albumArtist: spin.albumArtist,
-            albumYear: spin.albumYear,
-            albumCover: spin.albumCover,
-            source: spin.source
+            username: handle,
+            nickname: getCurrentDisplayName(),
+            avatarUrl: getCurrentAvatarUrl(),
+            albumId: album.id,
+            albumTitle: album.title,
+            albumArtist: album.artist || "Unknown Artist",
+            albumYear: String(album.year || ""),
+            albumCover: /^https?:\/\//i.test(album.cover || "") ? album.cover : "",
+            source: "record"
           })
-        }).then(r => r.ok ? r.json() : null).then(data => {
-          if (data && Array.isArray(data.spins)) {
-            state.recentSpins = data.spins.slice(0, 120);
-            saveLocalRecentSpins();
-          }
-        }).catch(() => {});
+        });
+        const data = response.ok && await response.json();
+        if (!data || !data.ok || !Array.isArray(data.spins)) throw new Error("Spin unavailable");
+        state.recentSpins = data.spins.slice(0, 120);
+        saveLocalRecentSpins();
+        showToast("Posted to Hot & Spinning");
+      } catch {
+        showToast("Couldn't post Now Playing. Try again.");
+      } finally {
+        state.spinPosting = false;
+        if (state.activeTab === "story") render();
       }
     }
 
@@ -8829,8 +8933,9 @@
       }
       const camDot = document.getElementById("camera-dot");
       if (camDot) {
-        camDot.classList.toggle("bg-emerald-500/80", state.activeTab === "scan");
-        camDot.classList.toggle("bg-zinc-700", state.activeTab !== "scan");
+        camDot.classList.toggle("bg-emerald-500/80", state.cameraLive);
+        camDot.classList.toggle("bg-zinc-700", !state.cameraLive);
+        camDot.title = state.cameraLive ? "Camera active" : "Camera off";
       }
     }
 
@@ -9756,6 +9861,7 @@
       state.searchCountry = "";
       state.barcodeQuery = "";
       state.manualLookupResults = [];
+      state.manualLookupNotice = "";
       state.chatMessages = [];
       state.chatDraft = "";
       state.chatError = null;
@@ -9782,6 +9888,8 @@
       const isBarcodeMode = state.scanMode === "barcode";
       const isSoundMode = state.scanMode === "sound";
       const isSearchMode = state.scanMode === "search";
+      const needsShelfCheck = identifiedAlbum || (isSearchMode && state.manualLookupResults.length);
+      const lookupShelf = needsShelfCheck ? buildShelfLookup() : null;
       const isUploadMode = state.scanMode === "upload";
       const isCoverMode = !isPressingMode && !isBarcodeMode && !isSoundMode && !isSearchMode && !isUploadMode;
       const hasAnySearchFilter = Boolean(
@@ -9790,7 +9898,9 @@
         (state.searchGenre || "").trim() ||
         (state.searchYear || "").trim() ||
         (state.searchLabel || "").trim() ||
-        (state.searchCountry || "").trim()
+        (state.searchCountry || "").trim() ||
+        (state.barcodeQuery || "").trim() ||
+        state.manualLookupNotice
       );
       const hasLookupContext = Boolean(
         hasPreview ||
@@ -9801,7 +9911,6 @@
         state.soundError ||
         state.soundStatusText ||
         hasAnySearchFilter ||
-        (state.barcodeQuery || "").trim() ||
         (state.manualLookupResults && state.manualLookupResults.length > 0) ||
         (state.chatMessages && state.chatMessages.length > 0) ||
         (state.chatDraft || "").trim() ||
@@ -9978,17 +10087,20 @@
                 </form>
               </div>
 
-              ${state.manualLookupResults.length > 0 ? `
+              ${state.manualLookupNotice ? `
+                <p id="manual-lookup-notice" role="status" class="text-xs text-zinc-300 leading-relaxed break-words">${escapeStoryText(state.manualLookupNotice)}</p>
+              ` : state.manualLookupResults.length > 0 ? `
                 <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
-                  <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} vinyl pressings found — tap any record to open its Story</p>
+                  <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} ${state.manualLookupResults.length === 1 ? "match" : "matches"} · Tap to view record</p>
                   <div class="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
                     ${state.manualLookupResults.map((hit, idx) => `
-                      <button type="button" data-search-hit-idx="${idx}" class="manual-hit-btn w-full flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
-                        <img src="${hit.cover || VINYL_FALLBACK_SVG}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-800" />
+                      <button type="button" data-search-hit-idx="${idx}" ${state.lastSearchHit === hit ? 'data-last-result' : ''} class="manual-hit-btn w-full flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
+                        <img src="${escapeHtml(hit.cover || VINYL_FALLBACK_SVG)}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-800" />
                         <div class="min-w-0 flex-1">
-                          <p class="text-xs font-semibold text-white truncate">${hit.title}</p>
-                          <p class="text-[10.5px] text-zinc-300 truncate">${hit.artist}</p>
-                          <p class="text-[10px] text-zinc-400 truncate">${[hit.year && hit.year !== 'Unknown' ? hit.year : '', hit.label, hit.catno, hit.country].filter(Boolean).join(' · ')}</p>
+                          <p class="text-xs font-semibold text-white truncate">${escapeHtml(hit.title)}</p>
+                          <p class="text-[10.5px] text-zinc-300 truncate">${escapeHtml(hit.artist)}</p>
+                          <p class="text-[10px] text-zinc-400 truncate">${escapeHtml([hit.year && hit.year !== 'Unknown' ? hit.year : '', hit.label, hit.catno, hit.country].filter(Boolean).join(' · '))}</p>
+                          ${renderShelfMatch(lookupShelf(hit))}
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
                       </button>
@@ -10009,14 +10121,19 @@
               ` : (hasPreview ? `
                 <img id="scan-photo-preview-img" src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover" />
               ` : `
-                <div class="w-full h-full flex flex-col items-center justify-end pb-14 px-5 text-center">
+                <div class="w-full h-full flex flex-col items-center ${isCoverMode ? 'justify-center' : 'justify-end pb-14'} px-5 text-center">
                   ${state.cameraStarting ? `
                     <div class="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300">
                       <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>
                       <span>Starting live camera…</span>
                     </div>
+                  ` : isCoverMode ? `
+                    <button type="button" id="scan-cover-start" aria-describedby="vf-framing-hint" class="mb-2 inline-flex items-center gap-2 rounded-full bg-amber-400 px-5 py-3 text-sm font-semibold text-zinc-950 hover:bg-amber-300">
+                      <i data-lucide="camera" class="w-5 h-5" aria-hidden="true"></i>
+                      ${t("scanLp")}
+                    </button>
                   ` : ''}
-                  <p id="vf-framing-hint" class="vf-overlay-sub text-[11px] font-medium text-zinc-400">
+                  <p id="vf-framing-hint" class="vf-overlay-sub text-xs font-medium text-zinc-300">
                     Tap viewfinder to start camera
                   </p>
                 </div>
@@ -10179,6 +10296,7 @@
                   </div>
                   <p id="identified-album-title" class="text-xs font-bold text-white truncate mt-0.5">${identifiedAlbum.title}</p>
                   <p class="text-[11px] text-zinc-400 truncate">${identifiedAlbum.artist}${identifiedAlbum.year ? ' · ' + identifiedAlbum.year : ''}</p>
+                  ${renderShelfMatch(lookupShelf(identifiedAlbum, state.lastLookupWasScan))}
                 </div>
                 <div class="flex items-center gap-1 text-[11px] font-semibold text-amber-400 shrink-0 pl-1">
                   <span>${t("storyBtn")}</span>
@@ -10550,6 +10668,8 @@
       const album = getLocalizedAlbum(rawSelected);
       hydrateAppleMusicLinks(album);
       const inCrate = state.crateIds.includes(album.id);
+      const fromLookup = state.lastIdentifiedAlbumId === album.id;
+      const shelfMatch = fromLookup ? buildShelfLookup()(rawSelected, state.lastLookupWasScan) : null;
       const verified = state.pressingVerified[album.id];
       const svc = getServiceConfig();
       const isLoadingStory = state.storyLoadingId === album.id;
@@ -10977,12 +11097,12 @@
           ` : ''}
           <!-- Hero Album Header -->
           <div class="relative px-5 pt-2 pb-5 bg-gradient-to-b from-zinc-900/90 to-[#0c0c0f] border-b border-zinc-800/60">
-            <div class="flex items-center justify-between mb-4">
+            <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
               <button type="button" id="back-to-scan" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300">
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
-                <span>${t("scanAnother")}</span>
+                <span>${fromLookup && state.scanMode === "search" && state.manualLookupResults.length ? "Results" : t("scanAnother")}</span>
               </button>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
                   ${album.catalogNo}
                 </button>
@@ -11036,6 +11156,7 @@
               </div>
             </div>
 
+            ${renderShelfMatch(shelfMatch, true)}
             <p class="text-xs text-zinc-300 mt-4 leading-relaxed italic border-l-2 border-amber-400/60 pl-3">
               ${album.tagline}
             </p>
@@ -11051,7 +11172,11 @@
                   ${renderVinylRatingControl(album.id, false)}
                 </div>
               </div>
-              <div class="flex items-center gap-1.5 ml-auto shrink-0">
+              <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+                <button type="button" id="story-now-playing-btn" ${state.spinPosting ? "disabled" : ""} aria-label="Post Now Playing to Community" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-emerald-300 transition disabled:opacity-60">
+                  <i data-lucide="radio" class="w-3 h-3"></i>
+                  <span>${state.spinPosting ? "Posting…" : "Post Now Playing"}</span>
+                </button>
                 <button type="button" id="story-share-social-btn" data-share-story-album="${album.id}" title="Share album to Social tab" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-amber-400 transition shrink-0">
                   <i data-lucide="share-2" class="w-3 h-3"></i>
                   <span>${t("shareBtn")}</span>
@@ -14164,6 +14289,8 @@
           state.searchLabel = "";
           state.searchCountry = "";
           state.manualLookupResults = [];
+          state.barcodeQuery = "";
+          state.manualLookupNotice = "";
           render();
         });
       }
@@ -14255,6 +14382,9 @@
           render();
         });
       }
+
+      const nowPlayingBtn = document.getElementById("story-now-playing-btn");
+      if (nowPlayingBtn) nowPlayingBtn.addEventListener("click", postNowPlaying);
 
       const storyShareBtn = document.getElementById("story-share-social-btn");
       if (storyShareBtn) {
@@ -15089,6 +15219,10 @@
         backBtn.addEventListener("click", () => {
           state.activeTab = "scan";
           render();
+          if (state.scanMode === "search") {
+            const selected = document.querySelector(".manual-hit-btn[data-last-result]");
+            selected?.scrollIntoView?.({ block: "center" });
+          }
         });
       }
 
