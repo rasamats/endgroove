@@ -1,0 +1,330 @@
+import SafariServices
+import SwiftUI
+import UIKit
+import WebKit
+
+struct EndgrooveWebView: UIViewRepresentable {
+    @ObservedObject var navigator: EndgrooveNavigator
+    @Binding var estimatedProgress: Double
+    @Binding var isLoading: Bool
+    @Binding var isOffline: Bool
+    let reloadTrigger: Int
+    let offlineTrigger: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.websiteDataStore = .default()
+
+        let contentController = WKUserContentController()
+        contentController.add(context.coordinator, name: "EndgrooveiOS")
+        config.userContentController = contentController
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.backgroundColor = UIColor(red: 12/255, green: 12/255, blue: 15/255, alpha: 1)
+        webView.isOpaque = false
+        webView.scrollView.backgroundColor = webView.backgroundColor
+        webView.scrollView.bounces = true
+        webView.allowsBackForwardNavigationGestures = true
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        webView.customUserAgent = (webView.value(forKey: "userAgent") as? String ?? "Mozilla/5.0") + " EndgrooveiOS/\(version)"
+
+        context.coordinator.observe(webView: webView)
+        context.coordinator.webView = webView
+
+        let initialURL = navigator.pendingURL ?? EndgrooveNavigator.baseURL
+        context.coordinator.lastRequestedURL = initialURL
+        navigator.pendingURL = nil
+        webView.load(URLRequest(url: initialURL))
+
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if let deepURL = navigator.pendingURL {
+            context.coordinator.lastRequestedURL = deepURL
+            isOffline = false
+            webView.load(URLRequest(url: deepURL))
+            DispatchQueue.main.async {
+                navigator.pendingURL = nil
+            }
+        }
+
+        if reloadTrigger != context.coordinator.lastReloadTrigger {
+            context.coordinator.lastReloadTrigger = reloadTrigger
+            let target = context.coordinator.lastRequestedURL ?? EndgrooveNavigator.baseURL
+            webView.load(URLRequest(url: target))
+        }
+
+        if offlineTrigger != context.coordinator.lastOfflineTrigger {
+            context.coordinator.lastOfflineTrigger = offlineTrigger
+            context.coordinator.loadOfflineFallback()
+        }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "EndgrooveiOS")
+        coordinator.progressObservation?.invalidate()
+        coordinator.loadingObservation?.invalidate()
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        var parent: EndgrooveWebView
+        weak var webView: WKWebView?
+        var progressObservation: NSKeyValueObservation?
+        var loadingObservation: NSKeyValueObservation?
+        var lastRequestedURL: URL?
+        var lastReloadTrigger: Int = 0
+        var lastOfflineTrigger: Int = 0
+
+        init(parent: EndgrooveWebView) {
+            self.parent = parent
+        }
+
+        func observe(webView: WKWebView) {
+            progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                DispatchQueue.main.async {
+                    self?.parent.estimatedProgress = view.estimatedProgress
+                }
+            }
+            loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                DispatchQueue.main.async {
+                    self?.parent.isLoading = view.isLoading
+                }
+            }
+        }
+
+        func loadOfflineFallback() {
+            guard let webView else { return }
+            if let offlineURL = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "offline") {
+                webView.loadFileURL(offlineURL, allowingReadAccessTo: offlineURL.deletingLastPathComponent())
+            }
+        }
+
+        // MARK: - WKNavigationDelegate
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+
+            let scheme = url.scheme?.lowercased() ?? ""
+
+            if scheme == "mailto" || scheme == "tel" {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            if scheme == "data" {
+                handleDataURL(url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            if scheme == "file" {
+                decisionHandler(.allow)
+                return
+            }
+
+            if scheme != "http" && scheme != "https" {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            if isOAuthURL(url) {
+                presentSafari(url: url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            if EndgrooveNavigator.isEndgrooveHost(url.host) {
+                lastRequestedURL = url
+                decisionHandler(.allow)
+                return
+            }
+
+            // External links (Discogs Marketplace, eBay, Amazon, Spotify, Apple Music, Social)
+            if navigationAction.navigationType == .linkActivated || navigationAction.targetFrame == nil {
+                presentSafari(url: url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if let url = webView.url, url.absoluteString != "about:blank" {
+                parent.isOffline = false
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let nsError = error as NSError
+            if nsError.code == NSURLErrorCancelled { return }
+            if let failing = nsError.userInfo[NSURLErrorFailingURLStringErrorKey] as? String,
+               failing.hasPrefix("file://") {
+                return
+            }
+            DispatchQueue.main.async {
+                self.parent.isOffline = true
+            }
+        }
+
+        // MARK: - WKUIDelegate
+
+        @available(iOS 15.0, *)
+        func webView(
+            _ webView: WKWebView,
+            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+            initiatedByFrame frame: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: @escaping (WKPermissionDecision) -> Void
+        ) {
+            if EndgrooveNavigator.isEndgrooveHost(origin.host) || origin.protocol == "file" {
+                decisionHandler(.grant)
+            } else {
+                decisionHandler(.prompt)
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if let url = navigationAction.request.url {
+                if EndgrooveNavigator.isEndgrooveHost(url.host) {
+                    webView.load(URLRequest(url: url))
+                } else {
+                    presentSafari(url: url)
+                }
+            }
+            return nil
+        }
+
+        // MARK: - WKScriptMessageHandler (window.webkit.messageHandlers.EndgrooveiOS)
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any],
+                  let action = body["action"] as? String else { return }
+
+            switch action {
+            case "share":
+                var items: [Any] = []
+                if let text = body["text"] as? String, !text.isEmpty {
+                    items.append(text)
+                }
+                if let urlStr = body["url"] as? String, let url = URL(string: urlStr) {
+                    items.append(url)
+                }
+                if !items.isEmpty {
+                    presentActivitySheet(items: items)
+                }
+            case "saveAndShareFile":
+                guard let filename = body["filename"] as? String,
+                      let base64 = body["base64Data"] as? String,
+                      let data = Data(base64Encoded: base64) else { return }
+                let safeName = filename.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+                let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+                try? data.write(to: tmpURL)
+                presentActivitySheet(items: [tmpURL])
+            default:
+                break
+            }
+        }
+
+        // MARK: - Helpers
+
+        private func isOAuthURL(_ url: URL) -> Bool {
+            let host = url.host?.lowercased() ?? ""
+            let path = url.path.lowercased()
+            let query = url.query?.lowercased() ?? ""
+
+            if host.contains("accounts.google.com")
+                || host.contains("appleid.apple.com")
+                || (host.contains("facebook.com") && path.contains("oauth"))
+                || (host.contains("discogs.com") && path.contains("oauth")) {
+                return true
+            }
+            if EndgrooveNavigator.isEndgrooveHost(host) && path.hasPrefix("/.netlify/identity/authorize") {
+                return true
+            }
+            if EndgrooveNavigator.isEndgrooveHost(host)
+                && (path.hasPrefix("/.netlify/functions/auth") || path.hasPrefix("/.netlify/functions/discogs-oauth"))
+                && query.contains("action=start") {
+                return true
+            }
+            return false
+        }
+
+        private func handleDataURL(_ url: URL) {
+            let raw = url.absoluteString
+            guard let commaIdx = raw.firstIndex(of: ",") else { return }
+            let header = String(raw[raw.index(raw.startIndex, offsetBy: 5)..<commaIdx])
+            let payload = String(raw[raw.index(after: commaIdx)...])
+            let mime = header.split(separator: ";").first.map(String.init) ?? "application/octet-stream"
+            let ext = mime.contains("csv") ? ".csv" : (mime.contains("png") ? ".png" : ".txt")
+
+            let data: Data?
+            if header.contains(";base64") {
+                data = Data(base64Encoded: payload)
+            } else {
+                data = payload.removingPercentEncoding?.data(using: .utf8)
+            }
+            guard let fileData = data else { return }
+            let tmpURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("endgroove_export_\(Int(Date().timeIntervalSince1970))\(ext)")
+            try? fileData.write(to: tmpURL)
+            presentActivitySheet(items: [tmpURL])
+        }
+
+        private func presentSafari(url: URL) {
+            DispatchQueue.main.async {
+                guard let presenter = Self.topViewController() else { return }
+                let safari = SFSafariViewController(url: url)
+                safari.preferredBarTintColor = UIColor(red: 12/255, green: 12/255, blue: 15/255, alpha: 1)
+                safari.preferredControlTintColor = UIColor(red: 245/255, green: 158/255, blue: 11/255, alpha: 1)
+                presenter.present(safari, animated: true)
+            }
+        }
+
+        private func presentActivitySheet(items: [Any]) {
+            DispatchQueue.main.async {
+                guard let presenter = Self.topViewController() else { return }
+                let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+                if let popover = sheet.popoverPresentationController {
+                    popover.sourceView = presenter.view
+                    popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+                }
+                presenter.present(sheet, animated: true)
+            }
+        }
+
+        private static func topViewController() -> UIViewController? {
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+                  let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else {
+                return nil
+            }
+            var top = root
+            while let presented = top.presentedViewController {
+                top = presented
+            }
+            return top
+        }
+    }
+}

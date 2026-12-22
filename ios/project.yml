@@ -1,0 +1,58 @@
+name: Endgroove
+options:
+  bundleIdPrefix: app.endgroove
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.22"
+    CURRENT_PROJECT_VERSION: "22"
+    CODE_SIGN_STYLE: Automatic
+    INFOPLIST_FILE: Endgroove/Info.plist
+    CODE_SIGN_ENTITLEMENTS: Endgroove/Endgroove.entitlements
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  Endgroove:
+    type: application
+    platform: iOS
+    sources:
+      - path: Endgroove
+        excludes:
+          - offline/**
+      - path: Endgroove/offline
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios
+        APP_DISPLAY_NAME: Endgroove
+        ENDGROOVE_BASE_URL: https://endgroove.netlify.app
+  EndgrooveDev:
+    type: application
+    platform: iOS
+    sources:
+      - path: Endgroove
+        excludes:
+          - offline/**
+      - path: Endgroove/offline
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev
+        APP_DISPLAY_NAME: Endgroove Dev
+        ENDGROOVE_BASE_URL: https://dev--endgroove.netlify.app
+schemes:
+  Endgroove:
+    build:
+      targets:
+        Endgroove: all
+  EndgrooveDev:
+    build:
+      targets:
+        EndgrooveDev: all

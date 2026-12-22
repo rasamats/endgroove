@@ -8031,6 +8031,43 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.21", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.21-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.22", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.22-osich");
+});
+
+// 122. Native iOS app wrapper & CI workflow scaffold
+test("122. iOS app scaffold exists with valid plist, asset manifests, and CI workflow", () => {
+  const required = [
+    "ios/project.yml",
+    "ios/build-ios.sh",
+    "ios/README.md",
+    "ios/Endgroove/EndgrooveApp.swift",
+    "ios/Endgroove/ContentView.swift",
+    "ios/Endgroove/EndgrooveWebView.swift",
+    "ios/Endgroove/Info.plist",
+    "ios/Endgroove/Endgroove.entitlements",
+    "ios/Endgroove/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+    "ios/Endgroove/Assets.xcassets/AppIcon.appiconset/Contents.json",
+    "ios/Endgroove/Assets.xcassets/LaunchBackground.colorset/Contents.json",
+    "ios/Endgroove/Assets.xcassets/AccentColor.colorset/Contents.json",
+    "ios/Endgroove/offline/index.html",
+    ".github/workflows/ios-ipa.yml",
+  ];
+  for (const rel of required) {
+    assert.ok(fs.existsSync(rel), `Missing required iOS file: ${rel}`);
+  }
+  const projectYml = fs.readFileSync("ios/project.yml", "utf8");
+  assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
+  assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.22"'));
+  const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
+  assert.ok(plist.includes("NSCameraUsageDescription"));
+  assert.ok(plist.includes("NSMicrophoneUsageDescription"));
+  assert.ok(plist.includes("<string>endgroove</string>"));
+  const iconManifest = JSON.parse(fs.readFileSync("ios/Endgroove/Assets.xcassets/AppIcon.appiconset/Contents.json", "utf8"));
+  assert.equal(iconManifest.images[0].size, "1024x1024");
+  const webViewSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(webViewSwift.includes("WKWebView"));
+  assert.ok(webViewSwift.includes("SFSafariViewController"));
+  assert.ok(webViewSwift.includes("EndgrooveiOS"));
 });
