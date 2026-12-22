@@ -314,6 +314,88 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       return Response.json({ ok: true, spin, spins: next });
     }
 
+    if (String(body.action || "").toLowerCase() === "reportcontent") {
+      const reporter = String(body.reporter || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28) || "anonymous";
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const postId = String(body.postId || "").trim().slice(0, 120);
+      const reason = String(body.reason || "inappropriate").trim().slice(0, 80);
+      const details = String(body.details || "").trim().slice(0, 500);
+      if (!targetUser && !postId) {
+        return Response.json({ error: "Missing targetUsername or postId" }, { status: 400 });
+      }
+      const report = {
+        id: `rep_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+        reporter,
+        targetUsername: targetUser,
+        postId,
+        reason,
+        details,
+        status: "open",
+        createdAt: Date.now()
+      };
+      const existing = (await feedStore.get("moderation_reports", { type: "json" })) || [];
+      const next = [report, ...(Array.isArray(existing) ? existing : [])].slice(0, 500);
+      await feedStore.setJSON("moderation_reports", next);
+      return Response.json({ ok: true, reportId: report.id, status: report.status });
+    }
+
+    if (String(body.action || "").toLowerCase() === "blockuser") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user || !targetUser) {
+        return Response.json({ error: "Missing username or targetUsername" }, { status: 400 });
+      }
+      if (user === targetUser) {
+        return Response.json({ error: "You cannot block yourself" }, { status: 400 });
+      }
+      const key = `blocked:${user}`;
+      const existing = (await feedStore.get(key, { type: "json" })) || [];
+      const set = new Set((Array.isArray(existing) ? existing : []).map(x => String(x).toLowerCase()));
+      set.add(targetUser);
+      const blockedUsers = Array.from(set);
+      await feedStore.setJSON(key, blockedUsers);
+      return Response.json({ ok: true, blockedUsers });
+    }
+
+    if (String(body.action || "").toLowerCase() === "unblockuser") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user || !targetUser) {
+        return Response.json({ error: "Missing username or targetUsername" }, { status: 400 });
+      }
+      const key = `blocked:${user}`;
+      const existing = (await feedStore.get(key, { type: "json" })) || [];
+      const blockedUsers = (Array.isArray(existing) ? existing : [])
+        .map(x => String(x).toLowerCase())
+        .filter(x => x !== targetUser);
+      await feedStore.setJSON(key, blockedUsers);
+      return Response.json({ ok: true, blockedUsers });
+    }
+
+    if (String(body.action || "").toLowerCase() === "getblockedusers") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+      const existing = (await feedStore.get(`blocked:${user}`, { type: "json" })) || [];
+      return Response.json({ ok: true, blockedUsers: Array.isArray(existing) ? existing : [] });
+    }
+
+    if (String(body.action || "").toLowerCase() === "deleteuserdata") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+      const existingFeed = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+      const nextFeed = (Array.isArray(existingFeed) ? existingFeed : []).filter(p => p && String(p.username || "").toLowerCase() !== user);
+      await feedStore.setJSON(FEED_KEY, nextFeed);
+      const existingSpins = (await feedStore.get(SPINS_KEY, { type: "json" })) || [];
+      const nextSpins = (Array.isArray(existingSpins) ? existingSpins : []).filter(s => s && String(s.username || "").toLowerCase() !== user);
+      await feedStore.setJSON(SPINS_KEY, nextSpins);
+      if (typeof feedStore.delete === "function") {
+        await feedStore.delete(`blocked:${user}`);
+      } else {
+        await feedStore.setJSON(`blocked:${user}`, []);
+      }
+      return Response.json({ ok: true, removedPosts: (Array.isArray(existingFeed) ? existingFeed.length : 0) - nextFeed.length });
+    }
+
     return Response.json({ error: "Unknown social action" }, { status: 400 });
   }
 

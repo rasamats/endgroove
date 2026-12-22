@@ -828,6 +828,42 @@ export async function handleAuthRequest(
     });
   }
 
+  if (action === "deleteaccount") {
+    const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return Response.json({ error: "Sign in to delete your account." }, { status: 401 });
+    }
+    const verified = verifyToken(token);
+    if (verified && verified.sub) {
+      const store = await getUserStore(injectedStore, req.url, storeFactory);
+      if (typeof store.delete === "function") {
+        await store.delete(verified.sub);
+      } else {
+        await store.setJSON(verified.sub, null);
+      }
+      return Response.json({ ok: true, deleted: true, accountId: verified.sub });
+    }
+    const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
+    const idCfg = isOfflineMockOnly
+      ? { enabled: false }
+      : (identitySettings ? identitySettings : (looksLikeJwt(token) ? { enabled: true } : await resolveIdentity()));
+    if (idCfg.enabled && looksLikeJwt(token)) {
+      const meRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
+      if (!meRes.ok || !meRes.user) {
+        return Response.json({ error: meRes.error || "Invalid session." }, { status: 401 });
+      }
+      if (identityAdmin && typeof identityAdmin.deleteUser === "function" && meRes.user.id) {
+        try {
+          await identityAdmin.deleteUser(meRes.user.id);
+        } catch {
+          // Non-fatal if admin endpoint is unavailable
+        }
+      }
+      return Response.json({ ok: true, deleted: true, accountId: meRes.user.id || meRes.user.email, managedBy: "netlify-identity" });
+    }
+    return Response.json({ error: "Sign in to delete your account." }, { status: 401 });
+  }
+
   if (action === "logout") {
     const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (token && !verifyToken(token)) {

@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.22", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.22-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.23", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.23-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.22"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.23"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8070,4 +8070,78 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   assert.ok(webViewSwift.includes("WKWebView"));
   assert.ok(webViewSwift.includes("SFSafariViewController"));
   assert.ok(webViewSwift.includes("EndgrooveiOS"));
+});
+
+// 123. App Store readiness: in-app Delete Account, Report/Block moderation, policy & opt-in Demo Lookup
+test("123. auth/social support deleteAccount, reportContent, block/unblock, moderation policy, and Settings UI", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const memAuth = new Map();
+  const mockAuthStore = {
+    async get(k) { return memAuth.has(k) ? structuredClone(memAuth.get(k)) : null; },
+    async setJSON(k, v) { memAuth.set(k, structuredClone(v)); },
+    async delete(k) { memAuth.delete(k); }
+  };
+
+  // Sign up a user, then delete account
+  const signupReq = new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "apple-review@endgroove.test", password: "Password123!", nickname: "Reviewer" })
+  });
+  const signupRes = await handleAuthRequest(signupReq, { store: mockAuthStore });
+  const signupData = await signupRes.json();
+  assert.equal(signupRes.status, 201);
+  assert.ok(signupData.token);
+
+  const delReq = new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${signupData.token}` },
+    body: JSON.stringify({ action: "deleteAccount" })
+  });
+  const delRes = await handleAuthRequest(delReq, { store: mockAuthStore });
+  const delData = await delRes.json();
+  assert.equal(delRes.status, 200);
+  assert.equal(delData.deleted, true);
+
+  // Social report & block/unblock
+  const memSocial = new Map();
+  const mockSocialStore = {
+    async get(k) { return memSocial.has(k) ? structuredClone(memSocial.get(k)) : null; },
+    async setJSON(k, v) { memSocial.set(k, structuredClone(v)); },
+    async delete(k) { memSocial.delete(k); }
+  };
+  const repRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "reportContent", reporter: "alice", targetUsername: "spammer", postId: "p1", reason: "spam" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const repData = await repRes.json();
+  assert.equal(repData.ok, true);
+  assert.ok(repData.reportId);
+
+  const blkRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "blockUser", username: "alice", targetUsername: "spammer" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const blkData = await blkRes.json();
+  assert.deepEqual(blkData.blockedUsers, ["spammer"]);
+
+  const unblkRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "unblockUser", username: "alice", targetUsername: "spammer" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const unblkData = await unblkRes.json();
+  assert.deepEqual(unblkData.blockedUsers, []);
+
+  // Policy & UI presence
+  const privacy = fs.readFileSync("privacy.html", "utf8");
+  assert.ok(privacy.includes('id="moderation"'));
+  assert.ok(privacy.includes("Delete Account"));
+  assert.ok(INDEX_HTML.includes('id="settings-moderation-card"'));
+  assert.ok(INDEX_HTML.includes('id="settings-demo-lookup-btn"'));
+  assert.ok(INDEX_HTML.includes('id="settings-delete-account-btn"'));
 });

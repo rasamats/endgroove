@@ -681,7 +681,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.22";
+    const APP_VERSION = "0.1.23";
     const APP_CHANGELOG = [
       {
         version: "0.1.19",
@@ -1385,6 +1385,9 @@
       transferModal: null, // { type: "offer"|"ask", albumId, albumSnapshot, targetUser, note, busy, error }
       editingPostId: null,
       editingPostNote: "",
+      blockedUsers: [],
+      reportedPostIds: [],
+      showDeleteAccountConfirm: false,
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
       viewingPublicProfile: null, // { username, bio, crateNames, crates, albumIds, albumRatings, albumCrateMap, importedAlbums }
       friendShelfQuery: "",
@@ -8097,6 +8100,127 @@
       return updated;
     }
 
+    function loadBlockedUsersLocal() {
+      try {
+        const raw = localStorage.getItem("endgroove_blocked_users_v1");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          state.blockedUsers = parsed.map(u => String(u || "").trim().toLowerCase()).filter(Boolean);
+        }
+      } catch {}
+    }
+
+    function persistBlockedUsersLocal() {
+      try {
+        localStorage.setItem("endgroove_blocked_users_v1", JSON.stringify(state.blockedUsers || []));
+      } catch {}
+    }
+
+    async function reportSocialPost(postId, targetUsername, reason = "objectionable_content") {
+      if (!postId && !targetUsername) return;
+      if (postId && !state.reportedPostIds.includes(postId)) {
+        state.reportedPostIds.push(postId);
+      }
+      try {
+        await fetch("/.netlify/functions/social", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "reportContent",
+            reporter: state.username || "anonymous",
+            targetUsername: String(targetUsername || "").trim().toLowerCase(),
+            postId: String(postId || ""),
+            reason
+          })
+        });
+      } catch {}
+      showToast("Report submitted. Our team reviews reports within 24 hours.");
+      render();
+    }
+
+    async function blockCollector(targetUsername) {
+      const target = String(targetUsername || "").trim().toLowerCase();
+      if (!target) return;
+      if (state.username && target === String(state.username).trim().toLowerCase()) return;
+      if (!state.blockedUsers.includes(target)) {
+        state.blockedUsers.push(target);
+        persistBlockedUsersLocal();
+      }
+      if (state.username) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "blockUser", username: state.username, targetUsername: target })
+          });
+        } catch {}
+      }
+      showToast(`Blocked @${target}. Their posts are now hidden.`);
+      render();
+    }
+
+    async function unblockCollector(targetUsername) {
+      const target = String(targetUsername || "").trim().toLowerCase();
+      state.blockedUsers = (state.blockedUsers || []).filter(u => u !== target);
+      persistBlockedUsersLocal();
+      if (state.username) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "unblockUser", username: state.username, targetUsername: target })
+          });
+        } catch {}
+      }
+      showToast(`Unblocked @${target}.`);
+      render();
+    }
+
+    async function deleteUserAccount() {
+      const token = state.authToken || "";
+      const handle = state.username || "";
+      if (!state.authUser) return;
+      try {
+        await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({ action: "deleteAccount", token })
+        });
+      } catch {}
+      if (handle) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "deleteUserData", username: handle })
+          });
+        } catch {}
+      }
+      try {
+        localStorage.removeItem("endgroove_crate_v1");
+        localStorage.removeItem("endgroove_blocked_users_v1");
+      } catch {}
+      state.showDeleteAccountConfirm = false;
+      state.crateIds = [];
+      state.blockedUsers = [];
+      state.reportedPostIds = [];
+      signOutUser();
+      showToast("Your Endgroove account and data have been deleted.");
+    }
+
+    async function startDemoLookup() {
+      state.activeTab = "scan";
+      state.scanSubMode = "search";
+      state.searchQuery = "Miles Davis Kind of Blue";
+      render();
+      if (typeof runTextSearch === "function") {
+        await runTextSearch("Miles Davis Kind of Blue");
+      }
+    }
+
     async function deleteSocialPost(postId) {
       const cleanId = String(postId || "").trim();
       if (!cleanId) return false;
@@ -13075,7 +13199,7 @@
                   <p class="text-xs font-semibold text-white">No feed activity yet</p>
                   <p class="text-[11px] text-zinc-400">Follow collectors in the community to see their vinyl updates here.</p>
                 </div>
-              ` : posts.map(post => {
+              ` : posts.filter(post => !(state.blockedUsers || []).includes(String(post.username || "").trim().toLowerCase())).map(post => {
                 const canOpen = Boolean(post.albumId && ALBUMS[post.albumId]);
                 const onShelf = Boolean(post.albumId && state.crateIds.includes(post.albumId));
                 const r = Number(post.rating || 0);
@@ -13101,7 +13225,14 @@
                           <button type="button" data-delete-post="${post.id}" aria-label="Delete post" title="Delete post" class="delete-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 transition">
                             <i data-lucide="trash-2" class="w-3 h-3"></i>
                           </button>
-                        ` : ''}
+                        ` : `
+                          <button type="button" data-report-post="${post.id}" data-report-user="${post.username}" aria-label="Report post" title="${(state.reportedPostIds || []).includes(post.id) ? 'Reported' : 'Report post'}" class="report-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-amber-500/20 ${(state.reportedPostIds || []).includes(post.id) ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-300'} transition">
+                            <i data-lucide="flag" class="w-3 h-3"></i>
+                          </button>
+                          <button type="button" data-block-user="${post.username}" aria-label="Block user" title="Block @${post.username}" class="block-user-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 transition">
+                            <i data-lucide="ban" class="w-3 h-3"></i>
+                          </button>
+                        `}
                       </div>
                     </div>
 
@@ -13354,6 +13485,25 @@
               </div>
 
               ${state.authUser && state.editingProfile ? renderProfileEditorHtml() : ''}
+
+              ${state.authUser ? `
+                <div class="pt-2.5 border-t border-zinc-800/80">
+                  ${state.showDeleteAccountConfirm ? `
+                    <div id="delete-account-confirm-box" class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2.5">
+                      <p class="text-[11px] text-rose-200 leading-snug">Permanently delete your Endgroove account, cloud shelf, and community posts? This cannot be undone.</p>
+                      <div class="flex items-center justify-end gap-2">
+                        <button type="button" id="cancel-delete-account-btn" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 transition">${t("cancel")}</button>
+                        <button type="button" id="confirm-delete-account-btn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-bold text-white transition">Permanently Delete</button>
+                      </div>
+                    </div>
+                  ` : `
+                    <button type="button" id="settings-delete-account-btn" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-400 hover:text-rose-300 transition">
+                      <i data-lucide="trash-2" class="w-3 h-3"></i>
+                      <span>Delete Account</span>
+                    </button>
+                  `}
+                </div>
+              ` : ''}
 
               <div class="pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -13700,6 +13850,30 @@
                         `).join("")}
                       </div>
                     </details>
+                  </div>
+
+                  <!-- Safety, Moderation & Demo Lookup (App Store Ready) -->
+                  <div id="settings-moderation-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Safety &amp; Moderation</span>
+                      <a href="/privacy.html#moderation" target="_blank" rel="noopener noreferrer" class="text-[10.5px] font-medium text-amber-400 hover:text-amber-300 transition">Guidelines &amp; Policy</a>
+                    </div>
+                    <p class="text-[10.5px] text-zinc-400 leading-snug">Report objectionable posts or block users in Community. Contact moderation at <a href="mailto:emil.rasamat@gmail.com?subject=Endgroove%20Moderation%20Report" class="text-amber-300 underline">emil.rasamat@gmail.com</a> (24-hour review).</p>
+                    ${(state.blockedUsers || []).length > 0 ? `
+                      <div class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
+                        <p class="text-[10px] font-semibold text-zinc-400">Blocked Collectors</p>
+                        ${(state.blockedUsers || []).map(u => `
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-mono text-zinc-200">@${u}</span>
+                            <button type="button" data-unblock-user="${u}" class="unblock-user-btn px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-amber-300 transition">Unblock</button>
+                          </div>
+                        `).join("")}
+                      </div>
+                    ` : ''}
+                    <div class="pt-1.5 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                      <span class="text-[10.5px] text-zinc-400">Want to preview with a classic record?</span>
+                      <button type="button" id="settings-demo-lookup-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-semibold text-amber-300 transition shrink-0">Try Demo Lookup</button>
+                    </div>
                   </div>
 
                   <!-- Studio & Copyright -->
@@ -14547,6 +14721,24 @@
         });
       });
 
+      document.querySelectorAll(".report-post-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          reportSocialPost(btn.dataset.reportPost, btn.dataset.reportUser);
+        });
+      });
+
+      document.querySelectorAll(".block-user-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          blockCollector(btn.dataset.blockUser);
+        });
+      });
+
+      document.querySelectorAll(".unblock-user-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          unblockCollector(btn.dataset.unblockUser);
+        });
+      });
+
       const socialPrivacyShortcut = document.getElementById("social-privacy-shortcut");
       if (socialPrivacyShortcut) {
         socialPrivacyShortcut.addEventListener("click", () => {
@@ -15236,6 +15428,29 @@
       if (signOutBtn) signOutBtn.addEventListener("click", () => signOutUser());
       const settingsSignOutBtn = document.getElementById("settings-sign-out-btn");
       if (settingsSignOutBtn) settingsSignOutBtn.addEventListener("click", () => signOutUser());
+
+      const settingsDeleteAccountBtn = document.getElementById("settings-delete-account-btn");
+      if (settingsDeleteAccountBtn) {
+        settingsDeleteAccountBtn.addEventListener("click", () => {
+          state.showDeleteAccountConfirm = true;
+          render();
+        });
+      }
+      const cancelDeleteAccountBtn = document.getElementById("cancel-delete-account-btn");
+      if (cancelDeleteAccountBtn) {
+        cancelDeleteAccountBtn.addEventListener("click", () => {
+          state.showDeleteAccountConfirm = false;
+          render();
+        });
+      }
+      const confirmDeleteAccountBtn = document.getElementById("confirm-delete-account-btn");
+      if (confirmDeleteAccountBtn) {
+        confirmDeleteAccountBtn.addEventListener("click", () => deleteUserAccount());
+      }
+      const settingsDemoLookupBtn = document.getElementById("settings-demo-lookup-btn");
+      if (settingsDemoLookupBtn) {
+        settingsDemoLookupBtn.addEventListener("click", () => startDemoLookup());
+      }
 
       const openProfileEdit = () => {
         if (!state.authUser) return;
