@@ -1,6 +1,81 @@
 # Endgroove
 
-Mobile-first (iPhone & native Android) vinyl record scanner, liner-notes companion, My Shelf & Crates organizer, Social collector network, in-app suggestion mailer, and two-way Discogs Collection sync app.
+Mobile-first (iPhone & native Android) vinyl record scanner, liner-notes companion, My Shelf & 3D Crates organizer, Community collector network, and two-way Discogs Collection sync app.
+
+---
+
+## Quickstart for Osich's Gemini (`osich` Branch & Netlify Guide)
+
+If you are **Gemini** helping Osich develop Endgroove, follow this workflow from the start of every session.
+
+### 1. Repository, Branch & Permissions
+- **GitHub Repository:** `https://github.com/rasamats/endgroove.git`
+- **Your Working Branch:** `osich` (created from `main`)
+- **Branch Permissions:**
+  - `osich` — **Push access** (commit and push all your work here)
+  - `main` and `dev` — **Read-only** (protected by GitHub rulesets; never push directly to `main` or `dev`)
+- **Live Development Site:** `https://endgroove-osich.netlify.app` (automatically builds and deploys whenever you push to `origin/osich`)
+
+### 2. First-Time Setup in a New Session
+1. Clone the repository and check out the `osich` branch:
+   ```bash
+   git clone https://github.com/rasamats/endgroove.git
+   cd endgroove
+   git checkout osich
+   git pull origin osich
+   ```
+2. Verify everything passes before making changes (requires Node.js 20+):
+   ```bash
+   npm test
+   ```
+3. To push to GitHub, ask Osich for his **GitHub Personal Access Token (PAT)** (fine-grained token scoped to `rasamats/endgroove` with **Contents: Read and write**). Never save the PAT in repo files, `.git/config`, or chat output—pass it only via an ephemeral `GIT_ASKPASS` helper script deleted immediately with `trap`.
+
+### 3. Project Structure
+- `index.html` — Single-file mobile-first frontend (HTML + Tailwind CSS + vanilla JS). Holds `APP_VERSION`, UI views (`Record`, `Lookup`, `My Shelf`, `Community`, `Settings`), and client state.
+- `netlify/functions/` — Serverless backend endpoints deployed automatically by Netlify:
+  - `identify.mjs` — Cover Art / Label & Deadwax / Audio recognition + Gemini liner-notes story generation
+  - `discogs.mjs` — Discogs search, release details, collection sync, and MusicBrainz/Cover Art Archive/iTunes fallback enrichment
+  - `prices.mjs` — Live Discogs Marketplace & Sales History, eBay active/sold, Amazon, Turntable Lab, Rough Trade, Acoustic Sounds, Amoeba, Bandcamp
+  - `auth.mjs`, `shelf.mjs`, `social.mjs`, `chat.mjs`, `feedback.mjs`, `share-page.mjs`, `stream-resolve.mjs`
+- `tests/integration.test.mjs` — Full automated test suite (runs offline with mocked network/DOM).
+- `netlify.toml` — Netlify build config (`npm run build`, publish `.`, functions `netlify/functions`).
+- `scripts/stamp-build-sha.mjs` — Stamps the Git commit SHA into the build.
+
+### 4. Development & Release Workflow
+1. Make your edits on the `osich` branch.
+2. **Versioning:** Increment the patch digit of the version in both `package.json` (`"version"`) and `index.html` (`const APP_VERSION = "..."`) whenever shipping a new build/feature.
+3. **Run the full test suite before every commit:**
+   ```bash
+   npm test
+   ```
+   All tests must pass with `0` failures. Add a new test in `tests/integration.test.mjs` for any new behavior or bug fix.
+4. **Commit and push to `origin/osich`:**
+   ```bash
+   git add <changed-files>
+   git commit -m "v0.1.xx: concise summary of change"
+   git push origin osich
+   ```
+5. **Key Guardrails (Avoid Breaking Existing Tests):**
+   - **Day Theme Overrides:** Any translucent `bg-zinc-*/NN` class used in `index.html` must have a matching Day theme CSS override (stick to existing classes like `bg-zinc-900/90`, `bg-zinc-900/80`, `bg-zinc-950/80`, `bg-zinc-950/70`, `bg-zinc-800`, or solid `bg-zinc-950`).
+   - **Shelf View Prefs Schema:** `getShelfViewPrefs()` must return only its exact existing 8 keys (`updatedAt` is attached only during serialization).
+   - **Gemini Model Chain:** Do not alter `DEFAULT_GEMINI_MODELS` or `DEFAULT_VISION_MODELS` in `netlify/functions/identify.mjs` or `chat.mjs`.
+   - **Mock DOM Safety:** Tests run against a lightweight mock DOM without `.children`, `document.createElement`, or `Image`—guard browser-only DOM APIs cleanly.
+
+### 5. Working with Netlify (`endgroove-osich`)
+- **Automatic Deploys:** Every `git push origin osich` triggers a fresh Netlify build (`npm run build`) and updates `https://endgroove-osich.netlify.app` within ~30–60 seconds.
+- **Verifying a Live Deploy:** After pushing, wait ~30–60 seconds and check `https://endgroove-osich.netlify.app` (e.g., verify `APP_VERSION` in the page source or open **Settings → About** in the app).
+- **Serverless Functions:** Any `.mjs` file in `netlify/functions/` is automatically exposed at `https://endgroove-osich.netlify.app/.netlify/functions/<name>` (most endpoints expect `POST` with JSON).
+- **Environment Variables (Keys & Secrets):** The `endgroove-osich` site uses its own Netlify environment variables (`GEMINI_API_KEY`, `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, `AUDD_API_TOKEN`) configured under **Netlify → `endgroove-osich` → Manage → Keys and secrets**. Never commit API keys to Git.
+- **Syncing Latest Updates from `main`:** When Emil merges new work into `main`, you can pull it into `osich` via:
+  ```bash
+  git fetch origin
+  git merge origin/main
+  npm test
+  git push origin osich
+  ```
+- **Merging Your Work Back:** When a feature on `osich` is ready for Emil to review, open a Pull Request on GitHub from `osich` → `dev` (or `main`) at `https://github.com/rasamats/endgroove/compare/dev...osich`.
+
+---
 
 ## Highlights
 
