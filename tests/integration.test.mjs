@@ -7737,3 +7737,204 @@ test("116. Record view rating bar wraps cleanly and keeps Rating label non-shrin
   assert.ok(!html.includes('id="story-copy-link-btn"'), "Redundant Link button must be removed from Record view");
   assert.ok(html.includes('id="story-share-social-btn"'), "Share button must remain in Record view");
 });
+
+// ============================================================================
+// 117. Real Price History (Discogs & eBay Past Sales), eBay Active+Sold, Bandcamp & Rough Trade
+// ============================================================================
+test("117. prices.mjs parses Discogs Sales History, eBay active & sold listings, clean Bandcamp URLs, and Rough Trade Next.js prices", async () => {
+  const {
+    handlePricesRequest,
+    parseDiscogsSalesHistoryHtml,
+    parseEbayListingsFromHtml,
+    parseEbayListingsFromRss
+  } = await import("../netlify/functions/prices.mjs");
+
+  const sh = parseDiscogsSalesHistoryHtml(`
+    <div>Last Sold: Nov 18, 2026</div>
+    <div>Lowest $24.50</div><div>Median $34.00</div><div>Highest $58.00</div>
+    <table>
+      <tr><td>2026-10-05</td><td>VG+</td><td>$31.00</td></tr>
+      <tr><td>2026-11-18</td><td>NM</td><td>$37.00</td></tr>
+    </table>
+  `);
+  assert.equal(sh.lowest, 24.5);
+  assert.equal(sh.median, 34);
+  assert.equal(sh.highest, 58);
+  assert.equal(sh.sales.length, 2);
+
+  const ebaySold = parseEbayListingsFromHtml(`
+    <ul>
+      <li class="s-card"><div class="s-card__title">Shop on eBay</div><span class="s-card__price">$20.00</span></li>
+      <li class="s-card"><div class="s-card__title">From Japan With Love LP</div><a href="https://www.ebay.com/itm/111222">link</a><span class="s-card__price">$38.50</span><span>Sold Dec 10, 2026</span></li>
+      <li class="s-card"><div class="s-card__title">From Japan With Love Vinyl</div><a href="https://www.ebay.com/itm/333444">link</a><span class="s-card__price">$42.50</span><span>Sold Dec 15, 2026</span></li>
+    </ul>
+  `, { isSold: true });
+  assert.equal(ebaySold.length, 2, "Must skip Shop on eBay placeholder and parse s-card sold items");
+  assert.equal(ebaySold[0].date, "2026-12-10");
+
+  const rssItems = parseEbayListingsFromRss(`<rss><channel><item><title>From Japan With Love LP</title><link>https://www.ebay.com/itm/999</link><pubDate>Mon, 14 Dec 2026 12:00:00 GMT</pubDate><description>Price $35.00</description></item></channel></rss>`, { isSold: true });
+  assert.equal(rssItems.length, 1);
+  assert.equal(rssItems[0].price, 35);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("api.discogs.com/marketplace/stats/")) {
+      return new Response(JSON.stringify({ lowest_price: { value: 33, currency: "USD" }, num_for_sale: 4 }), { status: 200 });
+    }
+    if (u.includes("discogs.com/sell/history/")) {
+      return new Response(`<div>Last Sold: Nov 18, 2026</div><div>Lowest $24.50</div><div>Median $34.00</div><div>Highest $58.00</div><table><tr><td>2026-10-05</td><td>VG+</td><td>$31.00</td></tr><tr><td>2026-11-18</td><td>NM</td><td>$37.00</td></tr></table>`, { status: 200 });
+    }
+    if (u.includes("ebay.com") && u.includes("LH_Sold=1") && u.includes("_rss=1")) {
+      return new Response(`<rss><channel><item><title>From Japan With Love LP</title><link>https://www.ebay.com/itm/555</link><pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate><description>Sold $40.00</description></item></channel></rss>`, { status: 200 });
+    }
+    if (u.includes("ebay.com") && u.includes("_rss=1")) {
+      return new Response(`<rss><channel><item><title>From Japan With Love LP</title><link>https://www.ebay.com/itm/777</link><pubDate>Sun, 20 Dec 2026 10:00:00 GMT</pubDate><description>Active $36.00</description></item></channel></rss>`, { status: 200 });
+    }
+    if (u.includes("roughtrade.com/en-us/search")) {
+      assert.ok(!u.includes("Various"), "Rough Trade query must strip generic Various Artists prefix");
+      return new Response(`<a href="/en-us/product/from-japan-with-love">From Japan With Love</a><script>self.__next_f.push([1,"{\"formattedPrice\":\"$34.99\"}"])</script>`, { status: 200 });
+    }
+    if (u.includes("bandcamp.com/search")) {
+      assert.ok(!u.includes("item_type=a"), "Bandcamp search URL should use clean bandcamp.com/search?q=...");
+      return new Response(`<a href="https://unrelated.bandcamp.com/album/other-record">Other</a>`, { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const res = await handlePricesRequest(new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Various Artists", title: "From Japan With Love", releaseId: "123456" })
+    }));
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.discogs.salesHistory.median, 34);
+    assert.equal(data.ebay.lowestPrice, "$36.00");
+    assert.equal(data.ebay.soldMedian, "$40.00");
+    assert.ok(data.priceHistory.length >= 3, "priceHistory must include actual dated historical sales");
+    assert.ok(data.recentSales.length >= 2, "recentSales must include completed Discogs & eBay sales");
+    const rt = data.retailers.find(r => r.id === "roughtrade");
+    assert.equal(rt.price, "$34.99", "Rough Trade must extract Next.js/RSC price");
+    assert.equal(rt.url, "https://www.roughtrade.com/en-us/product/from-japan-with-love");
+    const bc = data.retailers.find(r => r.id === "bandcamp");
+    assert.ok(bc.url.startsWith("https://bandcamp.com/search?q="), "Unrelated Bandcamp link must not replace clean search URL");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+// ============================================================================
+// 118. Pressing Plant Link in Record / Pressing View
+// ============================================================================
+test("118. Pressing Plant in Record/Pressing view links to the plant website or Discogs plant profile", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const rtiUrl = getPressingPlantUrl("Record Technology Incorporated (RTI)");
+    const qrpUrl = getPressingPlantUrl("Quality Record Pressings");
+    const fallbackUrl = getPressingPlantUrl("Columbia Records Pressing Plant, Pitman");
+    const emptyUrl = getPressingPlantUrl("Unknown");
+
+    ALBUMS["pp1"] = {
+      id: "pp1",
+      title: "Kind of Blue",
+      artist: "Miles Davis",
+      year: "1959",
+      label: "Columbia",
+      genre: "Jazz",
+      cover: "",
+      tagline: "",
+      story: [],
+      tracks: [],
+      personnel: [],
+      pressing: { editionName: "UHQR", plants: "Quality Record Pressings (QRP)", country: "US", runoutSample: "QRP-1" }
+    };
+    state.activeTab = "story";
+    state.storySection = "pressing";
+    state.selectedAlbumId = "pp1";
+    render();
+    const html = document.getElementById("app-viewport").innerHTML;
+    return {
+      rtiUrl,
+      qrpUrl,
+      fallbackUrl,
+      emptyUrl,
+      renderedPlantLink: html.includes('href="https://www.qualityrecordpressings.com/"') && html.includes('data-pressing-plant-link="true"')
+    };
+  })()`);
+  assert.equal(res.rtiUrl, "https://www.recordtech.com/");
+  assert.equal(res.qrpUrl, "https://www.qualityrecordpressings.com/");
+  assert.ok(res.fallbackUrl.startsWith("https://www.discogs.com/search/?q="));
+  assert.equal(res.emptyUrl, "");
+  assert.equal(res.renderedPlantLink, true, "Pressing Plant must render as a clickable link in Record/Pressing view");
+});
+
+// ============================================================================
+// 119. Automatic Fallback Enrichment When Discogs Is Missing Back Cover or Info
+// ============================================================================
+test("119. discogs.mjs falls back to Discogs Master, MusicBrainz + Cover Art Archive, and iTunes when Discogs release lacks back photo or metadata", async () => {
+  const { default: handleDiscogsRequest } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("api.discogs.com/releases/888999")) {
+      return new Response(JSON.stringify({
+        title: "From Japan With Love",
+        artists: [{ name: "Various" }],
+        images: [{ type: "primary", uri: "https://img.discogs.com/fjwl-front.jpg" }],
+        tracklist: []
+      }), { status: 200 });
+    }
+    if (u.includes("musicbrainz.org/ws/2/release/")) {
+      return new Response(JSON.stringify({
+        releases: [{
+          id: "mbid-fjwl-1",
+          date: "2024-05-10",
+          country: "JP",
+          "label-info": [{ "catalog-number": "FJWL-001", label: { name: "Tokyo Wax" } }]
+        }]
+      }), { status: 200 });
+    }
+    if (u.includes("coverartarchive.org/release/mbid-fjwl-1")) {
+      return new Response(JSON.stringify({
+        images: [
+          { front: true, types: ["Front"], image: "https://caa.org/front.jpg" },
+          { back: true, types: ["Back"], image: "https://caa.org/back.jpg", thumbnails: { "1200": "https://caa.org/back-1200.jpg" } }
+        ]
+      }), { status: 200 });
+    }
+    if (u.includes("itunes.apple.com/search")) {
+      return new Response(JSON.stringify({
+        results: [{ collectionId: 4242, primaryGenreName: "Jazz", releaseDate: "2024-05-10T00:00:00Z" }]
+      }), { status: 200 });
+    }
+    if (u.includes("itunes.apple.com/lookup")) {
+      return new Response(JSON.stringify({
+        results: [
+          { wrapperType: "collection" },
+          { wrapperType: "track", trackNumber: 1, trackName: "Midnight Shinjuku", trackTimeMillis: 245000 }
+        ]
+      }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const res = await handleDiscogsRequest(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "release", releaseId: "888999", artist: "Various", title: "From Japan With Love" })
+    }));
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.release.backCover, "https://caa.org/back-1200.jpg", "Must find back cover from Cover Art Archive when Discogs has none");
+    assert.equal(data.release.year, "2024");
+    assert.equal(data.release.label, "Tokyo Wax");
+    assert.equal(data.release.catalogNo, "FJWL-001");
+    assert.equal(data.release.country, "JP");
+    assert.equal(data.release.genre, "Jazz");
+    assert.equal(data.release.tracks.length, 1);
+    assert.equal(data.release.tracks[0].title, "Midnight Shinjuku");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

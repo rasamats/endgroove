@@ -17,6 +17,150 @@ function buildAuthHeader({ token, oauthToken, oauthTokenSecret }) {
   return "";
 }
 
+
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 3500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function enrichMissingReleaseInfo({ artist = "", title = "", masterId = "", relHeaders = {}, current = {} } = {}) {
+  const out = { ...current };
+  const cleanTitle = String(out.title || title || "").trim();
+  const cleanArtist = String(out.artist || artist || "").trim();
+  const isGenericArtist = /^(various|various artists|v\/a|va|unknown|unknown artist|soundtrack|ost)$/i.test(cleanArtist);
+
+  // 1. Discogs Master Release fallback for missing backCover / cover
+  if ((!out.backCover || !out.cover) && masterId) {
+    const master = await fetchJsonWithTimeout(
+      `https://api.discogs.com/masters/${encodeURIComponent(String(masterId))}`,
+      { headers: relHeaders },
+      3000
+    );
+    if (master && Array.isArray(master.images)) {
+      const mImgs = master.images
+        .map(im => ({ type: String((im && im.type) || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+        .filter(im => im.uri && !im.uri.includes("spacer.gif"));
+      if (!out.cover && mImgs[0]) out.cover = mImgs[0].uri;
+      if (!out.backCover) {
+        const back = mImgs.find(im => im.type === "secondary" && im.uri !== out.cover)
+          || mImgs.find(im => im.uri !== out.cover);
+        if (back && back.uri) out.backCover = back.uri;
+      }
+    }
+  }
+
+  const needsArt = !out.backCover || !out.cover;
+  const needsMeta = !out.year || !out.label || !out.catalogNo || !out.country;
+  const needsTracks = !Array.isArray(out.tracks) || out.tracks.length === 0;
+
+  // 2. MusicBrainz + Cover Art Archive fallback for back cover & missing release metadata
+  if ((needsArt || needsMeta) && cleanTitle) {
+    const mbQuery = (!isGenericArtist && cleanArtist)
+      ? `release:"${cleanTitle}" AND artist:"${cleanArtist}"`
+      : `release:"${cleanTitle}"`;
+    const mbHeaders = { "User-Agent": USER_AGENT, "Accept": "application/json" };
+    const mbData = await fetchJsonWithTimeout(
+      `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(mbQuery)}&fmt=json&limit=3`,
+      { headers: mbHeaders },
+      3200
+    );
+    const releases = mbData && Array.isArray(mbData.releases) ? mbData.releases : [];
+    if (releases.length) {
+      const top = releases[0];
+      if (!out.year && top.date) {
+        const ym = String(top.date).match(/^(\d{4})/);
+        if (ym) out.year = ym[1];
+      }
+      if (!out.country && top.country) out.country = String(top.country);
+      const labelInfo = Array.isArray(top["label-info"]) && top["label-info"][0] ? top["label-info"][0] : null;
+      if (!out.label && labelInfo && labelInfo.label && labelInfo.label.name) {
+        out.label = String(labelInfo.label.name);
+      }
+      if (!out.catalogNo && labelInfo && labelInfo["catalog-number"]) {
+        out.catalogNo = String(labelInfo["catalog-number"]);
+      }
+
+      if (needsArt) {
+        for (const rel of releases.slice(0, 2)) {
+          if (!rel || !rel.id) continue;
+          const caa = await fetchJsonWithTimeout(
+            `https://coverartarchive.org/release/${encodeURIComponent(rel.id)}`,
+            { headers: mbHeaders },
+            3000
+          );
+          const imgs = caa && Array.isArray(caa.images) ? caa.images : [];
+          if (!imgs.length) continue;
+          if (!out.backCover) {
+            const backImg = imgs.find(im => im && (im.back === true || (Array.isArray(im.types) && im.types.some(t => /^back$/i.test(t)))));
+            if (backImg) {
+              out.backCover = (backImg.thumbnails && (backImg.thumbnails["1200"] || backImg.thumbnails.large)) || backImg.image || "";
+            }
+          }
+          if (!out.cover) {
+            const frontImg = imgs.find(im => im && (im.front === true || (Array.isArray(im.types) && im.types.some(t => /^front$/i.test(t))))) || imgs[0];
+            if (frontImg) {
+              out.cover = (frontImg.thumbnails && (frontImg.thumbnails["1200"] || frontImg.thumbnails.large)) || frontImg.image || "";
+            }
+          }
+          if (out.backCover && out.cover) break;
+        }
+      }
+    }
+  }
+
+  // 3. iTunes Search/Lookup fallback for missing tracks, genre, year, or front cover
+  if ((needsTracks || !out.cover || !out.genre || !out.year) && cleanTitle) {
+    const term = (!isGenericArtist && cleanArtist) ? `${cleanArtist} ${cleanTitle}` : cleanTitle;
+    const itData = await fetchJsonWithTimeout(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=album&limit=3`,
+      {},
+      2800
+    );
+    const hit = itData && Array.isArray(itData.results) && itData.results[0] ? itData.results[0] : null;
+    if (hit) {
+      if (!out.cover && hit.artworkUrl100) {
+        out.cover = String(hit.artworkUrl100).replace(/100x100bb/i, "600x600bb");
+      }
+      if (!out.genre && hit.primaryGenreName) out.genre = String(hit.primaryGenreName);
+      if (!out.year && hit.releaseDate) {
+        const ym = String(hit.releaseDate).match(/^(\d{4})/);
+        if (ym) out.year = ym[1];
+      }
+      if (needsTracks && hit.collectionId) {
+        const lk = await fetchJsonWithTimeout(
+          `https://itunes.apple.com/lookup?id=${encodeURIComponent(hit.collectionId)}&entity=song`,
+          {},
+          2800
+        );
+        const songs = lk && Array.isArray(lk.results) ? lk.results.filter(r => r.wrapperType === "track" && r.trackName) : [];
+        if (songs.length) {
+          out.tracks = songs.map((s, idx) => {
+            const ms = Number(s.trackTimeMillis || 0);
+            const mins = ms > 0 ? Math.floor(ms / 60000) : 0;
+            const secs = ms > 0 ? Math.floor((ms % 60000) / 1000) : 0;
+            return {
+              side: String(s.trackNumber || idx + 1),
+              title: String(s.trackName),
+              length: ms > 0 ? `${mins}:${String(secs).padStart(2, "0")}` : ""
+            };
+          });
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
 export default async (req) => {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -355,68 +499,111 @@ export default async (req) => {
     }
 
     if (action === "release") {
-      if (!releaseId) return Response.json({ error: "Missing releaseId" }, { status: 400 });
+      const reqArtist = String(body.artist || "").trim();
+      const reqTitle = String(body.title || "").trim();
+      if (!releaseId && !reqTitle && !reqArtist) {
+        return Response.json({ error: "Missing releaseId" }, { status: 400 });
+      }
       const relHeaders = { ...headers };
       if (!relHeaders["Authorization"]) {
         const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
         const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
         if (ck && cs) relHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
       }
-      const res = await fetch(
-        `https://api.discogs.com/releases/${encodeURIComponent(String(releaseId))}`,
-        { headers: relHeaders }
-      );
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        return Response.json({ error: d.message || `Discogs release lookup failed (${res.status})` }, { status: res.status });
+      let baseRelease = {
+        title: reqTitle,
+        artist: reqArtist,
+        year: "",
+        label: "",
+        catalogNo: "",
+        genre: "",
+        cover: "",
+        backCover: "",
+        images: [],
+        masterId: "",
+        tracks: [],
+        personnel: [],
+        country: "",
+        released: "",
+        notes: "",
+        identifiers: [],
+        lowestPrice: "",
+        numForSale: 0,
+        communityRating: null
+      };
+      if (releaseId) {
+        const res = await fetch(
+          `https://api.discogs.com/releases/${encodeURIComponent(String(releaseId))}`,
+          { headers: relHeaders }
+        );
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (!reqTitle && !reqArtist) {
+            return Response.json({ error: d.message || `Discogs release lookup failed (${res.status})` }, { status: res.status });
+          }
+        } else {
+          const relImages = Array.isArray(d.images)
+            ? d.images
+                .map(im => ({ type: String(im && im.type || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
+                .filter(im => im.uri && !im.uri.includes("spacer.gif"))
+            : [];
+          const firstImage = relImages[0] ? relImages[0].uri : "";
+          const relCover = firstImage || (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
+          const backImageObj = relImages.find(im => im.type === "secondary" && im.uri !== relCover)
+            || relImages.find(im => im.uri !== relCover)
+            || null;
+          const relBackCover = backImageObj ? backImageObj.uri : "";
+          const relArtists = Array.isArray(d.artists) && d.artists.length
+            ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ")
+            : "";
+          const relFirstLabel = Array.isArray(d.labels) && d.labels[0] ? d.labels[0] : {};
+          const relGenres = [].concat(Array.isArray(d.genres) ? d.genres : []).concat(Array.isArray(d.styles) ? d.styles : []);
+          baseRelease = {
+            title: d.title || reqTitle,
+            artist: relArtists || reqArtist,
+            year: d.year ? String(d.year) : "",
+            label: relFirstLabel.name || "",
+            catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
+            genre: relGenres.slice(0, 2).join(" · "),
+            cover: relCover,
+            backCover: relBackCover,
+            images: relImages.slice(0, 6).map(im => im.uri),
+            masterId: d.master_id ? String(d.master_id) : "",
+            tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
+              side: tr.position || String(i + 1),
+              title: tr.title || "Track",
+              length: tr.duration || ""
+            })),
+            personnel: (d.extraartists || []).slice(0, 14).map(p => ({
+              name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
+              role: p.role || "Credit",
+              note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
+            })),
+            country: d.country || "",
+            released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
+            notes: d.notes || "",
+            identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+            lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
+            numForSale: d.num_for_sale || 0,
+            communityRating: d.community && d.community.rating ? d.community.rating.average : null
+          };
+        }
       }
-      const relImages = Array.isArray(d.images)
-        ? d.images
-            .map(im => ({ type: String(im && im.type || ""), uri: String((im && (im.uri || im.uri150)) || "") }))
-            .filter(im => im.uri && !im.uri.includes("spacer.gif"))
-        : [];
-      const firstImage = relImages[0] ? relImages[0].uri : "";
-      const relCover = firstImage || (d.thumb && !String(d.thumb).includes("spacer.gif") ? d.thumb : "");
-      const backImageObj = relImages.find(im => im.type === "secondary" && im.uri !== relCover)
-        || relImages.find(im => im.uri !== relCover)
-        || null;
-      const relBackCover = backImageObj ? backImageObj.uri : "";
-      const relArtists = Array.isArray(d.artists) && d.artists.length
-        ? d.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).join(", ")
-        : "";
-      const relFirstLabel = Array.isArray(d.labels) && d.labels[0] ? d.labels[0] : {};
-      const relGenres = [].concat(Array.isArray(d.genres) ? d.genres : []).concat(Array.isArray(d.styles) ? d.styles : []);
+
+      const needsFallback = !baseRelease.backCover || !baseRelease.cover || !baseRelease.year || !baseRelease.label || !baseRelease.tracks.length;
+      if (needsFallback && (baseRelease.title || baseRelease.artist || baseRelease.masterId)) {
+        baseRelease = await enrichMissingReleaseInfo({
+          artist: baseRelease.artist || reqArtist,
+          title: baseRelease.title || reqTitle,
+          masterId: baseRelease.masterId,
+          relHeaders,
+          current: baseRelease
+        });
+      }
+
       return Response.json({
         ok: true,
-        release: {
-          title: d.title || "",
-          artist: relArtists,
-          year: d.year ? String(d.year) : "",
-          label: relFirstLabel.name || "",
-          catalogNo: relFirstLabel.catno && relFirstLabel.catno !== "none" ? relFirstLabel.catno : "",
-          genre: relGenres.slice(0, 2).join(" · "),
-          cover: relCover,
-          backCover: relBackCover,
-          images: relImages.slice(0, 6).map(im => im.uri),
-          masterId: d.master_id ? String(d.master_id) : "",
-          tracks: (d.tracklist || []).filter(tr => tr.type_ !== "heading").map((tr, i) => ({
-            side: tr.position || String(i + 1),
-            title: tr.title || "Track",
-            length: tr.duration || ""
-          })),
-          personnel: (d.extraartists || []).slice(0, 14).map(p => ({
-            name: String(p.name || "").replace(/\s*\(\d+\)$/, ""),
-            role: p.role || "Credit",
-            note: p.tracks ? `Tracks: ${p.tracks}` : "Credited on Discogs release"
-          })),
-          country: d.country || "",
-          released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
-          notes: d.notes || "",
-          identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
-          lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
-          numForSale: d.num_for_sale || 0,
-          communityRating: d.community && d.community.rating ? d.community.rating.average : null
-        }
+        release: baseRelease
       });
     }
 
