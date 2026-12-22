@@ -49,6 +49,68 @@ function cleanRetailerQuery(artist, title) {
   return [rawArtist, cleanTitle].filter(Boolean).join(" ").trim();
 }
 
+const RETAILER_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "from", "into", "over", "under", "that", "this",
+  "vinyl", "lp", "2lp", "3lp", "edition", "deluxe", "remastered", "reissue",
+  "import", "colored", "colour", "color", "album", "record", "disc", "vol",
+  "volume", "limited", "exclusive", "pre", "order", "new", "sealed", "music"
+]);
+
+function normalizeMatchText(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function extractDistinctiveTokens(raw) {
+  return normalizeMatchText(raw)
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !RETAILER_STOP_WORDS.has(w));
+}
+
+function slugifySegment(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function matchesRetailerProduct(productText, { artist = "", title = "" } = {}) {
+  const textNorm = normalizeMatchText(productText);
+  if (!textNorm) return false;
+  const titleNorm = normalizeMatchText(title);
+  const rawArtist = String(artist || "").trim();
+  const isGenericArtist = !rawArtist || /^(various|various artists|v\/a|va|unknown|unknown artist|soundtrack|ost)$/i.test(rawArtist);
+  const artistTokens = isGenericArtist ? [] : extractDistinctiveTokens(rawArtist);
+  const titleTokens = extractDistinctiveTokens(title);
+  const textWords = new Set(textNorm.split(/\s+/));
+
+  const artistHit = artistTokens.length === 0 || artistTokens.some(t => textWords.has(t) || textNorm.includes(t));
+
+  if (titleNorm.length >= 4 && textNorm.includes(titleNorm)) {
+    // For single-word titles with a known artist, also require an artist hit
+    if (titleTokens.length <= 1 && artistTokens.length > 0) return artistHit;
+    return true;
+  }
+
+  if (titleTokens.length === 0) {
+    return artistTokens.length > 0 && artistHit;
+  }
+
+  const matchedTitleTokens = titleTokens.filter(t => textWords.has(t) || textNorm.includes(t));
+  const minRequired = titleTokens.length === 1 ? 1 : Math.max(2, Math.ceil(titleTokens.length * 0.65));
+  if (matchedTitleTokens.length < minRequired) return false;
+
+  // When a non-generic artist is specified and title is short (<3 distinctive tokens), require artist match too
+  if (artistTokens.length > 0 && titleTokens.length < 3 && !artistHit) return false;
+  return true;
+}
+
 function parseDateToIso(raw) {
   const s = String(raw || "").replace(/^Sold\s+/i, "").trim();
   if (!s) return "";
@@ -337,8 +399,15 @@ export function extractPriceFromHtml(html, { title = "", artist = "", domain = "
     const itmMatch = html.match(/href="(https:\/\/www\.ebay\.com\/itm\/[^"?]+)"/i);
     if (itmMatch && itmMatch[1]) productUrl = itmMatch[1];
   } else if (domain && store === "roughtrade") {
-    const rtMatch = html.match(/href="(\/en-us\/product\/[^"?#]+)"/i);
-    if (rtMatch && rtMatch[1]) productUrl = `https://${domain}${rtMatch[1]}`;
+    const rtRe = /href="(\/en-us\/product\/[^"?#]+)"/gi;
+    let rtm;
+    while ((rtm = rtRe.exec(html)) !== null) {
+      const slugText = rtm[1].replace(/[-_/]+/g, " ");
+      if (matchesRetailerProduct(slugText, { artist, title })) {
+        productUrl = `https://${domain}${rtm[1]}`;
+        break;
+      }
+    }
   } else if (domain && store === "bandcamp") {
     const tokens = [artist, title].join(" ").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3);
     const bcRe = /href="(https:\/\/[a-z0-9-]+\.bandcamp\.com\/album\/[a-z0-9_-]+)(?:[?"&#]|")/gi;
@@ -739,8 +808,7 @@ async function lookupShopifyRetailer({ id, name, domain, searchUrl, fallbackStat
     if (res.ok) {
       const data = await res.json().catch(() => ({}));
       const products = data?.resources?.results?.products || [];
-      const titleLower = String(title || "").toLowerCase();
-      const match = products.find(p => String(p.title || "").toLowerCase().includes(titleLower)) || products[0];
+      const match = products.find(p => matchesRetailerProduct(`${p.title || ""} ${p.vendor || ""}`, { artist, title }));
       if (match && match.price) {
         const formatted = formatMoney(match.price, "USD");
         if (formatted) {
@@ -804,6 +872,86 @@ async function lookupShopifyRetailer({ id, name, domain, searchUrl, fallbackStat
         }
       }
     } catch {}
+  }
+
+  // 4. Rough Trade API-backed Algolia search (when configured) & direct product slug fallback
+  if (id === "roughtrade") {
+    const algoliaAppId = (process.env.ROUGHTRADE_ALGOLIA_APP_ID || "").trim();
+    const algoliaKey = (process.env.ROUGHTRADE_ALGOLIA_API_KEY || "").trim();
+    const algoliaIndex = (process.env.ROUGHTRADE_ALGOLIA_INDEX || "products_us").trim();
+    if (algoliaAppId && algoliaKey) {
+      try {
+        const algRes = await fetchWithTimeout(
+          `https://${encodeURIComponent(algoliaAppId)}-dsn.algolia.net/1/indexes/${encodeURIComponent(algoliaIndex)}/query`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Algolia-Application-Id": algoliaAppId,
+              "X-Algolia-API-Key": algoliaKey
+            },
+            body: JSON.stringify({ query: q, hitsPerPage: 6 })
+          },
+          3000
+        );
+        if (algRes.ok) {
+          const algData = await algRes.json().catch(() => ({}));
+          const hits = Array.isArray(algData.hits) ? algData.hits : [];
+          const hit = hits.find(h => matchesRetailerProduct(`${h.artist || h.artist_name || ""} ${h.title || h.name || ""}`, { artist, title }));
+          if (hit) {
+            const rawPrice = hit.price_usd ?? hit.price ?? hit.retailPrice ?? hit.minPrice;
+            const formatted = formatMoney(rawPrice, "USD");
+            const slugPath = hit.slug ? (String(hit.slug).startsWith("/") ? hit.slug : `/en-us/product/${hit.slug}`) : "";
+            const prodUrl = hit.url && String(hit.url).startsWith("http")
+              ? hit.url
+              : (slugPath ? `https://${domain}${slugPath}` : searchUrl);
+            if (formatted) {
+              return {
+                id,
+                name,
+                live: true,
+                price: formatted,
+                inStock: hit.in_stock !== false && hit.available !== false,
+                url: prodUrl,
+                statusText: `${formatted}${hit.in_stock === false || hit.available === false ? " · Out of stock" : " · In stock"}`
+              };
+            }
+          }
+        }
+      } catch {}
+    }
+
+    const titleSlug = slugifySegment(title);
+    const rawArtist = String(artist || "").trim();
+    const isGenericArtist = !rawArtist || /^(various|various artists|v\/a|va|unknown|unknown artist|soundtrack|ost)$/i.test(rawArtist);
+    if (titleSlug) {
+      const slugCandidates = isGenericArtist
+        ? [`/en-us/product/various/${titleSlug}`, `/en-us/product/various-artists/${titleSlug}`]
+        : [`/en-us/product/${slugifySegment(rawArtist)}/${titleSlug}`];
+      for (const path of slugCandidates) {
+        const directUrl = `https://${domain}${path}`;
+        try {
+          const directRes = await fetchWithTimeout(directUrl, {
+            headers: { "User-Agent": BROWSER_UA, "Accept": "text/html" }
+          }, 2500);
+          if (directRes.ok) {
+            const directHtml = await directRes.text();
+            const parsed = extractPriceFromHtml(directHtml, { title, artist, domain, store: id });
+            if (parsed.formatted) {
+              return {
+                id,
+                name,
+                live: true,
+                price: parsed.formatted,
+                inStock: true,
+                url: directUrl,
+                statusText: `${parsed.formatted} · Vinyl listing`
+              };
+            }
+          }
+        } catch {}
+      }
+    }
   }
 
   return { id, name, live: false, price: "", url: searchUrl, statusText: fallbackStatus || "Check current stock & price" };

@@ -7938,3 +7938,77 @@ test("119. discogs.mjs falls back to Discogs Master, MusicBrainz + Cover Art Arc
     globalThis.fetch = origFetch;
   }
 });
+
+// 120. Tighter Shopify/Turntable Lab matching & Rough Trade Algolia API / direct slug fallback
+test("120. prices.mjs rejects unrelated Turntable Lab matches and supports Rough Trade Algolia API & direct slug fallback", async () => {
+  const { handlePricesRequest, matchesRetailerProduct } = await import("../netlify/functions/prices.mjs");
+
+  // Strict matching must reject unrelated Japan import LP for "From Japan With Love"
+  assert.equal(
+    matchesRetailerProduct("Casiopea: Mint Jams (Japan Import, Colored Vinyl) Vinyl LP", { artist: "Various", title: "From Japan With Love" }),
+    false,
+    "Must reject unrelated LP that only shares the word Japan"
+  );
+  assert.equal(
+    matchesRetailerProduct("Various Artists: From Japan With Love (2LP Vinyl)", { artist: "Various", title: "From Japan With Love" }),
+    true,
+    "Must accept matching compilation title"
+  );
+  assert.equal(
+    matchesRetailerProduct("Kind of Blue Vinyl", { artist: "Miles Davis", title: "Kind of Blue" }),
+    true,
+    "Must accept exact title match"
+  );
+
+  const origFetch = globalThis.fetch;
+  const origAlgId = process.env.ROUGHTRADE_ALGOLIA_APP_ID;
+  const origAlgKey = process.env.ROUGHTRADE_ALGOLIA_API_KEY;
+  process.env.ROUGHTRADE_ALGOLIA_APP_ID = "RTAPP";
+  process.env.ROUGHTRADE_ALGOLIA_API_KEY = "RTKEY";
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("turntablelab.com/search/suggest.json")) {
+      return new Response(JSON.stringify({
+        resources: {
+          results: {
+            products: [
+              { title: "Casiopea: Mint Jams (Japan Import, Colored Vinyl) Vinyl LP", price: "39.95", available: true, url: "/products/casiopea-mint-jams" }
+            ]
+          }
+        }
+      }), { status: 200 });
+    }
+    if (u.includes("RTAPP-dsn.algolia.net/1/indexes/products_us/query")) {
+      return new Response(JSON.stringify({
+        hits: [
+          { artist: "Various Artists", title: "From Japan With Love", price_usd: 36.99, in_stock: true, slug: "various/from-japan-with-love" }
+        ]
+      }), { status: 200 });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Various", title: "From Japan With Love" })
+    });
+    const res = await handlePricesRequest(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    const byId = Object.fromEntries((data.retailers || []).map(r => [r.id, r]));
+    assert.equal(byId.turntablelab.live, false, "Turntable Lab must not show price for unrelated LP");
+    assert.equal(byId.turntablelab.price, "", "Turntable Lab price must be empty on mismatch");
+    assert.equal(byId.roughtrade.live, true, "Rough Trade must resolve via Algolia API when configured");
+    assert.equal(byId.roughtrade.price, "$36.99", "Rough Trade must return Algolia USD price");
+    assert.equal(byId.roughtrade.url, "https://www.roughtrade.com/en-us/product/various/from-japan-with-love");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origAlgId === undefined) delete process.env.ROUGHTRADE_ALGOLIA_APP_ID;
+    else process.env.ROUGHTRADE_ALGOLIA_APP_ID = origAlgId;
+    if (origAlgKey === undefined) delete process.env.ROUGHTRADE_ALGOLIA_API_KEY;
+    else process.env.ROUGHTRADE_ALGOLIA_API_KEY = origAlgKey;
+  }
+});
