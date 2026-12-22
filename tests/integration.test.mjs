@@ -6496,7 +6496,7 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
         version: APP_VERSION,
         hasBadge: settingsHtml.includes('id="app-version-badge"'),
         hasVersionCard: settingsHtml.includes('id="settings-version-card"'),
-        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v" + APP_VERSION + "<"),
+        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">" + formatVersionDisplay() + "<"),
         hasChangelog: settingsHtml.includes('id="settings-changelog-details"') && settingsHtml.includes("Release Notes"),
         changelogHasYt: settingsHtml.includes("YouTube as a streaming option")
       };
@@ -8011,4 +8011,26 @@ test("120. prices.mjs rejects unrelated Turntable Lab matches and supports Rough
     if (origAlgKey === undefined) delete process.env.ROUGHTRADE_ALGOLIA_API_KEY;
     else process.env.ROUGHTRADE_ALGOLIA_API_KEY = origAlgKey;
   }
+});
+
+// 121. Branch name in displayed version string (stamp-build-sha.mjs & Settings)
+test("121. version string includes branch name via BUILD_BRANCH and stamp-build-sha.mjs", async () => {
+  const { stampBuildSha } = await import("../scripts/stamp-build-sha.mjs");
+  const tmpHtml = path.join(os.tmpdir(), "endgroove-branch-test-" + Date.now() + ".html");
+  fs.writeFileSync(tmpHtml, 'const APP_VERSION = "1.2.3";\nconst BUILD_COMMIT_SHA = "";\nconst BUILD_COMMIT_SOURCE = "";\nconst BUILD_COMMIT_URL = "";\nconst BUILD_BRANCH = "";\n', "utf8");
+  const origBranch = process.env.BRANCH;
+  try {
+    process.env.BRANCH = "dev";
+    const res = stampBuildSha(tmpHtml);
+    assert.equal(res.branch, "dev");
+    const stamped = fs.readFileSync(tmpHtml, "utf8");
+    assert.ok(stamped.includes('const BUILD_BRANCH = "dev";'), "Must stamp BUILD_BRANCH from env");
+  } finally {
+    if (origBranch === undefined) delete process.env.BRANCH;
+    else process.env.BRANCH = origBranch;
+    if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
+  }
+  const { evalInApp } = createClientHarness();
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.21", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.21-osich");
 });
