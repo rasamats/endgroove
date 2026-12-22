@@ -4167,8 +4167,10 @@ test("Import official Discogs Collection CSV matches classics, creates crates, r
         kobRating: state.albumRatings["kind-of-blue"],
         blakeyArtist: ALBUMS["discogs-554433"] && ALBUMS["discogs-554433"].artist,
         blakeyCrate: state.albumCrateMap["discogs-554433"] || "",
-        coltraneCrateId: state.albumCrateMap["a-love-supreme"] || "",
-        coltraneSynced: state.discogsCollectionIds.includes("a-love-supreme"),
+        coltraneCrateId: state.albumCrateMap["discogs-887766"] || "",
+        coltraneSynced: state.discogsCollectionIds.includes("discogs-887766"),
+        coltraneRating: state.albumRatings["discogs-887766"],
+        coltraneRelease: ALBUMS["discogs-887766"]?.discogs.releaseId,
         hasEmptyCsvBtn: emptyHtml.includes('id="empty-import-csv-btn"'),
         hasPopExportBtn: popHtml.includes('id="export-discogs-csv-btn"'),
         hasPopImportBtn: popHtml.includes('id="import-shelf-csv-btn"'),
@@ -4184,7 +4186,9 @@ test("Import official Discogs Collection CSV matches classics, creates crates, r
   assert.equal(result.imp.cratesCreated, 2, "Should create Jazz Classics and Spiritual Jazz while skipping Uncategorized");
   assert.ok(Array.from(result.crateIds).includes("kind-of-blue"), "Should match curated classic Kind of Blue via release_id 2252871");
   assert.ok(Array.from(result.crateIds).includes("discogs-554433"));
-  assert.ok(Array.from(result.crateIds).includes("a-love-supreme"), "Should match curated classic A Love Supreme via artist+title");
+  assert.ok(Array.from(result.crateIds).includes("discogs-887766"), "CSV pressing must remain distinct from curated release 374507");
+  assert.equal(result.coltraneRelease, "887766");
+  assert.equal(result.coltraneRating, 5);
   assert.deepEqual(Array.from(result.crateNames), ["Jazz Classics", "Spiritual Jazz"]);
   assert.equal(result.kobRating, 5);
   assert.equal(result.blakeyArtist, "Art Blakey & The Jazz Messengers");
@@ -6963,6 +6967,63 @@ test("104. Hot & Spinning shows records listened to right now or recently by fol
   assert.ok(!html.includes("Hidden LP"), "Unfollowed users spins must not render in strip");
 });
 
+test("Record views and Listen are private until the user posts Now Playing", async () => {
+  const spins = [];
+  const { evalInApp, elements, storage } = createClientHarness({
+    seedTestFixtures: true,
+    fetchHandler: async (url, opts) => {
+      const body = JSON.parse(opts.body || "{}");
+      if (url === "/.netlify/functions/identify" && body.action === "sound") {
+        return { ok: true, json: async () => ({ ok: true, album: { id: "heard", title: "In a Silent Way", artist: "Miles Davis" } }) };
+      }
+      if (url === "/.netlify/functions/social" && body.action === "spin") {
+        spins.push(body);
+        return { ok: true, json: async () => ({ ok: true, spins }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+  });
+  let post;
+  elements.get("story-now-playing-btn").addEventListener = (type, fn) => {
+    if (type === "click") post = fn;
+  };
+  evalInApp(`
+    state.username = "jazzfan";
+    state.authUser = { handle: state.username, nickname: "Jazz Fan" };
+    state.authToken = "mock-session";
+    openAlbumStory("kind-of-blue");
+  `);
+  await evalInApp('identifyAudioBase64("mock-audio")');
+  assert.equal(evalInApp("state.selectedAlbumId"), "heard");
+  assert.equal(spins.length, 0);
+  assert.equal(evalInApp("state.recentSpins.length"), 0);
+  assert.match(evalInApp("renderStoryView()"), /id="story-now-playing-btn"/);
+  await Promise.all([post(), post()]);
+  assert.equal(spins.length, 1, "Double taps must send only one spin");
+  assert.equal(spins[0].albumId, "heard");
+  assert.equal(spins[0].username, "jazzfan");
+  assert.equal(JSON.parse(storage.get("endgroove_recent_spins_v1"))[0].albumTitle, "In a Silent Way");
+  evalInApp('openAlbumStory("kind-of-blue")');
+  assert.equal(spins.length, 1);
+});
+
+test("Now Playing prompts guests to sign in and never records a failed post", async () => {
+  const { evalInApp, recordedRequests, storage } = createClientHarness({ seedTestFixtures: true });
+  await evalInApp('openAlbumStory("kind-of-blue"); postNowPlaying()');
+  assert.equal(evalInApp("state.showAuthModal"), true);
+  assert.ok(!recordedRequests.some(r => r.url === "/.netlify/functions/social" && r.method === "POST"));
+  await evalInApp(`
+    state.authUser = { handle: "jazzfan" };
+    state.authToken = "mock-session";
+    state.showAuthModal = false;
+    postNowPlaying();
+  `);
+  assert.ok(recordedRequests.some(r => r.url === "/.netlify/functions/social" && r.method === "POST"));
+  assert.equal(evalInApp("state.spinPosting"), false);
+  assert.equal(evalInApp("state.recentSpins.length"), 0);
+  assert.equal(storage.has("endgroove_recent_spins_v1"), false);
+});
+
 test("105. prices.mjs returns Discogs condition-graded sell prices, records daily price history, and renders sparkline + deep links", async () => {
   const { handlePricesRequest } = await import("../netlify/functions/prices.mjs");
   const mem = new Map();
@@ -7092,9 +7153,19 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
   assert.deepEqual(Array.from(recordSeq), ["story", "personnel", "story", "story"], "Record swipe should cycle Pressing -> Story -> Who Plays -> Story and ignore vertical swipes");
 });
 
-test("107. Default landing pane starts in Settings when no account is logged in, and Lookup for established clients", () => {
+test("107. Lookup opens with the camera off for guests and established clients", () => {
   const fresh = createClientHarness();
-  assert.equal(fresh.evalInApp("state.activeTab"), "settings", "Clients with no logged in accounts must start in Settings");
+  assert.equal(fresh.evalInApp("state.activeTab"), "scan");
+  assert.equal(fresh.evalInApp("state.scanMode"), "cover");
+  assert.equal(fresh.evalInApp("state.cameraLive || state.cameraStarting"), false);
+  assert.equal(fresh.elements.get("camera-dot").title, "Camera off");
+  const landing = fresh.elements.get("app-viewport").innerHTML;
+  assert.ok(landing.includes('id="scan-cover-start"'));
+  assert.ok(!landing.includes('id="live-camera-video"'));
+  assert.ok(!landing.includes('id="discogs-token-input"'));
+  fresh.evalInApp("state.cameraLive = true; render()");
+  assert.equal(fresh.elements.get("camera-dot").title, "Camera active");
+  assert.ok(!fresh.elements.get("app-viewport").innerHTML.includes('id="scan-cover-start"'));
 
   const establishedEndgroove = createClientHarness({
     initialStorage: {
@@ -7113,6 +7184,32 @@ test("107. Default landing pane starts in Settings when no account is logged in,
     }
   });
   assert.equal(establishedDiscogs.evalInApp("state.activeTab"), "scan", "Clients with a connected Discogs account must start in Lookup (scan)");
+});
+
+test("Empty barcode and text searches show the appropriate message and recover on a successful search", async () => {
+  const { evalInApp, elements } = createClientHarness({
+    fetchHandler: async (url, opts) => {
+      const payload = JSON.parse(opts.body || "{}");
+      const results = payload.query === "Time Out" ? [{ title: "Time Out", artist: "Dave Brubeck" }] : [];
+      return { ok: true, json: async () => ({ results }) };
+    }
+  });
+  const html = () => elements.get("app-viewport").innerHTML;
+  evalInApp('state.scanMode = "search"');
+  await evalInApp('searchCatalogManual("1234-5678", { barcode: true })');
+  assert.match(html(), /No pressing found for barcode 12345678/);
+  assert.ok(!elements.get("toast-text").textContent.includes("is not defined"));
+  await evalInApp('searchCatalogManual("012345678901")');
+  assert.match(html(), /No pressing found for barcode 012345678901/);
+  await evalInApp('searchCatalogManual("Missing <LP>")');
+  assert.match(html(), /No matches for .*Missing &lt;LP&gt;/);
+  assert.doesNotMatch(html(), /No pressing found/);
+  await evalInApp('searchCatalogManual("", { country: "Canada" })');
+  assert.match(html(), /No matches for .*Canada/);
+  await evalInApp('searchCatalogManual("Time Out")');
+  assert.doesNotMatch(html(), /manual-lookup-notice/);
+  assert.match(html(), /Time Out/);
+  assert.equal(evalInApp("state.manualLookupBusy"), false);
 });
 
 test("108. Collector record transfers move records across shelves and reconcile with Discogs (including first-time Discogs removal)", async () => {
@@ -7957,5 +8054,123 @@ test("120. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.20", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp("formatVersionDisplay()"), `v${PACKAGE_JSON.version}`, "Unstamped git source stays clean without hardcoded branch");
+});
+
+test("Discogs import keeps distinct pressings across pages and reloads while grouping repeated release IDs", async () => {
+  const item = (id, master, catno, instance) => ({
+    instance_id: instance,
+    basic_information: {
+      id, master_id: master, title: "Kind of Blue", artists: [{ name: "Miles Davis" }],
+      labels: [{ name: "Columbia", catno }]
+    }
+  });
+  const pages = [
+    [item(31, 71, "CL 1355", 201), item(32, 71, "CS 8163", 202)],
+    [item(33, 0, "CS 8163", 203), item(31, 71, "CL 1355", 204)]
+  ];
+  const { evalInApp, elements } = createClientHarness({
+    fetchHandler: async (url, opts = {}) => {
+      const { action, page } = JSON.parse(opts.body || "{}");
+      const data = action === "import" ? { pagination: { pages: 2, items: 4 }, releases: pages[page - 1] } : {};
+      return { ok: true, status: 200, json: async () => data };
+    }
+  });
+  evalInApp(`window.__ENDGROOVE_TEST_FAST_TIMERS__ = true`);
+  for (let pass = 0; pass < 2; pass++) {
+    await evalInApp('importDiscogsCollection("collector")');
+    assert.deepEqual(Array.from(evalInApp("state.crateIds")), ["discogs-31", "discogs-32", "discogs-33"]);
+    assert.equal(evalInApp("state.discogsCollectionIds.length"), 3);
+    assert.equal(evalInApp('state.discogsInstanceMap["discogs-32"]'), "202");
+    assert.equal(evalInApp('state.discogsInstanceMap["discogs-33"]'), "203");
+    assert.match(elements.get("toast-text").textContent, /1 duplicate copy grouped/);
+  }
+});
+
+test("Discogs CSV links a compatible unknown pressing once and preserves other releases and ratings", () => {
+  const { evalInApp } = createClientHarness();
+  const importCsv = csv => evalInApp(`importShelfFromCsvText(${JSON.stringify(csv)})`);
+  importCsv("Artist,Title,Catalog#,Rating\nКино,Группа крови,КИ 22,5");
+  const localId = evalInApp("state.crateIds[0]");
+  const csv = [
+    "Artist,Title,Catalog#,Release_id,Master_id,Rating",
+    "Кино,Группа крови,КИ 11,111,500,4",
+    "Кино,Группа крови,КИ-22,222,500,5",
+    "Кино,Группа крови,КИ 33,333,500,3",
+    "Кино,Группа крови,КИ 33,333,500,3"
+  ].join("\n");
+  assert.equal(importCsv(csv).addedCount, 2);
+  assert.equal(importCsv(csv).addedCount, 0);
+  assert.equal(evalInApp("state.crateIds.length"), 3);
+  assert.equal(evalInApp(`ALBUMS[${JSON.stringify(localId)}].discogs.releaseId`), "222");
+  assert.equal(evalInApp('state.albumRatings["discogs-111"]'), 4);
+  assert.equal(evalInApp('state.albumRatings["discogs-333"]'), 3);
+});
+
+test("Shelf checks distinguish exact releases, other pressings and uncertain album matches", () => {
+  const { evalInApp: run } = createClientHarness();
+  run(`
+    ALBUMS.mine = {id:"mine", artist:"Miles Davis (2)", title:"Kind of Blue", year:"1959",
+      label:"Columbia", catalogNo:"CS 8163", discogs:{masterId:"71",releaseId:"32"}};
+    ALBUMS.extra = {id:"extra", artist:"Miles Davis",title:"Kind of Blue", catalogNo:"ABC-1",
+      discogs:{masterUrl:"https://www.discogs.com/master/71",releaseId:"35"}};
+    ALBUMS.unowned = {id:"unowned", title:"Blue Train", artist:"John Coltrane",discogs:{releaseId:"200"}};
+    state.crateIds = ["extra","mine"];
+    state.scanMode = "search";
+    state.manualLookupResults = [
+      {artist:"Miles Davis",title:"Kind of Blue",masterId:71,releaseId:32},
+      {artist:"Miles Davis",title:"Kind of Blue",masterId:"71",releaseId:"31",catno:"CL 1355"},
+      {artist:"MILES DAVIS",title:"Kind of Blue"},
+      {artist:"Miles Davis",title:"Kind of Blue",masterId:"42",releaseId:"3"},
+      {artist:"John Coltrane",title:"Blue Train",releaseId:"200"}
+    ];
+  `);
+  const html = run("renderScanView()");
+  assert.deepEqual([...html.matchAll(/data-shelf-match="(\w+)"/g)].map(m => m[1]), ["exact", "different", "album"]);
+  assert.equal(run("buildShelfLookup()({masterId:71,releaseId:32}).copies[0].id"), "mine");
+  assert.equal(run("buildShelfLookup()({masterId:71,releaseId:32}).copies.length"), 2);
+  run("openSearchedAlbum(state.manualLookupResults[0])");
+  assert.equal(run("state.selectedAlbumId"), "mine", "Use local ID for an existing release");
+  assert.equal(run("ALBUMS.mine.catalogNo"), "CS 8163");
+  assert.match(run("renderStoryView()"), /This pressing is on My Shelf/);
+  assert.equal(run("state.manualLookupResults.length"), 5);
+  run("openSearchedAlbum(state.manualLookupResults[1])");
+  const other = run("renderStoryView()");
+  assert.match(other, /Different pressing/);
+  assert.match(other, /CL 1355/);
+  assert.match(other, /CS 8163/);
+  assert.equal(run("ALBUMS[state.selectedAlbumId].discogs.masterId"), "71");
+  run("state.crateIds = []");
+  assert.doesNotMatch(run("renderScanView() + renderStoryView()"), /data-shelf-match/);
+});
+
+test("Cover and sound matches never assert pressing certainty or overwrite a saved release", async () => {
+  const { evalInApp: run } = createClientHarness({
+    fetchHandler: async url => ({
+      ok:true, status:200, json:async () => url.endsWith("/identify") ? {ok:true, album:{
+        id:"discogs-32",title:"Kind of Blue",artist:"Miles Davis",catalogNo:"guess",discogs:{releaseId:"32"}
+      }} : {}
+    })
+  });
+  run(`
+    ALBUMS["discogs-32"] = {id:"discogs-32",artist:"Miles Davis",title:"Kind of Blue",
+      catalogNo:"CS 8163",label:"My <label>",discogs:{releaseId:"32"}};
+    state.crateIds = ["discogs-32"];
+    state.customPhotoBase64 = "abc";
+  `);
+  await run('triggerScan("cover")');
+  assert.equal(run('ALBUMS["discogs-32"].catalogNo'), "CS 8163");
+  assert.match(run("renderScanView()"), /data-shelf-match="album"/);
+  assert.match(run("renderStoryView()"), /My &lt;label&gt;/);
+  await run('identifyAudioBase64("mock-audio")');
+  assert.match(run("renderStoryView()"), /data-shelf-match="album"/);
+  run(`
+    state.crateIds = [];
+    selectLookupAlbum({id:"discogs-99",title:"New",artist:"Artist",isDiscogsImport:true,discogs:{releaseId:"99"}},true);
+    state.crateIds = ["discogs-99"];
+    ALBUMS["discogs-99"] = compactImportedAlbumForStorage(ALBUMS["discogs-99"]);
+  `);
+  assert.equal(run('buildShelfLookup()({releaseId:"99"}).kind'), "album");
+  run('linkImportedRelease(ALBUMS["discogs-99"],"99","71")');
+  assert.equal(run('buildShelfLookup()({releaseId:"99"}).kind'), "exact");
 });
