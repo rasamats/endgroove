@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.33", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.33-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.34", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.34-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.33"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.33"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "33"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "34"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8428,4 +8428,16 @@ test("134. shelf.mjs tracks _follow_graph, social.mjs returns followers & follow
 
   assert.ok(INDEX_HTML.includes('id="social-followers-filter-btn"'));
   assert.ok(INDEX_HTML.includes("async function refreshSocialConnections()"));
+});
+
+// 135. iOS TestFlight & App Store Connect release artifacts
+test("135. iOS includes PrivacyInfo.xcprivacy, ExportOptions.plist, TestFlight CI workflow, and App Store checklist", () => {
+  const priv = fs.readFileSync(path.join(ROOT, "ios/Endgroove/PrivacyInfo.xcprivacy"), "utf8");
+  const exp = fs.readFileSync(path.join(ROOT, "ios/ExportOptions.plist"), "utf8");
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/ios-testflight.yml"), "utf8");
+  const doc = fs.readFileSync(path.join(ROOT, "ios/APP_STORE_CHECKLIST.md"), "utf8");
+  assert.ok(priv.includes("NSPrivacyAccessedAPICategoryUserDefaults"));
+  assert.ok(exp.includes("app-store-connect"));
+  assert.ok(wf.includes("xcrun altool --upload-app"));
+  assert.ok(doc.includes("group.app.endgroove.ios"));
 });
