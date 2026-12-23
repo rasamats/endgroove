@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.30";
+    const APP_VERSION = "0.1.31";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1488,6 +1488,7 @@
       settingsTipMode: "cover",
       chatProvider: "gemini", // 'gemini' | 'openai' | 'anthropic' | 'custom'
       chatApiKey: "",
+      chatUseForLookup: true,
       chatBaseUrl: "",
       chatModel: "",
       chatShowKey: false,
@@ -5114,7 +5115,8 @@
                 catalogNo: updated.catalogNo,
                 releaseId: relId,
                 language: lang,
-                ...getDiscogsAuthPayload()
+                ...getDiscogsAuthPayload(),
+                ...getUserAiPayload()
               })
             });
             const sData = await sRes.json().catch(() => null);
@@ -5500,7 +5502,8 @@
               audioBase64,
               mimeType,
               language: getEffectiveLanguage(),
-              ...getDiscogsAuthPayload()
+              ...getDiscogsAuthPayload(),
+              ...getUserAiPayload()
             })
           });
         } finally {
@@ -5768,7 +5771,8 @@
               mimeType: "image/jpeg",
               scanMode: mode,
               language: getEffectiveLanguage(),
-              ...getDiscogsAuthPayload()
+              ...getDiscogsAuthPayload(),
+              ...getUserAiPayload()
             })
           });
         } finally {
@@ -9617,6 +9621,75 @@
       "Best value classic rock pressing"
     ];
 
+    const _nativeSecretCallbacks = {};
+    let _nativeSecretSeq = 0;
+    window.__endgrooveNativeSecretCallback = function (callbackId, value) {
+      const fn = _nativeSecretCallbacks[callbackId];
+      if (fn) {
+        delete _nativeSecretCallbacks[callbackId];
+        fn(typeof value === "string" ? value : "");
+      }
+    };
+
+    function hasNativeSecretBridge() {
+      return Boolean(
+        (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) ||
+        (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.setSecret === "function")
+      );
+    }
+
+    function saveSecretToNative(key, value) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "setSecret", key, value: String(value || "") });
+          return true;
+        }
+        if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.setSecret === "function") {
+          window.EndgrooveAndroid.setSecret(key, String(value || ""));
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function deleteSecretFromNative(key) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "deleteSecret", key });
+          return true;
+        }
+        if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.deleteSecret === "function") {
+          window.EndgrooveAndroid.deleteSecret(key);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function loadSecretFromNative(key) {
+      return new Promise((resolve) => {
+        try {
+          if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.getSecret === "function") {
+            resolve(String(window.EndgrooveAndroid.getSecret(key) || ""));
+            return;
+          }
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+            const cbId = `sec_${Date.now()}_${++_nativeSecretSeq}`;
+            _nativeSecretCallbacks[cbId] = resolve;
+            window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "getSecret", key, callbackId: cbId });
+            setTimeout(() => {
+              if (_nativeSecretCallbacks[cbId]) {
+                delete _nativeSecretCallbacks[cbId];
+                resolve("");
+              }
+            }, 1500);
+            return;
+          }
+        } catch {}
+        resolve("");
+      });
+    }
+
     function loadChatConfigAndHistory() {
       try {
         const rawCfg = localStorage.getItem(AI_CHAT_CONFIG_KEY);
@@ -9628,9 +9701,18 @@
             if (typeof cfg.baseUrl === "string") state.chatBaseUrl = cfg.baseUrl;
             if (typeof cfg.model === "string") state.chatModel = cfg.model;
             if (typeof cfg.voiceReplies === "boolean") state.chatVoiceReplies = cfg.voiceReplies;
+            if (typeof cfg.useForLookup === "boolean") state.chatUseForLookup = cfg.useForLookup;
           }
         }
       } catch {}
+      if (hasNativeSecretBridge()) {
+        loadSecretFromNative("ai_api_key").then((secVal) => {
+          if (secVal && secVal !== state.chatApiKey) {
+            state.chatApiKey = secVal;
+            if (typeof render === "function") render();
+          }
+        });
+      }
       try {
         const rawHist = localStorage.getItem(AI_CHAT_HISTORY_KEY);
         if (rawHist) {
@@ -9643,15 +9725,37 @@
     }
 
     function saveChatConfig() {
+      const storedInNative = hasNativeSecretBridge();
+      if (storedInNative) {
+        if (String(state.chatApiKey || "").trim()) {
+          saveSecretToNative("ai_api_key", String(state.chatApiKey).trim());
+        } else {
+          deleteSecretFromNative("ai_api_key");
+        }
+      }
       try {
         localStorage.setItem(AI_CHAT_CONFIG_KEY, JSON.stringify({
           provider: state.chatProvider,
-          apiKey: state.chatApiKey,
+          apiKey: storedInNative ? "" : state.chatApiKey,
           baseUrl: state.chatBaseUrl,
           model: state.chatModel,
-          voiceReplies: Boolean(state.chatVoiceReplies)
+          voiceReplies: Boolean(state.chatVoiceReplies),
+          useForLookup: state.chatUseForLookup !== false
         }));
       } catch {}
+    }
+
+    function getUserAiPayload() {
+      if (state.chatUseForLookup === false) return {};
+      const key = String(state.chatApiKey || "").trim();
+      if (!key) return {};
+      const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
+      return {
+        aiProvider: provider,
+        aiApiKey: key,
+        aiModel: String(state.chatModel || "").trim(),
+        aiBaseUrl: provider === "custom" ? String(state.chatBaseUrl || "").trim() : ""
+      };
     }
 
     function saveChatHistory() {
@@ -10021,12 +10125,18 @@
               class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
             />
           </div>
-          <div class="flex items-center justify-between gap-2 pt-0.5">
+          <div class="space-y-1.5 pt-0.5">
             <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
-              <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
-              <span>${t("speakReplies")}</span>
+              <input id="settings-chat-lookup-toggle" type="checkbox" ${state.chatUseForLookup !== false ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
+              <span>Use my AI key for Lookup &amp; Story</span>
             </label>
-            <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">${t("clearKey")}</button>
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
+                <span>${t("speakReplies")}</span>
+              </label>
+              <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">${t("clearKey")}</button>
+            </div>
           </div>
         </div>
       `;
@@ -14408,6 +14518,13 @@
           saveChatConfig();
         });
       }
+      const settingsChatLookupToggle = document.getElementById("settings-chat-lookup-toggle");
+      if (settingsChatLookupToggle) {
+        settingsChatLookupToggle.addEventListener("change", (e) => {
+          state.chatUseForLookup = Boolean(e.target.checked);
+          saveChatConfig();
+        });
+      }
       const settingsChatVoiceToggle = document.getElementById("settings-chat-voice-toggle");
       if (settingsChatVoiceToggle) {
         settingsChatVoiceToggle.addEventListener("change", (e) => {
@@ -14421,6 +14538,7 @@
           state.chatApiKey = "";
           state.chatBaseUrl = "";
           state.chatModel = "";
+          deleteSecretFromNative("ai_api_key");
           saveChatConfig();
           render();
           showToast("Cleared AI chat credentials");

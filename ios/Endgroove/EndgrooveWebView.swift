@@ -1,4 +1,5 @@
 import SafariServices
+import Security
 import SwiftUI
 import UIKit
 import WebKit
@@ -274,6 +275,28 @@ struct EndgrooveWebView: UIViewRepresentable {
                         WidgetCenter.shared.reloadAllTimelines()
                     }
                 }
+            case "setSecret":
+                guard let key = body["key"] as? String, !key.isEmpty else { return }
+                let value = body["value"] as? String ?? ""
+                if value.isEmpty {
+                    Self.deleteKeychainSecret(key: key)
+                } else {
+                    Self.saveKeychainSecret(key: key, value: value)
+                }
+            case "getSecret":
+                guard let key = body["key"] as? String, !key.isEmpty else { return }
+                let callbackId = body["callbackId"] as? String ?? ""
+                let value = Self.readKeychainSecret(key: key) ?? ""
+                if !callbackId.isEmpty,
+                   let idData = try? JSONSerialization.data(withJSONObject: [callbackId, value]),
+                   let argsJson = String(data: idData, encoding: .utf8) {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.webView?.evaluateJavaScript("window.__endgrooveNativeSecretCallback && window.__endgrooveNativeSecretCallback.apply(null, \(argsJson));", completionHandler: nil)
+                    }
+                }
+            case "deleteSecret":
+                guard let key = body["key"] as? String, !key.isEmpty else { return }
+                Self.deleteKeychainSecret(key: key)
             default:
                 break
             }
@@ -344,6 +367,45 @@ struct EndgrooveWebView: UIViewRepresentable {
                 }
                 presenter.present(sheet, animated: true)
             }
+        }
+
+        private static let keychainService = "app.endgroove.ios.secrets"
+
+        private static func saveKeychainSecret(key: String, value: String) {
+            guard let data = value.data(using: .utf8) else { return }
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: key
+            ]
+            SecItemDelete(query as CFDictionary)
+            var attrs = query
+            attrs[kSecValueData as String] = data
+            attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(attrs as CFDictionary, nil)
+        }
+
+        private static func readKeychainSecret(key: String) -> String? {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: key,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            guard status == errSecSuccess, let data = item as? Data else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
+        private static func deleteKeychainSecret(key: String) {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: key
+            ]
+            SecItemDelete(query as CFDictionary)
         }
 
         private static func topViewController() -> UIViewController? {

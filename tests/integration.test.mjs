@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.30", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.30-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.31", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.31-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.30"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.31"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.30"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "30"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.31"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "31"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8306,4 +8306,55 @@ test("130. Story/CSV use isAlbumInDiscogs and reconcileTransferDiscogs syncs ins
   assert.ok(recFn.includes("state.discogsInstanceMap[tr.albumId] = String(dData.instanceId);"), "reconcileTransferDiscogs add must save instanceId");
   assert.ok(recFn.includes("state.crateIds = state.crateIds.filter(id => id !== tr.albumId);"), "reconcileTransferDiscogs remove must remove record from shelf");
   assert.ok(recFn.includes("delete state.discogsInstanceMap[tr.albumId];"), "reconcileTransferDiscogs remove must clear instance map entry");
+});
+
+// 131. User AI key forwarding for record lookup & story generation
+test("131. User AI key forwards to identify.mjs for story, audio, and photo lookup with OpenAI/Anthropic/Gemini support", async () => {
+  assert.ok(INDEX_HTML.includes("function getUserAiPayload()"));
+  assert.ok(INDEX_HTML.includes('id="settings-chat-lookup-toggle"'));
+  const spreads = INDEX_HTML.split("...getUserAiPayload()").length - 1;
+  assert.ok(spreads >= 3, `Expected >= 3 ...getUserAiPayload() spreads in index.html, got ${spreads}`);
+
+  const { default: identifyHandler } = await import("../netlify/functions/identify.mjs");
+  const origFetch = globalThis.fetch;
+  const origGem = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts });
+    if (String(url).includes("api.openai.com/v1/chat/completions")) {
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959", story: ["Recorded in New York."] }) } }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "story",
+        artist: "Miles Davis",
+        title: "Kind of Blue",
+        aiProvider: "openai",
+        aiApiKey: "sk-test-user-key"
+      })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.ok(calls.some(c => c.url.includes("api.openai.com") && c.opts?.headers?.Authorization === "Bearer sk-test-user-key"));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origGem !== undefined) process.env.GEMINI_API_KEY = origGem;
+  }
+
+  // Native Keychain / Keystore bridge checks
+  const swiftSrc = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+  const javaSrc = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/app/endgroove/MainActivity.java"), "utf8");
+  assert.ok(swiftSrc.includes('case "setSecret":') && swiftSrc.includes('case "getSecret":') && swiftSrc.includes('case "deleteSecret":'));
+  assert.ok(javaSrc.includes("public void setSecret(") && javaSrc.includes("public String getSecret(") && javaSrc.includes("public void deleteSecret("));
+  assert.ok(INDEX_HTML.includes("function saveSecretToNative(") && INDEX_HTML.includes("function loadSecretFromNative("));
 });
