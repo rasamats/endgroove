@@ -57,11 +57,17 @@ async function artistProfile(id,artist) {
     groups:names(profile.groups),members:names(profile.members),aliases:names(profile.aliases),url:"https://www.discogs.com/artist/"+id};
 }
 
-async function release(id, title) {
+async function release(id, title, artist) {
   if (!/^[1-9]\d{0,10}$/.test(id)) return null;
   const k=process.env.DISCOGS_CONSUMER_KEY, s=process.env.DISCOGS_CONSUMER_SECRET;
   const data = await request("https://api.discogs.com/releases/"+id,k&&s?{Authorization:"Discogs key="+k+", secret="+s}:{});
-  return data && String(data.id)===id && key(title)===key(data.title) ? pressingData(data) : null;
+  if(!data||String(data.id)!==id||key(title)!==key(data.title))return null;
+  const names=list(data.artists).flatMap(a=>[a?.name,a?.anv]).filter(Boolean);
+  const normalize=s=>key(personName(s).replace(/^the /i,"").replace(/, the$/i,""));
+  if(names.length&&!names.some(n=>normalize(n)===normalize(artist))&&
+    normalize(data.artists.map(a=>a.name).join(" "))!==normalize(artist)&&
+    !(normalize(artist)==="variousartists"&&normalize(names[0])==="various"))return null;
+  return pressingData(data);
 }
 
 // The digital listing is a last resort. Never infer vinyl sides from CD track numbers.
@@ -241,7 +247,7 @@ export function publishedScores(raw) {
     refs.push({name,href});
     return "@ref"+(refs.length-1)+"@";
   });
-  const ratings=normalized.match(/{{\s*album[ _]+ratings\s*(?=\|)/i);
+  const ratings=normalized.match(/{{\s*(?:album[ _]+ratings|album[ _]+reviews|music[ _]+ratings)\s*(?=\|)/i);
   if(!ratings)return [];
   const fields=ratingsFields(normalized.slice(ratings.index+ratings[0].length));
   const results=[];
@@ -278,7 +284,26 @@ function reception(blocks) {
   return notes;
 }
 
-export function articleData(page,kind) {
+// Use only the main program, avoiding bonus discs and reissue supplements.
+// A track listing attributed to an article is never pressing evidence.
+export function articleListing(raw){
+  if(typeof raw!=="string")return [];
+  const text=raw.slice(0,750000).replace(/<!--[\s\S]*?-->/g,"");
+  const section=text.match(/(?:^|\n)==\s*Track list(?:ing)?\s*==[\s\S]*?(?=\n==[^=]|$)/i)?.[0];
+  if(!section)return [];
+  const tracks=[];
+  for(const row of section.split(/\n/)){
+    if(/^(?:=+|\|\s*(?:headline|title)\s*=).*?(?:bonus|deluxe|expanded|anniversary|reissue|remaster|edition|alternate|additional)/i.test(row))break;
+    const hit=row.match(/^\s*\|\s*title\s*\d+\s*=\s*([^\n]+)$/i);
+    if(!hit)continue;
+    const title=clean(hit[1].replace(/<ref.*$/i,"").replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,"$2").replace(/\[\[|\]\]|''/g,""));
+    if(!title||/[|{}<>]/.test(title)||title.length>180)return [];
+    tracks.push({title,side:""});
+  }
+  return tracks.length>=2?tracks.slice(0,80):[];
+}
+
+export function articleData(page,kind,listing=[]) {
   const raw=page?.revisions?.[0]?.slots?.main?.["*"];
   const [intro,...sections]=(typeof page?.extract==="string"?page.extract:"").split(/\n(?=={2,})/);
   const paragraphs=text=>text.split(/\n+/).map(clean).filter(s=>s.length>60 && s.length<2600);
@@ -288,24 +313,45 @@ export function articleData(page,kind) {
   }).filter(s=>s.lines.length);
   const order = kind==="artist"? /early|career|history|musical|style|influence/i : /recording|studio|production|composition|writing|development|background|music|inspiration|session|arrangement/i;
   const highlights=blocks.filter(x=>order.test(x.topic)).slice(0,4).map(x=>({topic:x.topic,text:x.lines[0]}));
-  const years=new Set(), timeline=[];
+  const events=new Set(), timeline=[];
   if(kind==="album"){
     for(const para of [intro,...blocks.filter(x=>order.test(x.topic)).flatMap(x=>x.lines)]){
       for(const sentence of para.split(/(?<=[.?!])\s+(?=[A-Z])/)){
         const date = sentence.match(/\b(?:19|20)\d\d\b/g);
-        if(date?.length!==1 || sentence.length>350 || years.has(date[0]) || !/\b(recorded|began|sessions|studio|formed|released|signed|recording|overdubs|joined|mixed|produced)\b/i.test(sentence))continue;
-        years.add(date[0]);
+        if(date?.length!==1 || sentence.length>350 || events.has(clean(sentence)) || !/\b(recorded|began|sessions|studio|formed|released|signed|recording|overdubs|joined|mixed|produced)\b/i.test(sentence))continue;
+        events.add(clean(sentence));
         timeline.push({date:date[0],event:clean(sentence)});
       }
     }
   }
-  return {title:page?.title,url:page?.pageid>0?"https://en.wikipedia.org/?curid="+Number(page.pageid):"",
+  // A chapter may discuss a track that never got a standalone article.
+  // Require the literal title in quotation marks, and keep the album attribution.
+  const mentions=[];
+  const program=kind==="album"&&!listing.length?articleListing(raw):[];
+  if(program.length)listing=program;
+  if(kind==="album"&&listing.length){
+    const music=blocks.filter(b=>order.test(b.topic)||/song|lyrics|style|arrangement|reception/i.test(b.topic));
+    for(const row of listing.slice(0,80)){
+      const title=clean(row.title);
+      if(!title)continue;
+      const needle='"'+title.toLowerCase()+'"';
+      const para=music.flatMap(b=>b.lines).find(line=>line.toLowerCase().replace(/[“”]/g,'"').includes(needle));
+      if(para)mentions.push({title,text:para});
+    }
+  }
+  const studio=blocks.filter(b=>/recording|studio|production|composition|writing|session/i.test(b.topic))
+    .flatMap(b=>b.lines).filter(line=>line.length<1200);
+  const action=/\b(?:insisted|decided|suggested|asked|wanted|refused|accidentally|instead|experimented|improvised|originally|first take|overdubbed|replaced|abandoned|argued|disagreed|mistake|scrapped|discovered|recalled|backwards)\b/i;
+  const story=kind==="album"?(studio.find(line=>action.test(line))||studio[0]):"";
+  const personnel=kind==="album"?blocks.filter(b=>/personnel|musicians/i.test(b.topic))
+    .flatMap(b=>b.lines).filter(x=>x.length<350&&/ [–—-] /.test(x)).slice(0,40):[];
+  return {program,story,personnel,mentions,title:page?.title,url:page?.pageid>0?"https://en.wikipedia.org/?curid="+Number(page.pageid):"",
     citations:pressLinks(raw),genre:linkedScene(raw),
     reception:reception(blocks),scores:kind==="album"?publishedScores(raw):[],
     intro:paragraphs(intro)[0]||"", context:contextFrom(blocks), highlights,timeline:timeline.sort((a,b)=>a.date.localeCompare(b.date)).slice(0,6)};
 }
 
-async function article(subject,artist,kind) {
+async function article(subject,artist,kind,listing=[]) {
   if(!subject || /[|[\]{}]/.test(subject+artist))return null;
   const suffix=kind==="track"?"song":"album";
   const titles=kind==="artist"?[subject,subject+" (musician)",subject+" (band)",subject+" (singer)"]:
@@ -317,7 +363,7 @@ async function article(subject,artist,kind) {
   const extra={prop:"extracts|revisions",rvprop:"content",rvslots:"main"};
   const full=await query({prop:"extracts",pageids:lead.pageid,...extra});
   const page=full?.query?.pages?.[lead.pageid];
-  return articleData(page?.extract?page:lead,kind);
+  return articleData(page?.extract?page:lead,kind,listing);
 }
 
 export default async function session(req) {
@@ -330,7 +376,7 @@ export default async function session(req) {
   else if(track)result={track:await article(track,artist,"track")};
   else {
     const [data,album,bio]=await Promise.all([
-      release(field("release"),title).then(r=>r?.tracks?.length || field("listed")==="1"?r:digitalListing(artist,title).then(d=>d||r)),
+      release(field("release"),title,artist).then(r=>r?.tracks?.length || field("listed")==="1"?r:digitalListing(artist,title).then(d=>d||r)),
       article(title,artist,"album"),article(artist,"","artist")
     ]);
     const [profile,scene]=await Promise.all([
@@ -341,4 +387,62 @@ export default async function session(req) {
   }
   const ok=Object.values(result).some(Boolean);
   return Response.json({...result,ok},{headers:{"Cache-Control":ok?"public, max-age=3600":"no-store"}});
+}
+
+// The background reader checks every title in ordinary LPs. Use batched
+// leads to avoid one request per song, then follow the best matches to
+// full recording notes. The interactive reader can expand any other title.
+const songName=s=>clean(s).replace(/\s*[(\[]?(?:[-–]\s*)?(?:(?:19|20)\d\d\s+)?remaster(?:ed)?(?:\s+(?:19|20)\d\d)?[)\]]?$/i,"");
+async function songsFor(rows,artist,album){
+  const output=[],started=Date.now();
+  const seen=new Set();
+  let expanded=0;
+  for(let i=0;i<Math.min(rows.length,48)&&Date.now()-started<65000;i+=4){
+    const group=rows.slice(i,i+4).filter(t=>t?.title&&t.title.length<=140&&!/[|[\]{}]/.test(t.title));
+    const titles=group.flatMap(t=>[songName(t.title)+" (song)",songName(t.title),songName(t.title)+" ("+(t.artist||artist)+" song)"]);
+    if(!titles.length)continue;
+    const leads=await request(wiki+new URLSearchParams({action:"query",format:"json",redirects:1,explaintext:1,prop:"extracts|pageprops",
+      exintro:1,exlimit:titles.length,titles:titles.join("|")}));
+    const pages=Object.values(leads?.query?.pages||{});
+    for(const t of group){
+      const performer=t.artist||artist;
+      const id=key(performer)+"/"+key(t.title);
+      if(seen.has(id))continue;
+      seen.add(id);
+      const page=pages.find(p=>sourceMatch(p,songName(t.title),performer,"track"));
+      const mention=album?.mentions?.find(row=>key(row.title)===key(t.title));
+      if(!page&&!mention)continue;
+      let article;
+      if(page?.pageid>0){
+        let full;
+        if(expanded<8){
+          expanded++;
+          const r=await request(wiki+new URLSearchParams({action:"query",format:"json",prop:"extracts|revisions",explaintext:1,
+            pageids:page.pageid,rvprop:"content",rvslots:"main"}));
+          full=r?.query?.pages?.[page.pageid];
+        }
+        article=articleData(full?.extract?full:page,"track");
+        article.expanded=!!full?.extract;
+      }
+      output.push({title:t.title,artist:performer,article,passage:mention?.text});
+    }
+  }
+  return output;
+}
+
+export async function researchEdition(q){
+  const artist=personName(q.artist),title=q.title;
+  let [data,bio]=await Promise.all([
+    release(q.release,title,artist).then(async row=>row?.tracks?.length?row:(await digitalListing(artist,title))||row),
+    article(artist,"","artist")
+  ]);
+  const album=await article(title,artist,"album",data?.tracks||[]);
+  if(!data?.tracks?.length&&album?.program?.length)data={...data,tracks:album.program,articleListing:true,releaseUrl:album.url};
+  const rows=data?.tracks||[];
+  const [profile,scene,tracks]=await Promise.all([
+    !bio?.intro||!album?.highlights?.length?artistProfile(data?.artistId,artist):null,
+    sceneInfo(album?.genre||bio?.genre),songsFor(rows,artist,album)
+  ]);
+  if(album)delete album.mentions;
+  return {ok:!!(data||album||bio||profile),data,album,bio,profile,scene,tracks};
 }
