@@ -146,6 +146,32 @@ test("offline and disabled research wait, scanning restarts from the saved shelf
   api.setting(true);timers.shift().fn();await timers.shift().fn();
   assert.equal(requests.length,1);
 });
+test("a bonus video in Apple's song feed is excluded even when refreshing a cached digital listing",async t=>{
+  const q={artist:"The Example",title:"On Tour"};
+  const store=fakeStore();
+  const before={ok:true,data:{digital:true,tracks:[{title:"Intro"},{title:"On Tour"}]}};
+  await store.setJSON(bookKey(q),{book:before,until:Date.now()+day});
+  const collection={collectionId:81,artistName:q.artist,collectionName:q.title};
+  const item={...collection,wrapperType:"track"};
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async url=>{
+    requests++;
+    if(url.includes("itunes.apple.com/search"))return Response.json({results:[collection]});
+    if(url.includes("itunes.apple.com/lookup"))return Response.json({results:[
+      {...item,kind:"song",trackName:"Intro"},
+      {...item,kind:"music-video",trackName:"On Tour"},
+      {...item,kind:"song",trackName:"Other",collectionId:82}
+    ]});
+    return Response.json({query:{pages:{}}});
+  });
+  assert.equal(await compile(store,q),"saved");
+  const book=await get(store,q);
+  assert.deepEqual(book.data.tracks.map(row=>row.title),["Intro"]);
+  assert.equal(book.archive.total,1);
+  const first=requests;
+  assert.equal(await compile(store,q),"cached");
+  assert.equal(requests,first);
+});
 test("album article fallback omits bonus programs and never guesses vinyl sides",async()=>{
   const {articleListing}=await import("../netlify/functions/session.mjs");
   const program=articleListing('== Track listing ==\n{{Track listing\n| title1 = [[Song 1 (song)|Song 1]]\n| title2 = Song 2\n}}\n=== Reissue bonus tracks ===\n|title3=Third\n== Credits ==');
