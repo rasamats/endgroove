@@ -27,6 +27,15 @@
     saveSync(c);
     clearTimeout(c.timer); c.timer=setTimeout(()=>sync(c),650);
   }
+  // Restoring an older backup is a local action. Do not allow either the
+  // restored wants or stale pending edits to overwrite a cloud account.
+  function pauseForRecovery(){
+    const c=syncContext();
+    clearTimeout(c.timer);
+    c.enabled=false; c.dirty.clear(); c.last=0; c.notice="";
+    try { localStorage.removeItem(c.key); } catch {}
+    session=undefined;
+  }
   function syncStatus(c){
     if(c.notice)return c.notice;
     if(!c.enabled)return "Saved only on this device";
@@ -125,8 +134,22 @@
         lines.push("Last Discogs sale · "+sale.date+" · USD "+usd(Number(sale.price))+" · "+(sale.condition || "Grade unavailable"));
       }
       const checked=state.albumPricesCache[a.id]?.checkedAt;
-      if(checked) lines.push("Discogs · USD · Checked "+stamp(checked));
-      if(discogs.lowestPrice)lines.push("Lowest asking price · "+discogs.lowestPrice);
+      if(checked) {
+        lines.push("Discogs · Checked "+stamp(checked));
+        // Schedule from the response as well as the initial render. A slow
+        // request might still be in flight when the controls are bound.
+        if (state.activeTab==="story" && s.store && !s.details) {
+          clearTimeout(s.priceExpiry);
+          const when=Number(checked)+300001-Date.now();
+          if (when>0 && when<=300001) s.priceExpiry=setTimeout(()=>{
+            const target=document.getElementById("store-comparison");
+            if (target && s===shopping() && state.selectedAlbumId===a.id)
+              target.innerHTML=storeComparison(a);
+          },when);
+        }
+      }
+      if(!sale?.date && history?.lastSoldDate) lines.push("Last sale recorded · "+history.lastSoldDate);
+      if(discogs.lowestPrice)lines.push("Lowest asking price · "+(discogs.currency?discogs.currency+" ":"")+discogs.lowestPrice);
     }
     return (note?`<p class="eg-verdict">${h(note)}</p>`:"")+lines.map(line=>"<p>"+h(line)+"</p>").join("");
   }
@@ -234,6 +257,12 @@
     const c=syncContext(), s=shopping();
     if(c.enabled && (!c.tried || (state.activeTab==="crate" && s.wantedTab && Date.now()-c.tried>60000)))void sync(c);
     const click=(id,fn)=>document.getElementById(id)?.addEventListener("click",fn);
+    const comparison=document.getElementById("store-comparison");
+    if (comparison && current) {
+      comparison.addEventListener("click",e=>{
+        if(e.target.closest?.("[data-eg-price-refresh]")) loadAlbumPrices(current.id,{force:true});
+      });
+    }
     click("store-bought",()=>buy(current));
     click("eg-store-proof",()=>{if(current)window.egEditions?.show(current);});
     click("eg-enable-wants",()=>toggleSync(c));
@@ -247,5 +276,5 @@
     if(state.activeTab==="scan"||shopping().store)render();
   });
   window.addEventListener("offline",()=>{if(state.activeTab==="scan"||shopping().store)render();});
-  window.egStore={bind,controls,rules,edited,decision,confidence,buyButton,offline};
+  window.egStore={pauseForRecovery,bind,controls,rules,edited,decision,confidence,buyButton,offline};
 })();

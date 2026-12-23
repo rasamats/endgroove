@@ -66,3 +66,4 @@
 #eg-which dd { font:.95rem/1.4 var(--mono); margin:.1rem 0 .6rem; user-select:text }
 #eg-which .eg-notes { white-space:pre-line; max-height:20rem; overflow:auto }
 #eg-which .eg-evidence p { color:var(--fg); padding:.5rem; background:var(--tint) }
+#eg-which [data-eg-explanation]:empty { display:none }

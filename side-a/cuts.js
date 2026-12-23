@@ -136,7 +136,10 @@
         if(x){toggle(x,x.track);render();}
       }
       if(d.egLater&&ALBUMS[d.egLater])listenLater(ALBUMS[d.egLater],d.by);
-      if(d.egQuestion&&a)window.egShareTrack(a,"","@"+d.egQuestion+" how does this pressing sound on your system?");
+      if(d.egQuestion&&a){
+        const release=!a.pressingUnconfirmed&&shelfIdentity(a).release;
+        window.egShareTrack(a,"","@"+d.egQuestion+" how does this pressing"+(release?" (Discogs "+release+")":"")+" sound on your system?");
+      }
       if(d.egReply!=null&&note)window.egShareTrack(note,note.track);
       if(d.egCompare){
         const y=b.closest(".eg-compare-friends").getBoundingClientRect().top;

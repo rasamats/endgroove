@@ -30,3 +30,9 @@
 .eg-track-row>button{font-weight:700;font-size:.86rem;min-height:40px;min-width:40px;padding:0 9px;border:1px solid currentColor;border-radius:26px}
 .eg-track-row>button[data-eg-save]{font-size:1.3rem}
 .eg-track-row>button[aria-pressed=true]{background:var(--orange);color:var(--ink)}
+
+/* Keep the artwork and title together above both actions on narrow cards. */
+@container (max-width: 26rem) {
+  #social-view .sa-community-album { flex-wrap: wrap }
+  #social-view .sa-community-album > .social-open-album-btn { flex: 1 0 100% }
+}

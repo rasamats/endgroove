@@ -91,6 +91,10 @@
   function mayUnlink(id) {
     if (!canCorrect(id)) return false;
     const c = copies(id)[0];
+    if (c.folder && Number(c.folder)!==1) {
+      showToast("Manage this copy in Discogs folder "+c.folder+".");
+      return false;
+    }
     if (c.instance && !linked(c,id)) { showToast("Review the connected Discogs account first."); return false; }
     return confirm("Remove this copy from @"+state.discogsUsername+" on Discogs? The local record stays on your shelf.");
   }
@@ -108,20 +112,27 @@
   async function sync(id, c) {
     if (!isDiscogsConnected() || !state.crateIds.includes(id) || !ready(id) || c.instance) return;
     const b = book(), rid = release(id), name = remote(), lock = scope()+"/"+rid;
-    if (busy.has(lock)) { showToast("Another copy is syncing. Check this card again shortly."); return; }
-    const known = new Set();
-    for (const aid of state.crateIds) {
-      if (release(aid) !== rid) continue;
-      for (const other of copies(aid)) {
-        if (other === c) continue;
-        if (!linked(other,aid)) {
-          // Let the first unsynced copy go through first, in order.
-          if (aid === id && copies(aid).indexOf(other) > copies(aid).indexOf(c)) continue;
-          c.status = "Needs review"; c.error = "Link earlier copies first or refresh the Discogs import.";
-          write(); return;
-        }
-        known.add(other.instance);
+    if (busy.has(lock)) {
+      if (!c.uncertain) {
+        c.status = "Needs review"; c.error = "Another copy is syncing. Open this card to sync afterward.";
+        write();
       }
+      return;
+    }
+    const known = new Set();
+    let firstUnlinked;
+    // A correction can split one pressing across local album keys. Resolve
+    // those keys in shelf order and never count a tentative scan as a copy.
+    for (const aid of state.crateIds) {
+      if (!ready(aid) || release(aid) !== rid) continue;
+      for (const other of copies(aid)) {
+        if (linked(other,aid)) known.add(other.instance);
+        else if (!other.instance) firstUnlinked ||= other;
+      }
+    }
+    if (firstUnlinked !== c) {
+      c.status = "Needs review"; c.error = "Link earlier copies first or refresh the Discogs import.";
+      write(); return;
     }
     const valid = () => b === book() && name === remote() && isDiscogsConnected() &&
       state.crateIds.includes(id) && b.cards[id]?.includes(c) && rid === release(id);
@@ -173,7 +184,10 @@
     const details = purchase?.id === id ? purchase.details : {};
     const b = book(), list = b.cards[id] = copies(id);
     Object.assign(list[0], details);
-    if (!write()) return;
+    if (!write()) {
+      if (purchase?.id === id) purchase.unsaved = true;
+      return;
+    }
     if (ready(id) && !list[0].instance && policy()) void sync(id, list[0]);
   }
   function extra(id,details = {}) {
@@ -196,7 +210,13 @@
     if (state.crateIds.includes(id)) return extra(id,details);
     if (!ALBUMS[id]) ALBUMS[id] = album;
     purchase = {id, details};
-    try { toggleCrate(id); } finally { purchase = null; }
+    try {
+      toggleCrate(id);
+      if (purchase.unsaved) {
+        showToast("Shelf entry added. Free storage to save the price and grade in My copy.");
+        return false;
+      }
+    } finally { purchase = null; }
     return state.crateIds.includes(id);
   }
 
@@ -219,11 +239,18 @@
   }
   function restoreUndo() {
     if (!undo || undo.key !== scope()) return;
-    for (const {id,index,crate,cards} of undo.rows) {
+    for (const {id,index,crate,cards,removed} of undo.rows) {
       if (!ALBUMS[id] || (state.crateIds.includes(id) && !undo.one)) continue;
       if (!state.crateIds.includes(id)) state.crateIds.splice(index,0,id);
       if (crate && getCrateById(crate)) state.albumCrateMap[id] = crate;
-      if (cards) book().cards[id] = cards;
+      if (removed) {
+        // Preserve edits or purchases made after the removal.
+        const current = [...copies(id)];
+        if (!removed.instance || !current.some(c=>c.instance === removed.instance && c.owner === removed.owner)) {
+          current.splice(Math.max(0,cards.indexOf(removed)),0,removed);
+        }
+        book().cards[id]=current;
+      } else if (cards) book().cards[id] = cards;
       if (undo.one) updateLink(id);
     }
     undo=null;
@@ -242,9 +269,14 @@
     return '<button type="button" class="eg-copy-button" data-eg-copy="'+h(id)+'">'+text+(badge ? ' · '+h(badge) : '')+'</button>';
   }
   function list(albums) {
-    const groups = new Map();
+    const groups = new Map(), masters = new Map();
     for (const a of albums) {
       const {master,name} = shelfIdentity(a);
+      if(name && master) masters.set(name, !masters.has(name) || masters.get(name) === master ? master : null);
+    }
+    for (const a of albums) {
+      const identity=shelfIdentity(a);
+      const name=identity.name, master=identity.master || masters.get(name);
       const key = master ? "m"+master : name ? "n"+name : "i"+a.id;
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(a);
@@ -302,6 +334,10 @@
     persistCrate(); render();
     return newAlbum;
   }
+  function photos(card) {
+    const saved=Array.isArray(card.photos)?card.photos:[card.photo];
+    return saved.filter(v=>typeof v==="string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)).slice(0,4);
+  }
   function open(id,index=0, notice="") {
     const b = book(), a = ALBUMS[id];
     if (!a || !state.crateIds.includes(id)) return;
@@ -328,8 +364,8 @@
           ${field("shop","Shop or seller")}${field("defects","Defects")}
         </div>
         <label>My notes<textarea name="note" rows="2" maxlength="1600">${h(c.note)}</textarea></label>
-        ${/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c.photo||"")?`<img src="${c.photo}" alt="My copy"><label class="eg-check"><input type="checkbox" name="erase">Remove photo</label>`:""}
-        <label>Copy photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
+        <div class="eg-copy-gallery">${photos(c).map((img,i)=>`<label><img src="${img}" alt="Copy photo ${i+1}"><input type="checkbox" name="erase" value="${i}"> Remove photo ${i+1}</label>`).join("")}</div>
+        <label>Add photos · Up to four per copy<input type="file" multiple name="image" accept="image/jpeg,image/png,image/webp"></label>
         <details ${c.loan?"open":""}><summary>${c.loan?"Lent to "+h(c.loan):"Lend this copy"}</summary>
           ${field("loan","Borrower")}<div class="eg-copy-grid">${field("since","Out since","date")}${field("due","Remind me on My Shelf","date")}</div>
           ${c.loan?'<button type="button" data-return>Mark returned</button>':""}
@@ -343,6 +379,8 @@
     let dirty = false;
     const changed = () => !dirty || confirm("Leave without saving your changes?");
     form.oninput=()=>dirty=true;
+    d.querySelector(".eg-copy-top button").onclick=()=>{if(changed())d.close();};
+    d.oncancel=e=>{if(!changed())e.preventDefault();};
     const click=(selector,fn)=>{
       const el=d.querySelector(selector);
       if (el) el.onclick=()=>{if (b===book() && b.cards[id]===rows && changed())fn();};
@@ -369,7 +407,7 @@
     });
     click("[data-remove]",()=>{
       if (!confirm("Remove only copy "+(index+1)+" from My Shelf? This leaves Discogs unchanged.")) return;
-      undo={key:scope(), one:true, rows:[{id,index:state.crateIds.indexOf(id),cards:rows}]};
+      undo={key:scope(), one:true, rows:[{id,index:state.crateIds.indexOf(id),cards:rows,removed:c}]};
       b.cards[id]=rows.filter(other=>other!==c);
       if (!write()) return;
       updateLink(id); persistCrate(); d.close(); render(); showUndo();
@@ -378,10 +416,12 @@
       e.preventDefault();
       const fields = new FormData(form);
       try {
-        const file = fields.get("image");
-        const image = file?.size ? await photo(file) : fields.has("erase") ? "" : c.photo;
+        const retained = photos(c).filter((_,i)=>!fields.getAll("erase").includes(String(i)));
+        const files = fields.getAll("image").filter(file=>file.size);
+        if (files.length+retained.length>4) return err("Keep up to four photos per copy.");
+        for (const file of files) retained.push(await photo(file));
         if (b !== book() || b.cards[id] !== rows || !d.open) return err("This copy changed. Reopen its card.");
-        const patch = {photo:image};
+        const patch = {photos:retained, photo:undefined};
         for (const name of ["vinyl","sleeve","paid","date","shop","defects","note","loan","since","due"]) patch[name]=String(fields.get(name)||"").trim();
         if (!patch.loan) patch.due=patch.since="";
         else if (!patch.since) patch.since=today();
@@ -415,8 +455,8 @@
       songs:"eg.songs.v1/"+shelfStorageKey(state.username),
       later:"eg.later.v1/"+shelfStorageKey(state.username),
       scans:shopping().key+"/queued",
-      sessions:"eg.studio.v1."+(state.username || "guest"),
-      review:window.egEditions?.storageKey() || "eg.edition-review.v1:"+(state.username || "local")
+      sessions:"eg.studio.v1."+(state.username==="guest"?"@guest":state.username||"guest"),
+      review:window.egEditions?.storageKey() || "eg.edition-review.v1:"+(state.username === "local" ? "@local" : state.username || "local")
     };
   }
   function archive() {
@@ -451,8 +491,9 @@
         obj.ids.some(id=>!safeId(id) || obj.items?.[id]?.id !== id || !obj.items[id].title) ||
         obj.crates.some(c=>!safeId(c?.id)) ||
         Object.values(obj.cards||{}).some(v=>!Array.isArray(v) || v.some(c=>!c || typeof c!=="object"))) throw Error("Choose an Endgroove backup.");
-    if (busy.size || key!==scope() || !confirm("Replace this shelf with "+obj.ids.length+" entries saved "+String(obj.date).slice(0,10)+
-        "? Restoring also replaces local wants, photos, copy notes and listening data. Your normal shelf visibility applies. Discogs stays unchanged.")) return;
+    if (busy.size || state.discogsImportBusy) throw Error("Finish the current sync or import before restoring.");
+    if (key!==scope() || !confirm("Replace this shelf with "+obj.ids.length+" entries saved "+String(obj.date).slice(0,10)+
+        "? Restoring also replaces local wants, photos, copy notes and listening data. Private wantlist sync will pause until you choose to reconnect. Your normal shelf visibility applies. Discogs stays unchanged.")) return;
     const entries=Object.entries(keys()).map(([k,v])=>[v,obj.data?.[k] || null]);
     entries.push([key,{cards:obj.cards||{}, policy:book().policy}]);
     const previous=entries.map(([k])=>[k,localStorage.getItem(k)]);
@@ -465,7 +506,9 @@
       previous.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));
       throw Error("Too little storage to restore the private data.");
     }
+    window.egStore?.pauseForRecovery();
     cache=undefined; undo=null; shoppingData=undefined;
+    state.selectedCrateIds=[]; state.activeCrateFilter="all";
     state.crateIds=obj.ids;
     state.crates=obj.crates;
     state.albumCrateMap=obj.map || {}; state.albumRatings=obj.ratings || {};
@@ -500,6 +543,10 @@
   }
   function preview(user,pages,wantCount) {
     const {missing,extra,folders,distinct,copies}=summarize(pages);
+    const skipped = pages.flatMap(p=>p.releases).filter(r=>!r?.basic_information?.title || !discogsReleaseNumber(r?.basic_information?.id || r?.id));
+    const current = new Set(state.crateIds.map(release).filter(Boolean));
+    const overlap = new Set(pages.flatMap(p=>p.releases)
+      .filter(r=>r?.basic_information?.title).map(r=>discogsReleaseNumber(r.basic_information?.id||r.id)).filter(id=>current.has(id)));
     return new Promise(resolve=>{
       const d=popup("Import @"+user,`
         <p>Merge these with your shelf. Existing ratings, crates and private cards stay in place. A snapshot is saved before importing.</p>
@@ -507,6 +554,8 @@
           <div><dt>Physical copies</dt><dd>${copies}</dd></div><div><dt>Pressings</dt><dd>${distinct}</dd></div>
           <div><dt>Repeat copies</dt><dd>${extra}</dd></div><div><dt>Skipped entries</dt><dd>${missing}</dd></div>
         </dl>
+        <p>${overlap.size} pressings already match by release ID. Each Discogs copy keeps its own card.</p>
+        ${missing?`<details><summary>Review skipped entries</summary>${skipped.slice(0,50).map(r=>`<p>${h(r?.basic_information?.title||"No title")} · ${h(r?.basic_information?.id || r?.id || "No release ID")}</p>`).join("")}</details>`:""}
         <p>Discogs folders · ${folders.map(f=>"#"+h(f)).join(", ") || "Unavailable"}</p>
         ${state.profilePublic?'<p>New entries will appear on your public shelf.</p>':""}
         <label class="eg-check"><input type="checkbox" ${wantCount?"checked":""}>Merge wantlist ${wantCount===null?"separately":"("+wantCount+")"}</label>
@@ -570,10 +619,15 @@
       }
       guard();
       if(!Array.isArray(data.releases)) throw Error("Incomplete import. Try again.");
+      if(page>1 && (count!==Number(data.pagination?.pages || 1) ||
+        data.pagination?.items!==pages[0]?.pagination?.items)) {
+        await vault(staging,null);
+        throw Error("Your Discogs collection changed during import. Please start again.");
+      }
       count=Number(data.pagination?.pages || 1);
       if(!Number.isInteger(count)||count>200||count<1 || (page<count && !data.releases.length))throw Error("Discogs returned an incomplete collection. Try again.");
       if(page===1){
-        const fingerprint=JSON.stringify([data.pagination?.items,data.releases.map(r=>[r.id,r.instance_id])]);
+        const fingerprint=JSON.stringify([data.pagination?.items,data.releases.map(r=>[r?.id,r?.instance_id])]);
         if(!saved || saved.fingerprint!==fingerprint || Date.now()-saved.start>3600000) saved={start:Date.now(),n:0,fingerprint};
       }
       pages.push(data);
@@ -584,20 +638,33 @@
       }
     }
     guard();
+    const expected=Number(pages[0]?.pagination?.items);
+    if (Number.isFinite(expected) && pages.reduce((n,p)=>n+p.releases.length,0)!==expected) {
+      await vault(staging,null);
+      throw Error("Discogs returned fewer entries than expected. Start the import again.");
+    }
     const wants=await callDiscogsApi({action:"wantlist",username:user,page:1,perPage:1,...auth}).catch(()=>null);
     guard();
+    const clearPending = () => {
+      vault(staging,null).catch(()=>{});
+      pages.forEach((_,i)=>vault(staging+"/"+(i+1),null).catch(()=>{}));
+    };
     const plan=await preview(user,pages,wants?.pagination?.items ?? null);
     guard();
-    if(!plan) return null;
+    if(!plan) { clearPending(); return null; }
     await checkpoint();
     guard();
     for(const page of pages) page.releases=page.releases.filter(row=>row?.basic_information?.title && discogsReleaseNumber(row.basic_information.id || row.id));
+    // A skipped-only page must not terminate the import before the next page.
+    const valid = pages.flatMap(page=>page.releases);
+    const commitPages = [{releases:valid,pagination:{pages:1,items:valid.length}}];
     const links=importLinks(user);
-    return {pages, link:links.link, finish(){
+    return {pages:commitPages, link:links.link, finish(){
       links.finish();
-      vault(staging,null).catch(()=>{});
-      pages.forEach((_,i)=>vault(staging+"/"+(i+1),null).catch(()=>{}));
-      if(plan.wants) void mergeWantlist(user);
+      clearPending();
+      if(plan.wants) void mergeWantlist(user).then(()=>{
+        if (scope()===key && shopping().notice) showToast("Wantlist · "+shopping().notice);
+      });
     }};
   }
   function shelf() {
@@ -621,8 +688,13 @@
     return `<div class="sa-settings-row eg-copy-settings">
       ${isDiscogsConnected()?`<label class="eg-check"><input type="checkbox" data-auto-discogs ${book().policy[remote()]?"checked":""}>Sync confirmed additions to @${h(state.discogsUsername)}</label>
       <p>Add to Shelf and Bought sync only confirmed releases. Removals always stay separate.</p>`:""}
-      <details><summary>More · Shelf backup and recovery</summary>
-        <p>Includes your shelf, wantlist, notes, copy photos and listening data on this device. Keep this file private.</p>
+      <details><summary>More · Discogs and shelf recovery</summary>
+        <p>Changing or removing a local copy never removes it from Discogs.</p>
+        <div class="eg-copy-tabs">
+          <button type="button" data-copy-action="transfers">Transfers and reconciliation</button>
+          <button type="button" data-copy-action="csv">Export shelf CSV</button>
+        </div>
+        <p>The private backup includes your shelf, wantlist, notes, copy photos and listening data on this device.</p>
         <div class="eg-copy-tabs">
           <button type="button" data-copy-action="download">Export backup</button>
           <button type="button" data-copy-action="restore">Restore file</button>
@@ -638,6 +710,12 @@
       switch(el.dataset.copyAction){
         case "undo": restoreUndo(); break;
         case "download": download(); break;
+        case "csv": exportDiscogsCsv(state.crateIds); break;
+        case "transfers": {
+          state.activeTab="social";state.socialSection="transfers";
+          render(); refreshSocialData();
+          break;
+        }
         case "snapshot": await restore(); break;
         case "restore": {
           const input=document.createElement("input"), key=scope();

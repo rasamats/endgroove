@@ -37,8 +37,29 @@ body.side-a .sa-poster.eg-return h1,body.side-a .sa-poster.eg-return .sa-count{
 .eg-more{margin-block:12px;padding:10px 0;border-block-start:1px solid var(--line)}
 .eg-more>summary{cursor:pointer;font-size:1rem;font-weight:700;line-height:1.2;padding:12px 0;overflow-wrap:anywhere}
 .eg-more label{font-size:.91rem;font-weight:700}
-.eg-question textarea{display:block;background:var(--page);width:100%;min-height:90px;font-size:1rem;color:inherit;padding:12px;border:1px solid var(--line);border-radius:6px;margin-top:10px;resize:vertical}
+.eg-context textarea{display:block;background:var(--page);width:100%;min-height:90px;font-size:1rem;color:inherit;padding:12px;border:1px solid var(--line);border-radius:6px;margin-top:10px;resize:vertical}
 .side-a #eg-in-record p{font-size:.87rem;color:var(--muted);margin:10px 0}
 .side-a #eg-in-record button{background:var(--primary);color:var(--on-primary);padding:10px 14px;font-weight:700;border-radius:4px;min-height:44px}
 #eg-answer{margin-top:10px;white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}
 .sa-rec-content .grid:empty,.sa-rec-content p:empty{display:none}
+
+/* One main decision beside each jacket. Expand the other actions in flow
+   so they never spill over the next panel or the bottom dock. */
+.sa-start .sa-history{order:2}
+.sa-rec-actions .eg-extra{display:block}
+.eg-extra>summary{cursor:pointer;list-style:none;display:grid;place-items:center;min-width:46px;min-height:46px;letter-spacing:.06em;border:1px solid var(--ink);border-radius:5px}
+.eg-extra>summary::-webkit-details-marker{display:none}
+.eg-extra[open]{flex:1 1 100%;min-width:0}
+.eg-extra[open]>summary{width:max-content;background:var(--paper)}
+.eg-extra>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#app-viewport .eg-extra>div>button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 12px;border:1px solid var(--ink)!important;
+  font-size:.9rem;font-weight:700;line-height:1.15;min-height:44px;border-radius:4px;color:var(--ink)!important;background:transparent!important;
+}
+#app-viewport .eg-extra>div>button:hover{background:var(--paper)!important}
+#app-viewport .eg-extra>div>button :is(span,svg){color:var(--ink)!important}
+.sa-rec-actions:has(.eg-extra){flex-wrap:wrap}
+.sa-rec-content .grid:not(:has(*)),#story-view .sa-rec-status:empty{display:none}
+/* Empty title/value pairs otherwise leave orphan headings in session notes.
+   Keep rows with controls, source links or an explanation visible. */
+.sa-rec-content div:has(> p.uppercase:first-child + p:empty:last-child){display:none}

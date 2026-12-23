@@ -10,7 +10,8 @@
   const clean = v => /^(?:—|-|LP|unknown|none|n\/a|r\d+)$/i.test(String(v).trim()) ? "" : String(v || "");
   const unique = list => [...new Set(list.filter(Boolean))];
   const snapshot = new Map();
-  const storageKey = () => "eg.edition-review.v1:" + (state.username || "local");
+  // Keep the legacy guest queue. Account handles cannot include an @ prefix.
+  const storageKey = () => "eg.edition-review.v1:" + (state.username === "local" ? "@local" : state.username || "local");
   const releaseOf = a => shelfIdentity(a).release;
   const releaseLink = id => "https://www.discogs.com/release/" + id;
   const link = (url, title) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)} ↗</a>`;
@@ -20,12 +21,15 @@
   function markings(a) {
     const p = a.pressing || {};
     const live = snapshot.get(releaseOf(a));
-    if (live) return ids(live).map(i => i.value);
-    if (p.matrixValues?.length && Array.isArray(p.matrixValues)) return p.matrixValues;
+    // Keep the collector's own transcriptions searchable even when the
+    // community release is incomplete or has no matching variant yet.
+    const documented = live ? ids(live).map(i => i.value) : [];
+    if (Array.isArray(p.matrixValues)) documented.push(...p.matrixValues);
     const values = [p.matrixRunout, p.runoutSample, p.runoutMatrix, ...(Array.isArray(p.hallmarks) ?
       p.hallmarks.filter(v => /^matrix\s*\/\s*runout\b/i.test(v)) : [])];
-    return unique(values.map(v => clean(v).replace(/^matrix\s*\/\s*runout\s*:\s*/i, "")))
+    const legacy = values.map(v => clean(v).replace(/^matrix\s*\/\s*runout\s*:\s*/i, ""))
       .filter(v => key(v) && key(v) !== key(a.catalogNo) && key(v) !== key(p.catalog));
+    return unique([...documented,...legacy]);
   }
   function matches(a, query) {
     const q = key(query);
@@ -50,12 +54,12 @@
     catch { return false; }
   }
   function save(a, photo = "", s = session) {
-    const items = queueItems(), entry = items.find(r => r.album.id === a.id);
+    const items = queueItems(), entry = items.find(r => r.album.id === (s?.reviewId || a.id));
     const album = shopItem(a);
     // No implicit snapshot from the camera or the album image.
     if (!entry) items.unshift({album, images:[], saved:Date.now()});
     const row = entry || items[0];
-    row.album = album;
+    row.album = s?.reviewId ? {...album,id:s.reviewId} : album;
     if (photo) row.images = [...(row.images || []), photo];
     if (s?.album.id === a.id) row.clues = [s.sideA, s.sideB];
     return writeQueue(items);
@@ -91,6 +95,7 @@
         ["label code",values(a,"Label Code"),values(b,"Label Code")],
         ["runout",grooves(a).map(i=>i.value),grooves(b).map(i=>i.value)],
         ["pressing plant",[plant(a)],[plant(b)]],
+        ["release market printed on the label or sleeve",[a.country],[b.country]],
         ["format",[a.format],[b.format]]
       ]) {
         const x = left.find(v=>key(v) && !right.some(r=>key(v)===key(r)));
@@ -142,7 +147,28 @@
     </ol>
     <p>Discogs guides · ${link(url("360005055093"),"Dates")} · ${link(url("360005054893"),"Identifiers")} · ${link(url("11311682608909"),"Variants")}</p>
   </details>`;
+  function observedSide(i) {
+    const m = i.desc.match(/\b(?:side|runout)\s*[:#-]?\s*([a-z1-4])\b/i);
+    return m ? "ABCD"[Number(m[1])-1] || m[1].toUpperCase() : "";
+  }
+  // A partial inscription is evidence, never an automatic verification.
+  function explain(s) {
+    const clues = [key(s.sideA),key(s.sideB)];
+    if (!clues.some(Boolean)) return "";
+    const editions = [s.initial,s.other].filter(Boolean);
+    if (!editions.length) return "Choose an edition to check its listed inscriptions.";
+    if (clues.some(q=>q.length<3)) return "Add a few characters from each side to narrow the year.";
+    const candidates=editions.filter(d=>clues.every((q,n)=>grooves(d).some(i=>
+      observedSide(i)==="AB"[n] && key(i.value).includes(q))));
+    if (!candidates.length) return "No displayed issue clearly lists both fragments on the indicated sides. Compare the photos and look for more variants.";
+    if (candidates.length>1) return "Both displayed editions list these fragments. Compare the label design and pressing plant before choosing a year.";
+    const d=candidates[0];
+    return "Both fragments appear on the indicated sides of #" + d.release + (d.date ? " ("+d.date+")" : " (undated)") +
+      ". Check that they belong to the same variant and that the label matches. Other editions may share these marks.";
+  }
   function showMatches(s) {
+    const result=dialog.querySelector("[data-eg-explanation]");
+    if (result) result.textContent=explain(s);
     for (const box of dialog.querySelectorAll("[data-evidence]")) {
       const d = snapshot.get(box.dataset.evidence);
       if (!d) continue;
@@ -151,10 +177,7 @@
         if (!needle) return "";
         const side = n === 0 ? "A" : "B";
         const hits = grooves(d).filter(i=>key(i.value).includes(needle));
-        const labels = hits.filter(i => {
-          const hint = i.desc.match(/\b(?:side|runout)\s*[:#-]?\s*([a-z])\b/i);
-          return !hint || hint[1].toUpperCase() === side;
-        });
+        const labels = hits.filter(i=>!observedSide(i) || observedSide(i)===side);
         const text = labels.length ? "Found in " + unique(labels.map(i => i.desc || "unspecified side")).slice(0,4).join(", ") :
           hits.length ? "Found under another side. Check orientation." : "No listed match. Some variants may be missing.";
         return `<p><b>${side}</b> · ${esc(text)}</p>`;
@@ -173,7 +196,7 @@
   function draw(s) {
     if (session !== s) return;
     const y = dialog.scrollTop, focus = document.activeElement?.dataset?.clue;
-    const entry = queueItems().find(r=>r.album.id === s.album.id);
+    const entry = queueItems().find(r=>r.album.id === s.reviewId);
     const album = s.album;
     const master = s.master && "https://www.discogs.com/master/" + s.master;
     const credit = master ? link(master,"All versions") : link(discogsSearchUrl([album.artist,album.title].join(" ")),"Search Discogs");
@@ -188,10 +211,11 @@
         "Treat any suggested year as a lead until the edition is confirmed."}
         ${s.release ? link(releaseLink(s.release),"Discogs #" + s.release) + " · " : ""}${credit}</p>
       ${help}
-      <div class="eg-next"><small>Check next</small><p>${esc(nextCheck(s.initial,s.other))}</p></div>
+      <div class="eg-next"><small>Check next</small><p>${esc(nextCheck(s.initial || s.other,s.initial && s.other))}</p></div>
       <h3>Read both sides</h3><p>Tilt the disc under a light. Enter any part of the inscription near the label. Check symbols and variant numbers by eye.</p>
       <div class="eg-pair">${["A","B"].map(side=>`<label>Side ${side}<input data-clue="side${side}" maxlength="160" placeholder="Runout fragment" value="${esc(s["side" + side])}"></label>`).join("")}</div>
       <p>Partial matches ignore spacing and punctuation. Entries without a side description may belong to either side.</p>
+      <div class="eg-next" role="status" data-eg-explanation></div>
       <div class="eg-actions">${button("save",entry ? "Update saved clues" : "Verify later")}
         <label>Add photo<input type="file" accept="image/*" class="sr-only" data-proof-photo></label>
         ${entry ? button("forget","Remove from review") : ""}</div>
@@ -318,7 +342,7 @@
       state.lastLookupWasScan = false;
       state.lastScanMatch = null;
     }
-    const queue = queueItems(), kept = queue.find(row=>row.album.id === s.album.id);
+    const queue = queueItems(), kept = queue.find(row=>row.album.id === s.reviewId);
     if (kept?.images?.length) {
       // Review photos are private. Keep them on this device until the collector removes them.
       kept.album = shopItem(updated);
@@ -330,9 +354,9 @@
     showToast(onShelf ? "Edition confirmed on My Shelf" : "Edition selected");
   }
 
-  function show(album) {
+  function show(album,reviewId=album?.id) {
     if (!album) return;
-    const entry = queueItems().find(row=>row.album.id === album.id);
+    const entry = queueItems().find(row=>row.album.id === reviewId);
     if (!dialog) {
       dialog = document.createElement("dialog");
       dialog.id = "eg-which";
@@ -369,7 +393,7 @@
         }
       };
     }
-    const s = session = {album,tab:state.activeTab,user:storageKey(),release:releaseOf(album),master:shelfIdentity(album).master,
+    const s = session = {album,reviewId,tab:state.activeTab,user:storageKey(),release:releaseOf(album),master:shelfIdentity(album).master,
       sideA:entry?.clues?.[0] || "",sideB:entry?.clues?.[1] || "",page:0,pages:0,rows:[],filter:"",help:false};
     populate(s);
     if (!dialog.open) dialog.showModal();
@@ -403,11 +427,16 @@
       if (!saved) return;
       const existing = ALBUMS[saved.id];
       if (existing && releaseOf(existing) === saved.releaseId) return show(existing);
-      show(normalizeAlbum(albumFromSearchHit(saved)));
+      // Rebuilding a search result normally assigns a canonical Discogs ID.
+      // Keep the review key so photos and clues survive a cold start.
+      const restored = normalizeAlbum(albumFromSearchHit(saved));
+      restored.pressingUnconfirmed = !!saved.pressingUnconfirmed;
+      if (restored.id !== saved.id && ALBUMS[restored.id]) restored.id="review-"+crypto.randomUUID();
+      show(restored,saved.id);
     }
     if (action.startsWith("remove-") || action === "forget") {
       if (!window.confirm("Remove this review and its saved photos?")) return;
-      if (writeQueue(queueItems().filter((r,n) => s ? r.album.id !== album.id : n !== index))) {
+      if (writeQueue(queueItems().filter((r,n) => s ? r.album.id !== s.reviewId : n !== index))) {
         if (s) dialog.close();
         render();
       }
@@ -418,5 +447,5 @@
     if (action.startsWith("use-")) correct(s, [s.initial,s.other].find(d=>d?.release === String(index)));
     if (action.startsWith("photo-")) event.target.closest("button").classList.toggle("eg-zoom");
   });
-  window.egEditions = { matches, lookup, guide, queue, afterRender, show, storageKey, nextCheck };
+  window.egEditions = { matches, lookup, guide, queue, afterRender, show, storageKey, nextCheck, explain };
 })();

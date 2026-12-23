@@ -36,21 +36,21 @@
     return /^(?:https?:\/\/|data:image\/(?:png|jpe?g|webp);base64,)/i.test(url||"")
       ? '<img src="'+esc(url)+'" alt="" loading="lazy" referrerpolicy="no-referrer">' : sleeve(a);
   };
-  const storageKey = () => "eg.studio.v1."+(state.username||"guest");
+  const storageKey = () => "eg.studio.v1."+(state.username==="guest"?"@guest":state.username||"guest");
   const monthKey = () => {
     const now=new Date();
     return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
   };
   const blank = () => ({marks:{}, counts:{}, quiet:false});
   let owner, notes=blank(), session, mic, wake, requestingWake=false, cards=[], credits=[], albumCache=new Map();
-  let picks=[],genre="", status="", suggestion="";
+  let picks=[],genre="",mood="",status="",suggestion="",sleeveLine="",mounted=null;
   function restore() {
     if(owner===storageKey())return;
     reset();
     owner=storageKey();
     try { notes={...blank(),...JSON.parse(localStorage.getItem(owner)||"{}")}; }
     catch { notes=blank(); }
-    picks=[]; genre=""; status=""; session=null; albumCache.clear();
+    picks=[]; genre=mood=sleeveLine=status=""; session=null; albumCache.clear();
   }
   function save() {
     if(owner!==storageKey())return;
@@ -89,7 +89,7 @@
     session={a,curated,tracks,heardOnly:!tracks.length,track:title||tracks[0]?.title||"",manual:!!title,
       data:null,artist:null,album:null,articles:new Map(),loading:false,requested:false,
       room:false,dim:false,pinned:false,wantsWake:false,played:false,person:null,position:0,
-      cueDraft:null,note:"",suggestions:null};
+      cueDraft:null,suggestions:null,reading:{top:0,folds:new Map()}};
     status="";suggestion="";
     if(!tracks.length&&title)session.tracks=[{title}];
   }
@@ -101,7 +101,7 @@
     }
     state.activeTab="listen";
     render();
-    if(viewport())viewport().scrollTop=0;
+    if(a?.title&&viewport())viewport().scrollTop=0;
   }
   function current(s) {
     return s.tracks[s.position] && songKey(s.tracks[s.position].title)===songKey(s.track)
@@ -129,14 +129,22 @@
     if(!s.requested){
       s.requested=s.loading=true;
       const cache=cacheKey(a);
-      const request=albumCache.has(cache)?Promise.resolve(albumCache.get(cache)):load({...params,release:confirmedRelease(a),listed:list(a.tracks).length?"1":"0"});
+      const previous=albumCache.get(cache);
+      const request=previous&&previous.expiry>Date.now()?Promise.resolve(previous):load({...params,release:confirmedRelease(a),listed:list(a.tracks).length?"1":"0"});
       request.then(data=>{
         if(session!==s||owner!==storageKey())return;
         if(data.ok){
-          albumCache.set(cache,data);
+          albumCache.set(cache,{...data,expiry:Date.now()+(data.archive?3600000:45000)});
           if(albumCache.size>50)albumCache.delete(albumCache.keys().next().value);
         }
         s.loading=false; s.error=!data.ok; s.album=data.album; s.artist=data.bio;s.profile=data.profile;s.scene=data.scene;s.data=data.data;s.suggestions=null;
+        s.archive=data.archive;s.researching=data.researching;
+        s.studies=list(data.tracks);
+        for(const note of s.studies){
+          if(note.article?.expanded)s.articles.set("t/"+songKey(note.title),note.article);
+        }
+        // A digital release never replaces a vinyl sequence or its sides.
+        if((s.data?.digital||s.data?.articleListing)&&list(a.tracks).length)s.data={cover:s.data.cover};
         if(s.data?.tracks?.length){
           s.tracks=s.data.tracks.filter(t=>t?.title);s.heardOnly=false;
           if(!s.manual || !s.track)s.track=s.tracks[0]?.title||"";
@@ -154,7 +162,7 @@
     s.articles.set(id,"loading");
     load(query).then(data=>{
       if(session!==s||owner!==storageKey())return;
-      s.articles.set(id,data.person||data.track||null);
+      if(!s.articles.get(id)?.expanded)s.articles.set(id,data.person||data.track||null);
       redraw();
     });
   }
@@ -164,6 +172,7 @@
     if(s.played)return;
     const a=s.a, id=identity(a), month=monthKey(), old=notes.counts[id];
     const entry=old?.month===month?old:{title:a.title,artist:a.artist,month,count:0,back:!!old};
+    if(/^https:\/\//i.test(a.cover||"")&&a.cover.length<=1600)entry.cover=a.cover;
     entry.count++;
     notes.counts[id]=entry; s.played=true;
     save();
@@ -173,36 +182,74 @@
     if(!played.length)return "";
     return frame("This month’s sleeve",tag("Private · "+monthKey())+
       '<ol>'+played.slice(0,6).map(a=>'<li>'+esc(a.title+" · "+a.artist+" ×"+a.count)+'</li>').join("")+'</ol>'+
-      '<label>A line for the sleeve<input maxlength="72" id="ls-line" value="'+esc(session?.note||"")+'"></label>'+
+      '<label>A line for the sleeve<input maxlength="72" id="ls-line" value="'+esc(sleeveLine)+'"></label>'+
       button("export","Save square sleeve","ls-hot")+p("Only spins you confirmed on this device count. Save a picture to share it yourself."),"month");
   }
-  function exportSleeve(){
+  async function exportSleeve(){
     const played=Object.values(notes.counts).filter(e=>e.month===monthKey()).sort((a,b)=>b.count-a.count);
+    const caption=byId("ls-line")?.value||sleeveLine;
+    const viewedBy=owner;
+    const covers=await Promise.all(played.slice(0,6).map(a=>{
+      const url=own(a)?.cover||a.cover;
+      return /^(?:https:\/\/|data:image\/(?:png|jpe?g|webp);base64,)/i.test(url||"") && typeof loadCanvasImageSafe==="function"?
+        loadCanvasImageSafe(url).catch(()=>null):null;
+    }));
+    if(viewedBy!==storageKey())return;
     const canvas=document.createElement("canvas");canvas.width=canvas.height=1200;
     const ctx=canvas.getContext("2d");ctx.fillStyle="#103626";ctx.fillRect(0,0,1200,1200);
     ctx.strokeStyle="#617056";
     for(let r=110;r<690;r+=10){ctx.beginPath();ctx.arc(1140,125,r,0,Math.PI*2);ctx.stroke();}
     ctx.fillStyle="#f57527";ctx.beginPath();ctx.arc(1140,125,128,0,Math.PI*2);ctx.fill();
-    function line(txt,y,font,color="#faf6d3"){ctx.fillStyle=color;ctx.font=font;ctx.fillText(txt,65,y,1050);}
+    function line(txt,y,font,color="#faf6d3",x=65){ctx.fillStyle=color;ctx.font=font;ctx.fillText(txt,x,y,1115-x);}
     line("ENDGROOVE   /   "+monthKey(),98,"32px DM");
     line("On repeat",230,"700 110px Space","#f57527");
     played.slice(0,6).forEach((a,i)=>{
-      line(String(i+1).padStart(2,"0")+"    "+a.artist+"  ×"+a.count,324+i*110,"28px DM");
-      line(a.title,378+i*110,"700 47px Space");
+      const y=297+i*110;
+      // Some jacket hosts disallow cross-origin canvas export. Draw an
+      // original record mark instead of dropping the album or failing export.
+      if(covers[i])ctx.drawImage(covers[i],65,y,90,90);
+      else{
+        ctx.fillStyle="#faf6d3";ctx.fillRect(65,y,90,90);
+        for(const [r,color] of [[39,"#103626"],[15,"#f57527"],[3,"#faf6d3"]]){
+          ctx.beginPath();ctx.arc(110,y+45,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
+        }
+      }
+      line(String(i+1).padStart(2,"0")+"    "+a.artist+"  ×"+a.count,y+27,"28px DM","#faf6d3",179);
+      line(a.title,y+81,"700 47px Space","#faf6d3",179);
     });
     const back=played.find(e=>e.back);
     if(back)line("Back on rotation   /   "+back.title,1030,"30px DM","#f57527");
-    line(byId("ls-line")?.value||"",1120,"700 38px Space");
+    line(caption,1120,"700 38px Space");
     const a=document.createElement("a");a.href=canvas.toDataURL();a.download="endgroove-"+monthKey()+".png";a.click();
   }
   function card(a,reason){
     cards.push(a);
     return '<button class="ls-card" type="button" data-ls="pick-'+(cards.length-1)+'">'+shot(a)+'<span>'+tag(reason)+'<strong>'+esc(a.title)+'</strong>'+esc(a.artist)+'</span></button>';
   }
+  // Mood shortcuts use known styles only. A missing or edited tag must
+  // never strand someone in a filter with no way to get back to their shelf.
+  const moods=[
+    ["Unwind",/ambient|downtempo|bossa|ballad|easy listening|cool jazz|acoustic/i],
+    ["Get moving",/funk|disco|house|dance|salsa|punk|electro|hip.hop|rock/i],
+    ["Go exploring",/psyched|experimental|progressive|avant.garde|fusion|free jazz/i]
+  ];
+  const styles=a=>[a.genre,a.styles,a.style].flat().filter(Boolean).join(" ");
+  const moodList=albums=>moods.filter(([,re])=>albums.some(a=>re.test(styles(a))));
   function deal(){
-    const eligible=shelf().filter(a=>!genre||a.genre===genre);
+    const all=shelf();
+    if(genre&&!all.some(a=>a.genre===genre))genre="";
+    const pool=all.filter(a=>!genre||a.genre===genre);
+    const test=moodList(pool).find(([name])=>name===mood)?.[1];
+    if(!test)mood="";
+    const eligible=pool.filter(a=>!test||test.test(styles(a)));
     const bag=[...new Map(eligible.map(a=>[identity(a),a])).values()];
     const chosen=[];
+    const previous=new Set(picks.map(p=>identity(p.a)));
+    function random(items){
+      const fresh=items.filter(a=>!previous.has(identity(a)));
+      const pool=fresh.length?fresh:items;
+      return pool[Math.floor(Math.random()*pool.length)];
+    }
     function take(a,reason){
       if(!a)return;
       chosen.push({a,reason});
@@ -212,30 +259,38 @@
     const newest=bag[0];
     const older=bag.slice(1).sort((a,b)=>(notes.counts[identity(a)]?.month||"").localeCompare(notes.counts[identity(b)]?.month||""));
     const cold=older.filter(a=>notes.counts[identity(a)]?.month!==monthKey());
-    take(cold[Math.floor(Math.random()*cold.length)],"Off rotation");
+    take(random(cold),"Off rotation");
     take(newest,"Latest on shelf");
-    take(bag[Math.floor(Math.random()*bag.length)],"Wild card");
+    take(random(bag),"Wild card");
     if(chosen.length<3)take(bag[0],"One more");
     picks=chosen.slice(0,3);
   }
   function entry(){
     if(!picks.length||picks.some(p=>!state.crateIds.includes(p.a.id)))deal();
     const genres=[...new Set(shelf().map(a=>a.genre).filter(Boolean))].sort();
+    const available=moodList(shelf().filter(a=>!genre||a.genre===genre));
+    const moodFilter=available.length?'<select id="ls-mood" aria-label="Filter tonight by mood using genre tags"><option value="">Any mood</option>'+available.map(([name])=>'<option '+(name===mood?'selected':'')+'>'+esc(name)+'</option>').join("")+'</select>':"";
     const saved=list(window.egListenLater?.());
     const samples=list(window.egLibraryAlbums?.());
     const examples=list(window.egExamples?.());
+    const auto=window.egResearch?.enabled?.();
+    const background=auto==null?"":frame("Record research · "+(auto?"On":"Off"),
+      p("Saving a song or album sends the artist, album title and confirmed release number to the archive. Accepted jobs finish even with the app closed. Offline saves and large imports resume when you return. Your notes and audio stay out of this queue.")+
+      button("auto",auto?"Turn off automatic research":"Turn on automatic research"),"auto");
     return '<header class="ls-entry">'+tag("Endgroove   /   Listening room")+'<h1>What’s on<br>the turntable?</h1>'+button("sound","Identify a song ↗","ls-hot")+button("shelf","Pick from My Shelf")+'</header>'+
-      (picks.length?'<div class="ls-tools"><h2>For tonight</h2>'+button("deal","Shuffle")+
+      (picks.length?'<div class="ls-tools"><h2>For tonight</h2>'+button("deal","Shuffle")+moodFilter+
         '<select id="ls-genre" aria-label="Filter tonight by genre"><option value="">Any genre</option>'+genres.map(g=>'<option '+(g===genre?'selected':'')+'>'+esc(g)+'</option>').join("")+'</select></div><div class="ls-grid">'+picks.map(x=>card(x.a,x.reason)).join("")+'</div>':"")+
       (saved.length?'<h2>Listen later</h2><div class="ls-grid">'+saved.map(a=>card(a,a.by||a.username||"Saved")).join("")+'</div>':"")+
       (window.egSongs?.html?.()||"")+
       (examples.length?'<h2>Music in its time</h2><div class="ls-grid">'+examples.map(a=>card(a,"History")).join("")+'</div>':"")+
-      (samples.length?'<h2>Studio stories</h2><div class="ls-grid">'+samples.map(a=>card(a,"Editor’s pick")).join("")+'</div>':"")+monthly();
+      (samples.length?'<h2>Studio stories</h2><div class="ls-grid">'+samples.map(a=>card(a,"Editor’s pick")).join("")+'</div>':"")+monthly()+background;
   }
   function personAlbums(person,s){
     const friends=list(state.sharedFeed).filter(post=>state.following.includes(post.username)).map(post=>ALBUMS[post.albumId] || post).filter(Boolean);
     return [...shelf(),...friends].filter(a=>identity(a)!==identity(s.a)).flatMap(a=>{
-      const people=[...list(albumCache.get(cacheKey(a))?.data?.people),...list(a.personnel)];
+      const data=albumCache.get(cacheKey(a))?.data;
+      const people=[...list(data?.people),...list(data?.tracks).flatMap(t=>list(t.people)),
+        ...list(window.egResearch?.people?.(a)),...list(a.personnel),...list(a.tracks).flatMap(t=>list(t.people))];
       const found=people.find(p=>p.id&&person.id?p.id===person.id:key(p.name)===key(person.name));
       return found?[{a,p:found,exact:!!(found.id&&person.id)}]:[];
     });
@@ -246,20 +301,34 @@
       const person=list(s.data?.people||s.a.personnel).slice(0,24).find(p=>personAlbums(p,s).some(v=>state.crateIds.includes(v.a.id)));
       const linked=person && personAlbums(person,s).find(v=>state.crateIds.includes(v.a.id));
       const genreMatch=owned.find(a=>a.genre && a.genre===s.a.genre);
-      const friend=list(window.egListenLater?.()).find(a=>identity(a)!==identity(s.a)) ||
-        list(state.sharedFeed).find(p=>state.following.includes(p.username)&&identity(p)!==identity(s.a));
-      const discovery=list(s.a.similarAlbums)[0]||list(window.egLibraryAlbums?.()).find(a=>identity(a)!==identity(s.a)&&!own(a));
+      const studioNames=list(s.data?.rooms).filter(r=>/recorded at/i.test(r.role)).map(r=>r.name);
+      const studio=studioNames.length && owned.find(a=>list(albumCache.get(cacheKey(a))?.data?.rooms).some(r=>/recorded at/i.test(r.role)&&studioNames.includes(r.name)));
+      const similar=list(s.a.similarAlbums);
+      const peer=list(window.egListenLater?.()).filter(a=>identity(a)!==identity(s.a));
+      const friend=peer.find(a=>a.by||a.username) ||
+        list(state.sharedFeed).find(p=>state.following.includes(p.username)&&identity(p)!==identity(s.a))||peer[0];
+      const albums=new Set(owned.map(identity));
+      const fresh=a=>a?.title&&identity(a)!==identity(s.a)&&identity(a)!==identity(friend)&&!albums.has(identity(a));
+      const discovery=similar.find(fresh)||list(window.egLibraryAlbums?.()).find(fresh);
+      const onShelf=linked?.a||studio||genreMatch||owned[0];
+      function reason(a,fallback){
+        if(!a)return "";
+        if(key(a.artist)===key(s.a.artist))return "Another session with "+a.artist;
+        if(a.genre&&a.genre===s.a.genre)return "Also filed under "+a.genre;
+        return similar.find(x=>identity(x)===identity(a))?.reason||fallback;
+      }
       s.suggestions=[
-        {a:linked?.a||genreMatch||owned[0],why:linked?(linked.exact?"Also with ":"Possible credit · ")+person.name:genreMatch?"Also filed under "+genreMatch.genre:"From your shelf"},
-        {a:friend,why:friend?.username?"Shared by @"+friend.username:"From Listen later"},
-        {a:discovery,why:discovery?.reason||"Another studio story"}
+        {a:onShelf,why:"My Shelf · "+(linked?(linked.exact?"Also with ":"Possible credit · ")+person.name:studio?"Same recording studio":reason(onShelf,"A change of pace"))},
+        {a:friend,why:[friend?.username?"Shared by @"+friend.username:friend?.by?"Saved from "+friend.by:"Listen later",reason(friend,"")].filter(Boolean).join(" · ")},
+        {a:discovery,why:"Discovery · "+reason(discovery,"Another studio story")}
       ];
     }
     const used=new Set([identity(s.a)]);
     return s.suggestions.map(({a,why})=>{
       if(!a || used.has(identity(a)))return "";
       used.add(identity(a));
-      return card(a,why);
+      const stream=typeof streamingAlbumUrl==="function"?sourceLink(streamingAlbumUrl(a),"Stream "+a.title):"";
+      return '<div class="ls-recommend">'+card(a,why)+stream+'</div>';
     }).join("");
   }
   function wiki(w){
@@ -294,7 +363,15 @@
 
   function timeline(s){
     const items=list(s.curated.timeline).length?s.curated.timeline:list(s.album?.timeline);
-    const events=items.map(item=>'<li>'+tag(item.date)+p(item.event)+'</li>').join("");
+    const events=items.map((item,i)=>{
+      const text=item.event.toLowerCase();
+      const tracks=s.tracks.filter(t=>t.title?.length>=3&&text.includes(t.title.toLowerCase()));
+      const people=[...list(s.data?.people),...s.tracks.flatMap(t=>list(t.people))].filter(person=>
+        person.name?.length>3&&text.includes(person.name.toLowerCase()));
+      const names=[...new Set(people.map(p=>p.name+" · "+p.role))];
+      const more=tracks.map(t=>button("date-"+s.tracks.indexOf(t),t.title+" ↗")).join("")+names.map(p).join("");
+      return '<li>'+tag(item.date)+p(item.event)+frame("Mentioned here",more,"date"+i)+'</li>';
+    }).join("");
     return (events?'<ol>'+events+'</ol>':"")+
       (s.data?.date?p("This edition · "+s.data.date):"")+
       list(s.data?.rooms).map(r=>p(r.role+" · "+r.name)).join("");
@@ -386,12 +463,15 @@
   function room(s){
     const a=s.a, t=current(s), i=s.tracks.indexOf(t), d=s.curated;
     const piece=list(d.tracks).find(row=>songKey(row.title)===songKey(t?.title));
-    const song=s.articles.get("t/"+songKey(t?.title));
+    const note=list(s.studies).find(n=>songKey(n.title)===songKey(t?.title)&&key(n.artist)===key(t?.artist||a.artist));
+    const fetched=s.articles.get("t/"+songKey(t?.title));
+    const song=(!fetched||fetched==="loading")&&note?.article?note.article:fetched;
+    const passage=note?.passage?p(note.passage)+sourceLink(s.album?.url,"Album history · Wikipedia contributors"):"";
     const artist=artistStory(s);
     const highlights=list(s.album?.highlights);
     // If the session itself is sparsely documented, lead with the band.
     // Imported placeholders and model-generated paragraphs are not evidence.
-    const history=d.story||highlights[0]?.text;
+    const history=d.story||s.album?.story||highlights[0]?.text;
     const useArtist=!history&&!!artist;
     const lede=history||d.artist||s.artist?.intro||s.profile?.intro||s.album?.intro;
     const albumCredits=list(s.data?.people);
@@ -403,20 +483,21 @@
     const cue=piece?.cue||((history||people.length||song?.intro)?cueFor(t,i):"");
     const artwork=(!a.cover||a.cover===VINYL_FALLBACK_SVG)&&s.data?.cover?s.data:a;
     const fullArtist=artist || sourceLink("https://www.discogs.com/search/?type=artist&q="+encodeURIComponent(a.artist),"Find "+a.artist+" on Discogs");
-    const info=wiki(s.album);
+    const info=wiki(s.album&&{...s.album,highlights:highlights.filter(h=>h.text!==history)})+
+      frame("Personnel from the album article",list(s.album?.personnel).map(p).join(""),"articlepeople");
     const cited=list(d.sources).map(ref=>sourceLink(ref.url,ref.title)).join(" ");
-    const evidence=cited+sourceLink(s.data?.releaseUrl,s.data?.digital?"Apple Music · digital track order":"Discogs · release credits")+
+    const evidence=cited+sourceLink(s.data?.releaseUrl,s.data?.articleListing?"Track list · Wikipedia contributors":s.data?.digital?"Apple Music · digital track order":"Discogs · release credits")+
       (s.album?.url?sourceLink(s.album.url,"Album · Wikipedia contributors"):"")+
       sourceLink(s.artist?.url,"Artist · Wikipedia contributors")+sourceLink(s.profile?.url,"Artist · Discogs")+
       (s.artist||s.album?sourceLink("https://creativecommons.org/licenses/by-sa/4.0/","Extracts · CC BY-SA 4.0"):"");
     const summary='<div class="ls-status" id="ls-status" role="status">'+esc(status)+'</div>'+
       (suggestion?button("accept","Switch to "+suggestion,"ls-hot"):"");
-    const listLabel=s.heardOnly?(t?"Selected song":"Album"):t&&i<0?"Outside this listing":s.data?.digital?"Digital listing":s.data?.releaseUrl?"Release listing":"Track list";
+    const listLabel=s.heardOnly?(t?"Selected song":"Album"):t&&i<0?"Outside this listing":s.data?.articleListing?"Article listing":s.data?.digital?"Digital listing":s.data?.releaseUrl?"Release listing":"Track list";
     const tools='<div class="ls-tools">'+button("home","← Listen")+
       button("follow",mic?"■ Stop mic":"Follow record",mic?"ls-hot":"")+
       button("room",s.room?"Read along":"Room view")+
       (s.room?button("dim",s.dim?"Brighten":"Dim")+button("awake",s.wantsWake?"Let screen sleep":"Stay awake"):
-        button("record","Record ↗"))+'</div>';
+        button("record",typeof shopping==="function" && shopping().store?"Store ↗":"Record ↗"))+'</div>';
     const control='<div class="ls-nav">'+button("prev","←","","aria-label=\"Previous song\" "+(i<=0?"disabled":""))+
       '<select id="ls-track" aria-label="Track and side" '+(!s.tracks.length?"disabled":"")+'>'+
       (i<0?'<option value="-1">'+esc(t?.title||"Select a track")+'</option>':"")+
@@ -428,14 +509,19 @@
         button("pin",s.pinned?"Unpin":"Pin reading","",'aria-pressed="'+s.pinned+'"')+(t&&window.egSongs?.toggle?button("save-song",window.egSongs?.has(a,t.title)?"Song saved ✓":"Save song"):"")+(t&&window.egShareTrack?button("share","Send song"):"")+'</div>')+
       '</div></div>';
     if(s.room)return head;
-    const story='<div class="ls-story">'+tag(useArtist?"Artist profile":"In the studio")+
+    const levels={session:"Session notes",album:"Album background",artist:"Artist background",listing:"Track listing"};
+    const research=s.archive?tag([levels[s.archive.level]||"Archive",s.archive.references+" source"+(s.archive.references===1?"":"s"),
+      s.archive.total?s.archive.tracks+" of "+s.archive.total+" songs with stories":"",s.archive.refreshing?"Refreshing":""
+      ].filter(Boolean).join(" · ")):"";
+    const progress=s.researching?tag("Research in progress")+button("refresh","Check for new notes"):"";
+    const story='<div class="ls-story">'+research+progress+tag(useArtist?"Artist profile":"In the studio")+
       '<h2>'+esc(useArtist?a.artist:a.title)+'</h2>'+p(intro)+
       (!history&&artist?frame("More about "+a.artist,fullArtist,"artist"):frame("The artist · "+a.artist,fullArtist,"artist"))+
       frame("Album history",info,"album")+frame("Dates & studios",timeline(s),"timeline")+'</div>';
     const track= t?'<section>'+tag("The song   /   "+(t.side||t.title))+
-      '<h2>'+esc(t.title)+'</h2>'+p(piece?.story)+
+      '<h2>'+esc(t.title)+'</h2>'+p(piece?.story)+passage+
       (song==="loading"?tag("Checking song credits…"):wiki(song))+
-      (!piece?.story&&!song?.intro&&!people.length&&!s.loading&&song!=="loading"?(s.artist?.highlights?.[0]?tag("About "+a.artist)+p(s.artist.highlights[0].text)+sourceLink(s.artist.url,"Wikipedia contributors"):p("No song-specific sources yet.")):"")+
+      (!piece?.story&&!passage&&!song?.intro&&!people.length&&!s.loading&&song!=="loading"?(s.artist?.highlights?.[0]?tag("About "+a.artist)+p(s.artist.highlights[0].text)+sourceLink(s.artist.url,"Wikipedia contributors"):p("No song-specific sources yet.")):"")+
       (people.length?'<h3>Credited here</h3>'+creditRows(people.slice(0,3))+frame("All song credits",creditRows(people.slice(3)),"song-people"):"")+
       (cue||me?'<aside class="ls-cue">'+tag("Listening prompt")+
         (notes.quiet?"":p(cue))+button("mute",notes.quiet?"Show prompts":"Hide prompts")+
@@ -453,7 +539,7 @@
   }
   function renderListening(){
     restore(); cards=[];credits=[];
-    return '<div class="sa-view ls '+(session?.room?"ls-room ":"")+(session?.dim&&session?.room?"ls-dim":"")+'" id="ls">'+(session?room(session):entry())+'</div>';
+    return '<div class="sa-view ls '+(session?.room?"ls-room "+(mic?.quiet?"ls-rest ":""):"")+(session?.dim&&session?.room?"ls-dim":"")+'" id="ls">'+(session?room(session):entry())+'</div>';
   }
 
   function say(text){status=text;if(byId("ls-status"))byId("ls-status").textContent=text;}
@@ -470,6 +556,7 @@
   }
   function stop(){
     const m=mic;mic=null;
+    byId("ls")?.classList?.remove("ls-rest");
     if(!m)return;
     clearTimeout(m.timer);m.controller?.abort();
     if(m.rec?.state==="recording")try{m.rec.stop();}catch{}
@@ -517,7 +604,9 @@
       const values=new Uint8Array(m.analyser.fftSize);
       m.analyser.getByteTimeDomainData(values);
       const rms=Math.sqrt(values.reduce((n,v)=>n+(v-128)**2,0)/values.length);
-      if(rms<1.5){
+      m.quiet=rms<1.5;
+      byId("ls")?.classList?.toggle("ls-rest",s.room&&m.quiet);
+      if(m.quiet){
         say("Mic on · Quiet room. Waiting for the music or a side flip.");
         later(3500);return;
       }
@@ -596,11 +685,17 @@
       const target=picked.trackTitle||picked.track?.title||(typeof picked.track==="string"?picked.track:"")||picked.songTitle||"";
       openListening(own(picked)||prepare(picked),target);return;
     }
+    if(command.startsWith("date-")){select(s,index);redraw(true);return;}
     if(command.startsWith("credit-")){
-      s.person=credits[index];redraw();
+      const selected=s.person=credits[index];redraw();
+      const friends=list(state.sharedFeed).filter(post=>state.following.includes(post.username)).map(post=>ALBUMS[post.albumId]||post);
+      window.egResearch?.creditsFor?.([...shelf(),...friends],()=>session===s&&s.person===selected&&state.activeTab==="listen",
+        ()=>{s.suggestions=null;redraw();});
       byId("ls-person")?.scrollIntoView({block:"nearest"});return;
     }
     switch(command){
+      case "refresh":albumCache.delete(cacheKey(s.a));window.egResearch?.invalidate?.(s.a);s.requested=false;s.researching=false;break;
+      case "auto":window.egResearch.setting(!window.egResearch.enabled());break;
       case "home":reset();session=null;picks=[];redraw(true);return;
       case "sound":state.activeTab="scan";state.scanMode="sound";render();return;
       case "shelf":state.activeTab="crate";shopping().wantedTab=false;render();return;
@@ -613,7 +708,14 @@
       case "record":{
         const a=prepare(s.a);
         if(s.data?.tracks?.length&&!list(a.tracks).length&&!state.crateIds.includes(a.id))a.tracks=s.data.tracks;
-        reset();shopping().details=true;openAlbumStory(a.id);return;
+        reset();
+        if(typeof shopping==="function" && shopping().store && state.selectedAlbumId===a.id){
+          // Already in this visit. Re-opening via trackViewed would erase
+          // the price and grade currently written on the shopper’s card.
+          shopping().details=false;
+          state.activeTab="story";render();return;
+        }
+        openAlbumStory(a.id);return;
       }
       case "save-song":window.egSongs.toggle(s.a,s.track);redraw();return;
       case "share":window.egShareTrack?.(prepare(s.a),s.track);return;
@@ -636,17 +738,56 @@
         Object.assign(state,{showFeedbackModal:true,feedbackType:"suggestion",feedbackIncludeDiagnostics:false,feedbackSubmitError:"",feedbackSubmitResult:null});
         render();return;
       case "retry":s.requested=false;s.error=false;s.articles.clear();albumCache.delete(cacheKey(s.a));break;
-      case "export":exportSleeve();return;
+      case "export":exportSleeve().catch(()=>showToast("Couldn’t save the sleeve on this device."));return;
     }
     redraw();
   }
+  // Keep each session's reading position in memory. The surrounding app
+  // replaces every node on a tab change, even the expanded article sections.
+  function rememberReading(){
+    if(!session||mounted!==session||state.activeTab!=="listen"||!byId("ls")||session.room)return;
+    session.reading.top=viewport().scrollTop;
+    const seen=new Map();
+    for(const el of byId("ls").querySelectorAll("[data-fold]")){
+      const id=el.dataset.fold,index=seen.get(id)||0;
+      seen.set(id,index+1);
+      session.reading.folds.set(id+"/"+index,el.open);
+    }
+  }
+  function restoreReading(s,root){
+    if(!s||s.room)return;
+    const seen=new Map();
+    for(const el of root.querySelectorAll("[data-fold]")){
+      const id=el.dataset.fold,index=seen.get(id)||0;
+      seen.set(id,index+1);
+      const value=s.reading.folds.get(id+"/"+index);
+      if(typeof value==="boolean")el.open=value;
+    }
+    viewport().scrollTop=s.reading.top;
+  }
+  viewport()?.addEventListener?.("scroll",()=>{
+    if(session&&session===mounted&&state.activeTab==="listen"&&!session.room)session.reading.top=viewport().scrollTop;
+  },{passive:true});
+  document.addEventListener("click",rememberReading,true);
+  document.addEventListener("toggle",e=>{if(e.target.isConnected)rememberReading();},true);
   function bindListening(){
     if(state.activeTab!=="listen"||!byId("ls")){
+      mounted=null;
+      const store=state.activeTab==="story" && byId("store-details");
+      const item=store && ALBUMS[state.selectedAlbumId];
+      if(item && !byId("ls-store-listen") && store.after){
+        const button=document.createElement("button");
+        button.type="button";button.id="ls-store-listen";button.textContent="Listen";
+        button.onclick=()=>openListening(owner===storageKey()&&session?.a?.id===item.id?null:item);
+        store.after(button);
+      }
       if(mic){stop();status="Mic stopped when you left Listen.";}
       releaseWake();if(session)session.wantsWake=false;
       return;
     }
     const root=byId("ls");
+    if(session!==mounted)restoreReading(session,root);
+    mounted=session;
     root.onclick=e=>{
       const b=e.target.closest("button[data-ls]");
       if(b&&!b.disabled)handle(b.dataset.ls);
@@ -654,10 +795,11 @@
     root.onchange=e=>{
       if(e.target.id==="ls-track"){select(session,Number(e.target.value));redraw();}
       if(e.target.id==="ls-genre"){genre=e.target.value;deal();redraw();}
+      if(e.target.id==="ls-mood"){mood=e.target.value;deal();redraw();}
     };
     root.oninput=e=>{
       if(e.target.id==="ls-cue")session.cueDraft=e.target.value;
-      if(e.target.id==="ls-line"&&session)session.note=e.target.value;
+      if(e.target.id==="ls-line")sleeveLine=e.target.value;
     };
     fetchNotes(session);
   }

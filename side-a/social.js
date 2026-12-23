@@ -8,6 +8,75 @@
   let press, menu, spinTimer;
   let eatRelease = false;
 
+  // Album IDs belong to the collector who imported them. A corrected copy can
+  // retain its old ID even after the Discogs release has changed.
+  const safeKey = id => /^[a-z0-9._:-]{1,155}$/i.test(id) && !Object.hasOwn(Object.prototype,id);
+  const text = value => String(value || "").replace(/[<>]/g,"").trim();
+  function reference(rawId, owner, data, records, fromProfile=false) {
+    const release = discogsReleaseNumber(data.discogs?.releaseId || data.discogsReleaseId);
+    const master = discogsReleaseNumber(data.discogs?.masterId);
+    const candidate = {
+      artist:text(data.artist),title:text(data.title),label:text(data.label),year:text(data.year),
+      genre:text(data.genre),catalogNo:text(data.catalogNo),country:text(data.country),
+      cover:/^https?:\/\//i.test(data.cover || "") ? data.cover : "",
+      formats:text(data.formats || data.format),discogs:{releaseId:release,masterId:master},
+      pressingUnconfirmed:Boolean(data.pressingUnconfirmed || !release),isDiscogsImport:true
+    };
+    const p=data.pressing || {};
+    candidate.pressing = Object.fromEntries(["catalog","country","format","plants","editionName",
+      "matrixRunout","runoutSample","runoutMatrix"].filter(k=>p[k]).map(k=>[k,text(p[k])]));
+    if (Array.isArray(p.matrixValues)) candidate.pressing.matrixValues=p.matrixValues.map(text);
+    const valid = rawId && safeKey(rawId);
+    const lookup = id => Object.hasOwn(records,id) ? records[id] : Object.hasOwn(ALBUMS,id) && ALBUMS[id];
+    const same = row => row && shelfIdentity(row).release===release &&
+      !!row.pressingUnconfirmed===candidate.pressingUnconfirmed &&
+      normalizeArtistTitleKey(row.artist,row.title)===normalizeArtistTitleKey(candidate.artist,candidate.title);
+    if (valid && same(lookup(rawId))) return lookup(rawId);
+    const base = "shared-"+sanitizeUsername(owner)+"-"+(valid ? rawId : release || "lp");
+    let id = fromProfile && valid && !lookup(rawId) ? rawId : base, suffix=0;
+    while (lookup(id)) {
+      if (same(lookup(id))) return lookup(id);
+      id = base+"-"+(++suffix);
+    }
+    const album = normalizeAlbum({...candidate,id});
+    records[id]=album;
+    return album;
+  }
+
+  const conflicted = new Set();
+  function remapProfile(profile) {
+    conflicted.clear();
+    const importedAlbums=Object.create(null), albumCrateMap=Object.create(null), albumRatings=Object.create(null);
+    const crateIds=[];
+    for (const id of profile.crateIds || []) {
+      if (typeof id!=="string" || !id) continue;
+      const source = Object.hasOwn(profile.importedAlbums || {},id) && profile.importedAlbums[id];
+      const album = source?.title ? reference(id,profile.username,source,importedAlbums,true) :
+        (safeKey(id) && CLASSIC_ALBUM_IDS.includes(id) && ALBUMS[id]);
+      if (!album) continue;
+      if (album.id!==id) conflicted.add(album.id);
+      crateIds.push(album.id);
+      if (profile.albumCrateMap?.[id]) albumCrateMap[album.id]=profile.albumCrateMap[id];
+      if (profile.albumRatings?.[id]) albumRatings[album.id]=profile.albumRatings[id];
+    }
+    return {...profile,crateIds,importedAlbums,albumCrateMap,albumRatings};
+  }
+
+  // A post includes an album snapshot, even on a device which has never opened
+  // the poster's profile. Make it usable without adding it to the viewer's shelf.
+  function albumForPost(post) {
+    const original = post.albumId;
+    const known = original && safeKey(original) && ALBUMS[original];
+    if (!post.title || !post.artist) return known;
+    const sameTitle = known && normalizeArtistTitleKey(known.artist,known.title) === normalizeArtistTitleKey(post.artist,post.title);
+    if (sameTitle && post.username===state.username) return known;
+    const inferred = /^discogs-(\d+)$/.exec(original || "")?.[1];
+    const release = discogsReleaseNumber(post.discogsReleaseId || inferred);
+    if (sameTitle && release && shelfIdentity(known).release===release) return known;
+    // A feed card alone does not confirm which edition a recipient owns.
+    return reference(original || post.id,post.username,{...post,discogsReleaseId:release,pressingUnconfirmed:true},ALBUMS);
+  }
+
   function getRecord(button) {
     const d = button.dataset;
     const hit = d.searchHitIdx !== undefined ? state.manualLookupResults[Number(d.searchHitIdx)]
@@ -173,6 +242,15 @@
 
   function afterRender() {
     cancel();
+    // A transfer request uses the owner's real ID. A local alias cannot be
+    // reconciled safely until the records are split on the owner's side.
+    if (conflicted.size) for (const button of document.querySelectorAll("[data-ask-transfer-album]")) {
+      if (conflicted.has(button.dataset.askTransferAlbum)) {
+        button.disabled = true;
+        button.textContent = "Copy ID conflict";
+        button.title = "This shelf ID already identifies a different copy here. Ask the owner to check the edition.";
+      }
+    }
     if (menu?.open && !menu.isCurrent()) menu.close();
     for (const button of document.querySelectorAll(targets)) {
       button.setAttribute("aria-keyshortcuts", "Shift+F10");
@@ -181,6 +259,6 @@
     updateSpins();
   }
   document.addEventListener("visibilitychange", updateSpins);
-  window.egSocial = {afterRender, menuOpen: () => !!menu?.open};
+  window.egSocial = {afterRender, albumForPost, remapProfile, menuOpen: () => !!menu?.open};
   afterRender();
 })();

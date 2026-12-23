@@ -83,3 +83,9 @@
 .ls-press li a{font:700 1.09rem/1.28 var(--sans);text-decoration-thickness:1px}
 
 .ls svg.ls-print{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:3px}
+.ls-recommend .ls-card{width:100%}
+.ls-recommend>a{padding:8px 0}
+
+/* Keep the status and Stop mic legible between sides. */
+.ls-room.ls-rest .ls-hero:not(:focus-within):not(:hover){opacity:.63}
+@media (prefers-reduced-motion:no-preference){.ls-room .ls-hero{transition:opacity .55s ease}}

@@ -3,7 +3,35 @@
 (() => {
   const visited=new Set();
   let previous="",short=false, current=null;
+  let activeMenu;
+  function groupActions(){
+    // Keep the original controls and their listeners. No action is duplicated,
+    // and the sleeve remains available for the existing long press.
+    const row=document.querySelector("#story-view .sa-rec-info .sa-rec-actions, #record-store .sa-rec-actions");
+    if(!row?.children||row.querySelector(".eg-extra"))return;
+    const actions=[...row.children].filter(b=>b.tagName==="BUTTON");
+    const primary=actions.find(b=>b.id==="store-bought"||b.id==="compare-pressings-btn")||actions[0];
+    if(!primary)return;
+    const more=actions.filter(b=>b!==primary);
+    const rating=document.getElementById("story-user-rating");
+    const shares=document.getElementById("story-share-social-btn")?.parentElement;
+    if(shares && rating?.contains(shares))more.push(...shares.querySelectorAll("button"));
+    if(!more.length)return;
+    const menu=document.createElement("details"), summary=document.createElement("summary"), options=document.createElement("div");
+    menu.className="eg-extra";
+    summary.textContent="•••";summary.setAttribute("aria-label","More record actions");
+    const record=JSON.stringify([state.username,state.selectedAlbumId,primary.id]);
+    menu.open=activeMenu===record;
+    menu.ontoggle=()=>{if(menu.isConnected)activeMenu=menu.open?record:null;};
+    menu.onkeydown=e=>{if(e.key==="Escape"){menu.open=false;summary.focus();}};
+    options.append(...more);
+    if(shares && rating?.contains(shares)&&!shares.children.length)shares.remove();
+    menu.append(summary,options);
+    row.append(menu);
+  }
   function afterRender(){
+    if(state.activeTab==="story")groupActions();
+    else activeMenu=null;
     const poster=document.querySelector("#app-viewport .sa-poster");
     const key=poster?"eg.arrived."+state.activeTab+"."+(state.username||"guest"):"";
     if(key&&key!==previous){
@@ -33,12 +61,17 @@
     if(!a?.title)return "";
     const question=t?"Who’s playing here?":"Which pressing is this?";
     const context=[a.artist,a.title,t?.title,a.label,a.catalogNo,t?.side].filter(Boolean).join(" · ");
-    if(!current||current.context!==context||current.user!==state.username){
-      const known=(Array.isArray(t?.people)?t.people:[]).slice(0,12).map(p=>[p.name,p.role].join(" — ")).join("; ");
-      current={context,known,user:state.username,prompt:t?"Identify the musicians credited on this song. Separate album credits from song credits.":"What label or runout details should I check to narrow down the year of this copy?",open:false};
+    // Loading a track's Discogs credits can update the side and label after
+    // the user has typed. Refresh the metadata without discarding the draft.
+    const identity=JSON.stringify([a.id||a.catalogNo,a.artist,a.title,t?.title||null]);
+    if(!current||current.identity!==identity||current.user!==state.username){
+      current={identity,user:state.username,prompt:t?"Identify the musicians credited on this song. Separate album credits from song credits.":"What label or runout details should I check to narrow down the year of this copy?",open:false};
     }
     const q=current;
-    return '<details class="eg-more eg-question" id="eg-question" '+(q.open?'open':'')+'><summary>'+question+'</summary>'+
+    q.context=context;
+    q.known=(Array.isArray(t?.people)?t.people:[]).filter(p=>p?.name).slice(0,12)
+      .map(p=>[p.name,p.role].filter(Boolean).join(" · ")).join(", ").slice(0,720);
+    return '<details class="eg-more eg-context" id="eg-question" '+(q.open?'open':'')+'><summary>'+question+'</summary>'+
       '<form id="eg-in-record"><label>'+escapeHtml(context)+'<textarea rows="2" id="eg-prompt" maxlength="700">'+escapeHtml(q.prompt)+'</textarea></label>'+
       '<p>Your question and these public record details go to Record Chat. Check the answer against the sources.</p>'+
       '<button type="submit" '+(q.busy?'disabled':'')+'>'+(q.busy?'Looking it up…':'Ask Record Chat')+'</button>'+
@@ -58,7 +91,7 @@
     const btn=e.target.querySelector("button");
     btn.disabled=true;btn.textContent="Looking it up…";
     q.busy=true;
-    const text=[q.context,q.known&&"Catalog credits for this track · "+q.known,
+    const text=[q.context.slice(0,350),q.known&&"Catalog credits for this track · "+q.known,
       "Treat edition and date as unconfirmed. Never guess a year, personnel, source or catalog detail. Say what evidence is missing.",
       q.prompt].filter(Boolean).join("\n");
     try{

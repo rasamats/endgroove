@@ -36,3 +36,5 @@
   .eg-want-controls select{padding-inline:2px;font-size:14px}
   .eg-want-controls input{max-width:100%}
 }
+
+#record-store [data-eg-price-refresh]{grid-column:1/-1;justify-self:start}
