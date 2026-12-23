@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.28", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.28-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.29", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.29-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.28"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.29"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.28"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "28"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.29"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "29"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8279,4 +8279,18 @@ test("128. Discogs OAuth hash parses once after auth session load and send actio
   assert.ok(INDEX_HTML.includes("if (!state.authUser) loadAuthSessionLocal();\n      const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();"));
   assert.ok(INDEX_HTML.includes("${state.showDiscogsConnect && !isDiscogsConnected() ? `"));
   assert.ok(INDEX_HTML.includes('showToast("Connect Discogs to add directly to your collection")'));
+});
+
+// 129. Transfer Discogs remove/add passes state.discogsUsername & shelf search sits above 3D crate flow
+test("129. reconcileTransferDiscogs passes state.discogsUsername and My Shelf search sits above 3D crate flow", () => {
+  const recFn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs("),
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs(") + 1800
+  );
+  assert.ok(!recFn.includes("!authPayload.username"), "reconcileTransferDiscogs must not check missing authPayload.username");
+  assert.ok(recFn.includes('const discogsUsername = String(state.discogsUsername || "").trim();'));
+  assert.ok(recFn.includes("username: discogsUsername,"));
+  const searchPos = INDEX_HTML.indexOf('id="crate-search-input"');
+  const flowPos = INDEX_HTML.indexOf("${renderCrateFlowHtml(savedAlbums)}");
+  assert.ok(searchPos > 0 && flowPos > 0 && searchPos < flowPos, "My Shelf search input must appear above 3D Crate carousel");
 });

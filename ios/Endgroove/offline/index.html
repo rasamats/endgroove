@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.28";
+    const APP_VERSION = "0.1.29";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -8919,8 +8919,12 @@
           showToast("No Discogs Release ID linked — you can skip Discogs reconciliation.");
           return;
         }
+        if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+          await restoreDiscogsCredsFromCloud();
+        }
         const authPayload = getDiscogsAuthPayload();
-        if (!authPayload.username || (!authPayload.token && !authPayload.oauthToken)) {
+        const discogsUsername = String(state.discogsUsername || "").trim();
+        if (!discogsUsername || (!authPayload.token && !authPayload.oauthToken)) {
           showToast("Connect your Discogs account in Settings first.");
           return;
         }
@@ -8931,6 +8935,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 action: side === "remove" ? "remove" : "add",
+                username: discogsUsername,
                 releaseId: relId,
                 ...authPayload
               })
@@ -12547,12 +12552,6 @@
             </div>
           ` : ''}
 
-          ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
-            <div class="mb-3.5">
-              ${renderCrateFlowHtml(savedAlbums)}
-            </div>
-          ` : ''}
-
           <!-- Search Input (Searches Author, Album, Label, Genre, Year, Crate, Catalog #, Country) -->
           <div class="relative mb-3">
             <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
@@ -12569,6 +12568,12 @@
               </button>
             ` : ''}
           </div>
+
+          ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
+            <div class="mb-3.5">
+              ${renderCrateFlowHtml(savedAlbums)}
+            </div>
+          ` : ''}
 
           <!-- Crates Organizer (Genre / Custom Bins inside My Shelf) -->
           <div id="shelf-crates-section" class="mb-3 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
