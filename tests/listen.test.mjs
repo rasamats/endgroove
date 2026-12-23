@@ -192,3 +192,22 @@ test('songs from a friend keep the invitation visible on the matching track',()=
   assert.match(window.renderListening(),/Watch for the drums/);
   click("prev");assert.doesNotMatch(window.renderListening(),/Watch for the drums/);
 });
+
+
+test('the Hendrix archive and Blender links identify one review and other writers stay visible',async()=>{
+  const {ctx,window}=init();
+  vm.runInNewContext(fs.readFileSync(new URL('../side-a/history.js',import.meta.url),'utf8'),ctx);
+  ctx.fetch=async()=>({ok:true,json:async()=>({ok:true,album:{url:"https://example.org/album",scores:[
+    {critic:"Blender",score:"3/5",url:"http://www.robertchristgau.com/xg/cdrev/hendrix-ble.php"},
+    {critic:"Blender",score:"3/5",url:"https://example.org/second-review"},
+    {critic:"Robert Christgau",score:"3/5",url:""}
+  ]}})});
+  window.openListening({...a,artist:"The Jimi Hendrix Experience",title:"Axis: Bold as Love"});
+  await new Promise(resolve=>setImmediate(resolve));
+  const html=window.renderListening();
+  assert.match(html,/Jane Scott/);
+  assert.match(html,/Robert Christgau · Blender/);
+  assert.doesNotMatch(html,/hendrix-ble/);
+  assert.match(html,/second-review/);
+  assert.equal(html.match(/<strong>3\/5<\/strong>/g)?.length,2);
+});
