@@ -319,11 +319,14 @@
     const rows=[],seen=new Set();
     for(const r of [...list(window.egCritics?.(s.a)),...list(s.album?.scores)]){
       if(!r?.critic||r.score==null||String(r.score).trim()==="")continue;
-      const id=key(r.critic)+"/"+r.score;
-      if(seen.has(id))continue;
-      seen.add(id);
       const source=sourceLink(r.url,r.critic)||sourceLink(s.album?.url,r.critic+" · via Wikipedia");
       if(!source)continue;
+      // A byline and a publication can point to two copies of the same
+      // review. Keep other reviews from that publication, even at the same grade.
+      const names=[r.critic,r.critic.split(" · ")[0]].map(name=>key(name)+"/"+r.score);
+      const links=[r.url,...list(r.alsoAt)].filter(Boolean).map(url=>"link/"+url.replace(/^https?:/i,"")+"/"+r.score);
+      if(links.some(id=>seen.has(id))||(!r.url&&seen.has(names[0])))continue;
+      for(const id of [...names,...links])seen.add(id);
       rows.push('<li>'+source+'<strong>'+esc(r.score)+'</strong></li>');
     }
     const quotes=[],used=new Set();

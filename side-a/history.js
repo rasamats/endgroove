@@ -9,12 +9,12 @@
     "sexpistols/nevermindthebollocksheresthesexpistols":["A","get_artist.php?name=sex+pistols"],
     "marvingaye/whatsgoingon":["B+","get_artist.php?id=894&name=Marvin+Gaye"],
     "brucespringsteen/borntorun":["A","get_gl.php?g=A"],
-    "jimihendrixexperience/axisboldaslove":["3/5","get_album.php?id=15293","Robert Christgau · Blender"]
+    "jimihendrixexperience/axisboldaslove":["3/5","get_album.php?id=15293","Robert Christgau · Blender",["https://www.robertchristgau.com/xg/cdrev/hendrix-ble.php"]]
   };
   ids["jimihendrix/axisboldaslove"]=ids["jimihendrixexperience/axisboldaslove"];
   window.egCritics=a=>{
     const row=ids[pair(a).join("/")];
-    return row?[{critic:row[2]||"Robert Christgau · Consumer Guide",score:row[0],url:"https://www.robertchristgau.com/"+row[1]}]:[];
+    return row?[{critic:row[2]||"Robert Christgau · Consumer Guide",score:row[0],url:"https://www.robertchristgau.com/"+row[1],alsoAt:row[3]||[]}]:[];
   };
   function folio(scene,history,voices,refs) {
     return {scene,history,voices,sources:refs.map(([title,url])=>({title,url}))};
@@ -40,10 +40,10 @@
     "For Chanda, one route into psychedelic rock began with his brother’s record player. They disagreed about what to put on it. His brother liked Jim Reeves. Chanda went from British beat groups to Hendrix, Deep Purple and Black Sabbath. WITCH even recast a Grand Funk Railroad hit as a celebration of being a Zambian band.",
     [["Jagari Chanda • 2012 oral history","https://www.psychedelicbabymag.com/2012/10/witch-interview-with-emmanuel-jagari.html"],["Zambian rock and the copper economy • The Guardian","https://www.theguardian.com/music/2021/jul/05/witch-the-glory-and-tragedy-of-zambias-psych-rock-trailblazers"],["Chanda on his contemporaries • Now-Again","https://www.nowagainrecords.com/a-history-of-zamrock-rbma-radio/"]]);
   const axis=folio(
-    "The Experience went from Monterey in June 1967 to an unlikely American tour slot opening for the Monkees in July. So a British listener and an American one met this second album at different points in the band’s story. In the US the debut had only reached stores in late August.",
-    "Producer Chas Chandler booked both Regent and Olympic in London on the same day to let the trio work on arrangements. Axis appeared in Britain in December. Reprise waited until 15 January 1968 in the US. The Hendrix archive describes strong sales on both sides of the Atlantic. The group went back on the road in North America to support it.",
+    "In July 1967, a few weeks after Monterey, the Jimi Hendrix Experience were opening for the Monkees in America. Most of the audience couldn’t yet buy a US copy of the trio’s first LP. It arrived in late August. By December, Britain already had the second album, Axis. Reprise held the US release until 15 January 1968.",
+    "How much had changed since those dates with the Monkees? When Cleveland reporter Jane Scott caught up with the band in 1968, Axis was No. 3 on Billboard’s album chart. The first Cleveland show had sold out in an hour and 45 minutes. The second sold out too. Scott asked what they’d play. Hendrix admitted they didn’t know. Noel Redding explained that sometimes they decided onstage.",
     "Before Monterey, Paul McCartney had watched Hendrix open a London show with Sgt. Pepper just days after its release. He later counted it among his greatest career honors. A very different verdict came from Robert Christgau looking back on Axis. He questioned the staying power of several songs while singling out Mitch Mitchell’s drumming. Try Little Wing twice, once for the guitar and once for Mitchell.",
-    [["The Experience • Monterey","https://www.jimihendrix.com/news/celebrating-50-years-the-jimi-hendrix-experience-live-at-monterey/"],["The Monkees tour • Hendrix archive","https://www.jimihendrix.com/fr/editorial/hey-hey-were-the-experience/"],["Session tapes & release history","https://www.jimihendrix.com/hu/editorial/the-jimi-hendrix-experience-bold-as-love-the-axis-bold-as-love-sessions-box-set-coming-november-7/"],["Reprise timeline","https://www.jimihendrix.com/encyclopedia-tag/reprise-records/"],["The 1968 tour","https://www.jimihendrix.com/editorial/24-hours-in-the-nations-capital-the-jimi-hendrix-experience-live-in-ottawa-68/"],["McCartney • The Beatles Story","https://www.beatlesstory.com/blog/jimi-hendrix-the-sgt-pepper-experience/"],["Christgau • retrospective","https://www.robertchristgau.com/get_album.php?id=15293"]]);
+    [["The Experience • Monterey","https://www.jimihendrix.com/news/celebrating-50-years-the-jimi-hendrix-experience-live-at-monterey/"],["The Monkees tour • Hendrix archive","https://www.jimihendrix.com/fr/editorial/hey-hey-were-the-experience/"],["Session tapes & release history","https://www.jimihendrix.com/hu/editorial/the-jimi-hendrix-experience-bold-as-love-the-axis-bold-as-love-sessions-box-set-coming-november-7/"],["Reprise timeline","https://www.jimihendrix.com/encyclopedia-tag/reprise-records/"],["Jane Scott • 1968 interview","https://www.jimihendrix.com/encyclopedia/?cat=437&month=1968-3&per_page=5"],["McCartney • The Beatles Story","https://www.beatlesstory.com/blog/jimi-hendrix-the-sgt-pepper-experience/"],["Christgau • retrospective","https://www.robertchristgau.com/get_album.php?id=15293"]]);
   const examples=[
    {artist:"Kaveret",title:"Sipurei Poogy"},
    {artist:"Sex Pistols",title:"Never Mind the Bollocks, Here's the Sex Pistols",trackTitle:"God Save the Queen"},
