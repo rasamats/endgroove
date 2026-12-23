@@ -98,3 +98,45 @@ test("Offline index returns local wants and owned LPs without a network request"
   assert.equal(sync.dirty.size,0);
   assert.equal(requests[0].changes.length,1);
 });
+
+test("A stale request cannot overwrite wants after local recovery",async()=>{
+  const {ctx,api,t,s}=client();
+  const c=t.syncContext();
+  c.enabled=true;
+  c.dirty.add(item.key);
+  let finish;
+  ctx.fetch=()=>new Promise(resolve=>{finish=resolve});
+  const outstanding=t.sync(c);
+  api.pauseForRecovery();
+  s.wants.clear();
+  finish(Response.json({items:[item]}));
+  await outstanding;
+  assert.equal(s.wants.size,0);
+  assert.equal(t.syncContext().enabled,false);
+});
+test("Store compares completed sales first and labels estimates separately, expiring stale prices",()=>{
+  const src=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const start=src.indexOf("function storeComparison(a)");
+  const end=src.indexOf("// Public ownership",start);
+  const {ctx,api,s}=client();
+  ctx.window.egStore=api;
+  ctx.shelfIdentity=()=>({release:"123"});
+  ctx.discogsReleaseNumber=v=>String(v);
+  ctx.state.albumPricesCache["1"]={checkedAt:Date.now(),discogs:{
+    releaseId:"123",currency:"GBP",lowestPrice:"£12",
+    salesHistory:{median:30},conditionPrices:{vgPlus:{currency:"USD",value:20}}
+  }};
+  const compare=vm.runInNewContext(src.slice(start,end)+";storeComparison",ctx);
+  const a={id:"1"};
+  s.grade="vgPlus";s.price="25";
+  const html=compare(a);
+  assert.match(html,/Sold median/);
+  assert.match(html,/17% below median/);
+  assert.match(html,/25% above estimate/);
+  assert.match(html,/GBP £12/);
+  ctx.state.albumPricesCache["1"].checkedAt-=301000;
+  assert.doesNotMatch(compare(a),/above estimate|below median|£12/);
+  assert.match(compare(a),/Refresh sales/);
+  ctx.navigator.onLine=false;
+  assert.doesNotMatch(compare(a),/Refresh sales|Sold median/);
+});

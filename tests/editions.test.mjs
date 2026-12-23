@@ -23,7 +23,7 @@ function launch() {
     }
   });
   for (const fn of ["normalizeAlbum","escapeHtml","shelfIdentity","discogsReleaseNumber","parseDiscogsIdFromUrl",
-    "normalizeArtistTitleKey","availableEditionId","shopItem","shopKey","scanGuess"]) {
+    "normalizeArtistTitleKey","availableEditionId","shopItem","shopKey","scanGuess","albumFromSearchHit","discogsSearchUrl"]) {
     const match = source.match(new RegExp("^    function "+fn+"\\([\\s\\S]*?^    }","m"));
     assert.ok(match, fn);
     vm.runInContext(match[0],ctx);
@@ -114,4 +114,39 @@ test("comparing a candidate from an in-store scan never replaces the edition at 
   assert.equal(ctx.ALBUMS[state.lastIdentifiedAlbumId].discogs.releaseId,"2");
   assert.deepEqual(state.crateIds,[current.id]);
   assert.equal(state.discogsInstanceMap[current.id],123);
+});
+
+test("matching two sides narrows an edition without declaring an unknown variant verified",()=>{
+  const {api}=launch(), initial=releaseInfo(example), other=releaseInfo({...example,id:2});
+  const clues={sideA:"GL31-A1",sideB:"31B3",initial};
+  assert.match(api.explain(clues),/#1 \(1971\)/);
+  assert.match(api.explain({...clues,other}),/Both displayed editions/);
+  assert.match(api.explain({...clues,sideA:"31B3"}),/No displayed/);
+  assert.match(api.explain({...clues,sideA:"CS-X"}),/No displayed/);
+});
+test("an unverified scan survives a cold start with its original clues and private photo",async()=>{
+  const {api,html,click}=launch();
+  const k=api.storageKey();
+  html[k]=JSON.stringify([{album:{id:"scan-z",title:"In Orbit",artist:"The Stars",releaseId:"1",pressingUnconfirmed:true},
+    clues:["GL-31-A","B 2"],images:["data:image/jpeg;base64,YWJj"]}]);
+  click("review-0");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(html.output,/value="GL-31-A"/);
+  assert.match(html.output,/data:image\/jpeg;base64,YWJj/);
+  click("save");
+  const rows=JSON.parse(html[k]);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].album.id,"scan-z");
+  assert.equal(rows[0].album.pressingUnconfirmed,true);
+  assert.equal(rows[0].images.length,1);
+});
+test("guest pressing reviews are private from an account named local",()=>{
+  const {api,state,click}=launch();
+  state.username="";
+  click("save");
+  assert.match(api.queue(),/In Orbit/);
+  state.username="local";
+  assert.equal(api.queue(),"");
+  state.username="";
+  assert.match(api.queue(),/In Orbit/);
 });

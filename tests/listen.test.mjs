@@ -211,3 +211,103 @@ test('the Hendrix archive and Blender links identify one review and other writer
   assert.match(html,/second-review/);
   assert.equal(html.match(/<strong>3\/5<\/strong>/g)?.length,2);
 });
+
+test('a tab round trip restores the selected song, expanded passages and reading position',()=>{
+  const {ctx,window,click,state,root,listeners}=init();
+  const article={open:true,dataset:{fold:"artist"}};
+  const viewport=ctx.document.getElementById("app-viewport");
+  root.querySelectorAll=()=>[article];
+  window.openListening(a);click('next');
+  viewport.scrollTop=522;listeners.click();
+  state.activeTab="crate";window.bindListening();
+  article.open=false;viewport.scrollTop=0;
+  state.activeTab="listen";window.bindListening();
+  assert.equal(article.open,true);
+  assert.equal(viewport.scrollTop,522);
+  assert.match(window.renderListening(),/<h1>Song B<\/h1>/);
+  state.username="different";window.renderListening();
+  assert.doesNotMatch(window.renderListening(),/Song B/);
+});
+
+test('Store and Listen round trip preserves price, grade and song',()=>{
+  const {ctx,window,state,click}=init();
+  const visit={store:true,price:"14.75",grade:"vgPlus"};
+  const original=ctx.document.getElementById;
+  let control;
+  ctx.document.getElementById=id=>id==="store-details"?{after:el=>control=el}:original(id);
+  ctx.document.createElement=()=>({});
+  ctx.shopping=()=>visit;state.selectedAlbumId=a.id;state.activeTab="story";
+  window.bindListening();control.onclick();click('next');
+  assert.match(window.renderListening(),/Store ↗/);
+  click("record");assert.equal(state.activeTab,"story");
+  assert.equal(visit.price,"14.75");assert.equal(visit.grade,"vgPlus");
+  control.onclick();
+  assert.equal(state.activeTab,"listen");assert.match(window.renderListening(),/<h1>Song B<\/h1>/);
+});
+
+test('recommendations keep streaming secondary, identify friends, and recover from a removed genre',()=>{
+  const {ctx,window,root,state}=init();
+  ctx.ALBUMS.r={title:"Folk",artist:"Band A",genre:"Acoustic",id:"r"};
+  ctx.ALBUMS.j={title:"Late",artist:"Band C",genre:"Cool Jazz",id:"j"};
+  ctx.streamingAlbumUrl=x=>"https://stream.example/"+x.id;
+  state.crateIds.push("r","j");
+  window.egListenLater=()=>[{id:"x",title:"Early",artist:"Band D",by:"Dad"}];
+  ctx.render();assert.match(window.renderListening(),/Unwind/);
+  root.onchange({target:{id:"ls-genre",value:"Cool Jazz"}});
+  state.crateIds.pop();
+  assert.match(window.renderListening(),/Any genre/);
+  window.openListening(a);
+  const html=window.renderListening();
+  assert.match(html,/Saved from Dad/);
+  assert.match(html,/Stream Folk/);
+  assert.match(html,/Another session with Band A/);
+});
+
+test('monthly artwork combines the actual shelf jacket, a fallback mark, and the listener’s caption',async()=>{
+  const {ctx,window,click,state}=init();
+  const saved=[],paint=[],lines=[];
+  const canvas={getContext:()=>({fillText:t=>lines.push(t),drawImage:img=>paint.push(img),fillRect(){},arc(){},fill(){},stroke(){},beginPath(){}}),toDataURL:()=>"data:image/png;base64,abc"};
+  ctx.document.createElement=tag=>tag==="canvas"?canvas:{click(){saved.push(this.download);}};
+  ctx.loadCanvasImageSafe=async src=>src;
+  const album={title:"Folk",artist:"Band C",genre:"Acoustic",id:"r",cover:"https://example.org/sleeve.jpg"};
+  ctx.ALBUMS.r=album;state.crateIds.push("r");
+  window.openListening(a);click("play");window.openListening(album);click("play");
+  click("home");ctx.document.getElementById("ls").oninput({target:{id:"ls-line",value:"Late night"}});
+  click("export");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(canvas.width,canvas.height);assert.deepEqual(paint,[album.cover]);assert.equal(saved.length,1);
+  assert(lines.includes("Late night"));assert(lines.includes("Rare"));assert(lines.includes("Folk"));
+});
+test("silent vinyl breaks quiet the room while leaving the stop control active",async()=>{
+  const {ctx,window,click}=init();
+  const timers=[];
+  let stopped=0;
+  ctx.confirm=()=>true;
+  ctx.setTimeout=fn=>timers.push(fn);
+  window.AudioContext=class{
+    state="running";
+    createAnalyser(){return {fftSize:32,getByteTimeDomainData:a=>a.fill(128)};}
+    createMediaStreamSource(){return {connect(){}};}
+    close(){return Promise.resolve();}
+  };
+  window.MediaRecorder=class{};
+  ctx.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{stop(){stopped++;}}]})};
+  window.openListening(a);click("room");click("follow");
+  await new Promise(r=>setImmediate(r));
+  await timers.shift()();
+  const room=window.renderListening();
+  assert.match(room,/ls-rest/);assert.match(room,/Stop mic/);assert.match(room,/Quiet room/);
+  click("follow");assert.equal(stopped,1);assert.doesNotMatch(window.renderListening(),/ls-rest/);
+});
+test("dated songs and archived personnel survive the listening room handoff",async()=>{
+  const {window,click}=init();
+  window.egResearch={get:async q=>q.track?{}:{ok:true,archive:{references:4,total:2,tracks:1,level:'session'},
+    album:{timeline:[{date:"1962",event:"The band recorded Song B with the visiting pianist."}]},
+    tracks:[{title:"Song B",artist:a.artist,passage:"The archive account for this track."}]}};
+  window.openListening(a);
+  await new Promise(r=>setImmediate(r));
+  const page=window.renderListening();
+  assert.match(page,/1 of 2 songs with stories/);assert.match(page,/data-ls="date-1"/);
+  click("date-1");
+  assert.match(window.renderListening(),/The archive account for this track/);
+});

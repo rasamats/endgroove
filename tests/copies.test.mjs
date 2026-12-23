@@ -13,15 +13,15 @@ function client(){
   const state={username:"collector",discogsUsername:"Alice",discogsInstanceMap:{},discogsCollectionIds:[],
     crateIds:["one"],selectedCrateIds:[],albumCrateMap:{},albumRatings:{},importedAlbums:{},crates:[]};
   const ctx={state,ALBUMS:{one:album},window:{},document:{addEventListener(){}},
-    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     shelfStorageKey:k=>k,shopping:()=>({key:"wants"}),discogsReleaseNumber:v=>String(v||""),
     isDiscogsConnected:()=>true,getDiscogsAuthPayload:()=>({token:"test-only"}),
-    shelfIdentity:v=>({master:v.discogs.masterId,release:v.discogs.releaseId}),
+    shelfIdentity:v=>({master:v.discogs.masterId,release:v.discogs.releaseId,name:v.artist+"|"+v.title}),
     callDiscogsApi:async p=>{calls.push(p);return success(1+calls.length);},
     render(){},persistCrate(){},showToast(){},saveDiscogsAuthLocal(){},confirm:()=>true,
     escapeHtml:v=>String(v),renderShelfAlbumCard:a=>a.id};
-  vm.runInNewContext(script.replace("window.egCopies =", "window.test={book,copies,sync,importLinks,archive,summarize};window.egCopies ="),ctx);
-  return {api:ctx.window.egCopies, t:ctx.window.test,ctx,calls,state,album};
+  vm.runInNewContext(script.replace("window.egCopies =", "window.test={book,copies,sync,importLinks,archive,summarize,photos,restore,mockVault:fn=>{vault=fn},mockPreview:fn=>{preview=fn}};window.egCopies ="),ctx);
+  return {api:ctx.window.egCopies, t:ctx.window.test,ctx,calls,state,album,storage};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
 test("Imports preserve two instances, links and private details across reload and correction",()=>{
@@ -131,4 +131,73 @@ test("Discogs proxy reconciles new copies, skips ambiguous or interrupted reads,
     status=429; assert.equal((await run([])).status,429);
     assert.equal(reads,6);assert.equal(writes,1);
   } finally {globalThis.fetch=orig;}
+});
+
+test("A tentative scan cannot block syncing a confirmed copy with the same release ID",async()=>{
+  const {ctx,album,state,api,calls}=client();
+  ctx.ALBUMS.guess={...album,id:"guess",pressingUnconfirmed:true};
+  state.crateIds.unshift("guess");
+  api.added("one");
+  await tick();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].releaseId,"15");
+});
+
+test("Split records sync in order instead of waiting for each other indefinitely",async()=>{
+  const {ctx,album,state,t,calls}=client();
+  ctx.ALBUMS.split={...album,id:"split"};
+  state.crateIds.push("split");
+  const one={},two={};
+  Object.assign(t.book().cards,{one:[one],split:[two]});
+  await t.sync("split",two);
+  assert.equal(calls.length,0);
+  await t.sync("one",one);
+  await t.sync("split",two);
+  assert.equal(calls.length,2);
+  assert.deepEqual([...calls[1].known],["2"]);
+  assert.equal(two.instance,"3");
+});
+test("One unknown master groups only with an unambiguous album",()=>{
+  const {api,album}=client();
+  const unlinked={...album,id:"unlinked",discogs:{}};
+  assert.match(api.list([album,unlinked]),/2 copies/);
+  assert.doesNotMatch(api.list([album,unlinked,{...album,id:"another",discogs:{masterId:"21"}}]),/copies/);
+});
+test("Private photos load older single-image cards and only accept JPEG previews",()=>{
+  const {t}=client();
+  const photo="data:image/jpeg;base64,abc=";
+  assert.deepEqual([...t.photos({photo})],[photo]);
+  assert.deepEqual([...t.photos({photos:[photo,"invalid",photo]})],[photo,photo]);
+  assert.equal(t.photos({photos:Array(6).fill(photo)}).length,4);
+});
+test("Discogs import stages every page and keeps later releases after a skipped-only page",async()=>{
+  const {t,ctx,api}=client();
+  const stored=new Map();
+  t.mockVault(async (k,v)=>v===undefined?stored.get(k):stored.set(k,v));
+  ctx.setTimeout=fn=>fn();
+  ctx.callDiscogsApi=async({action,page})=>action==="wantlist"?{pagination:{items:0}}:{
+    pagination:{items:2,pages:2},
+    releases:page===1?[{id:12}]:[{id:22,instance_id:5,basic_information:{id:22,title:"Next LP"}}]
+  };
+  t.mockPreview(async()=>({wants:false}));
+  const plan=await api.prepare("Alice");
+  assert.equal(plan.pages.length,1);
+  assert.equal(plan.pages[0].releases[0].id,22);
+  assert.ok([...stored.keys()].some(k=>k.endsWith("/before")));
+});
+test("Restoring a local snapshot pauses wants sync before rendering, and avoids Discogs writes",async()=>{
+  const {t,ctx,state,storage,calls}=client();
+  const backup=t.archive();
+  backup.data.shopping={wants:[{key:"r:2",title:"Recovered"}]};
+  t.mockVault(async()=>backup);
+  ctx.normalizeAlbum=a=>a;
+  ctx.shoppingData={};
+  let paused=false;
+  ctx.window.egStore={pauseForRecovery(){paused=true;}};
+  state.crateIds=[];
+  await t.restore();
+  assert.equal(paused,true);
+  assert.equal(calls.length,0);
+  assert.deepEqual([...state.crateIds],["one"]);
+  assert.equal(JSON.parse(storage.get("wants")).wants[0].title,"Recovered");
 });

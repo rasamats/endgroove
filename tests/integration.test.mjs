@@ -1486,7 +1486,7 @@ test("Nickname and avatar persist across shelf.mjs, social.mjs, and client views
         crateIds: ["kind-of-blue"]
       })
     }),
-    { store: shelfStore }
+    { store: shelfStore, verify: async()=>({handle:"wax_lover",id:"owner"}) }
   );
   assert.equal(postShelf.status, 200);
 
@@ -2311,7 +2311,7 @@ test("Branch deploy writes across auth.mjs, shelf.mjs, and social.mjs never touc
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ nickname: "Prod Lena", profilePublic: true, crateIds: ["kind-of-blue"] })
-  }), { storeFactory });
+  }), { storeFactory, verify:async()=>({handle:"lena",id:"owner"}) });
 
   await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
     method: "POST",
@@ -2330,7 +2330,7 @@ test("Branch deploy writes across auth.mjs, shelf.mjs, and social.mjs never touc
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ nickname: "Dev Lena", profilePublic: true, crateIds: [] })
-  }), { storeFactory });
+  }), { storeFactory, verify:async()=>({handle:"lena",id:"owner"}) });
 
   await handleSocialRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
     method: "POST",
@@ -2347,7 +2347,7 @@ test("Branch deploy writes across auth.mjs, shelf.mjs, and social.mjs never touc
   // Verify production shelf and feed are completely untouched!
   const prodShelfRes = await handleShelfRequest(
     new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=lena"),
-    { storeFactory }
+    { storeFactory, verify:async()=>({handle:"lena",id:"owner"}) }
   );
   const prodShelf = await prodShelfRes.json();
   assert.equal(prodShelf.nickname, "Prod Lena");
@@ -8972,15 +8972,20 @@ test("Research resumes on first idle tick without blocking save and deduplicates
   const background=queue.shift()();
   const q=w.egResearch.albumQuery(a);
   const foreground=w.egResearch.get(q);
+  assert.equal(w.egResearch.get(q),foreground);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(recordedRequests.length,1);
-  assert.doesNotMatch(recordedRequests[0].url,/127|testid|private/);
-  release({ok:true,json:async()=>({ok:true,bio:{title:"Kaveret"}})});
+  assert.equal(recordedRequests.length,2);
+  assert.equal(recordedRequests.filter(r=>r.url.includes("/archive?")).length,1);
+  const job=recordedRequests.find(r=>r.url.endsWith("/research-background"));
+  assert.equal(job.method,"POST");
+  assert.deepEqual(JSON.parse(job.body),{records:[{artist:a.artist,title:a.title}]});
+  assert.doesNotMatch(JSON.stringify(recordedRequests),/127|testid|private/);
+  release({ok:true,status:202,json:async()=>({ok:true,bio:{title:"Kaveret"}})});
   await background;
   assert.equal((await foreground).bio.title,"Kaveret");
   ctx.navigator.onLine=false;
   assert.equal((await w.egResearch.get(q)).bio.title,"Kaveret");
-  assert.equal(recordedRequests.length,1);
+  assert.equal(recordedRequests.length,2);
 });
 test("Compare shelves matches albums, exact copies, variants and private wants separately",()=>{
   const {evalInApp:run}=listeningClient();
