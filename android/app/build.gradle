@@ -113,9 +113,10 @@ android {
     }
 }
 
-// Copy latest web index.html into assets/www/index.html for offline shelf mode before building
+// Bundle the same styles and local typefaces in offline shelf mode.
 tasks.register('syncOfflineWebAssets', Copy) {
     from(rootProject.file('../index.html'))
+    from(rootProject.file('../side-a')) { into 'side-a' }
     into(file('src/main/assets/www'))
 }
 
