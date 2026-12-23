@@ -211,7 +211,7 @@ export default async (req) => {
       });
     }
 
-    if (action === "add") {
+    if (action === "add" || action === "copy-add") {
       if (!authHeader || !username || !releaseId) {
         return Response.json({ error: "Missing Discogs auth, username, or releaseId" }, { status: 400 });
       }
@@ -219,30 +219,44 @@ export default async (req) => {
       const fid = Number(folderId) || 1;
       const rid = encodeURIComponent(String(releaseId));
 
-      // Duplicate guard: check if this release is already in the user's Discogs collection before POSTing
-      if (body.allowDuplicate !== true) {
-        try {
-          const checkRes = await fetch(
-            `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-            { method: "GET", headers }
-          );
-          if (checkRes.ok) {
-            const checkData = await checkRes.json().catch(() => ({}));
-            const existingCopies = Array.isArray(checkData.releases) ? checkData.releases : [];
-            if (existingCopies.length > 0) {
-              const firstCopy = existingCopies[0];
-              return Response.json({
-                ok: true,
-                alreadyInCollection: true,
-                instanceId: firstCopy.instance_id || null,
-                resourceUrl: firstCopy.resource_url || "",
-                existingCount: existingCopies.length
-              });
-            }
+      // A failed or malformed read must never trigger a write. A deliberate extra
+      // copy names all the instances the collector already has on this shelf.
+      const perCopy = action === "copy-add";
+      if (perCopy || body.allowDuplicate !== true) {
+        const known = new Set();
+        if (perCopy) {
+          if (!/^[1-9]\d*$/.test(String(releaseId)) || !Array.isArray(body.known) ||
+              body.known.some(id => !/^[1-9]\d*$/.test(String(id)))) {
+            return Response.json({ error: "Check the release and its existing copies." }, {status: 400});
           }
-        } catch {
-          // If pre-check network fails transiently, fall through to POST safely
+          body.known.forEach(id => known.add(String(id)));
         }
+        const check = await fetch(
+          `https://api.discogs.com/users/${u}/collection/releases/${rid}`, { method: "GET", headers }
+        );
+        const result = await check.json().catch(() => null);
+        // The collection endpoint may return 404 when a release is absent.
+        const copies = check.status === 404 ? [] : check.ok ? result?.releases : null;
+        if (!Array.isArray(copies) || (perCopy && (
+          Number(result?.pagination?.pages) > 1 ||
+          copies.some(c => !c?.instance_id) ||
+          [...known].some(id => !copies.some(c => String(c.instance_id) === id))
+        ))) {
+          return Response.json({ error: "Could not verify existing copies. Refresh Discogs before trying again." },
+            { status: check.ok ? 409 : check.status });
+        }
+        const extra = copies.filter(c => !known.has(String(c.instance_id)));
+        if (perCopy && extra.length > 1) {
+          return Response.json({error: "Several unlinked copies found. Import Discogs first."}, {status: 409});
+        }
+        if (extra.length) {
+          const first = extra[0];
+          return Response.json({
+            ok: true, alreadyInCollection: true, instanceId: first.instance_id || null,
+            folderId: first.folder_id || 1, resourceUrl: first.resource_url || "", existingCount: copies.length
+          });
+        }
+        if (perCopy && body.checkOnly) return Response.json({ ok: true, missing: true });
       }
 
       const res = await fetch(
@@ -586,6 +600,8 @@ export default async (req) => {
             released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
             notes: d.notes || "",
             identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+            matrixValues: (d.identifiers || []).filter(i => i.value && /matrix|runout/i.test(i.type)).slice(0,600).map(i => String(i.value).slice(0,500)),
+            plants: (d.companies || []).filter(c => /^Pressed By$/i.test(c.entity_type_name)).map(c => c.name).join(" · "),
             lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
             numForSale: d.num_for_sale || 0,
             communityRating: d.community && d.community.rating ? d.community.rating.average : null

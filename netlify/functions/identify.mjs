@@ -489,10 +489,11 @@ function buildFallbackStoryAlbum({
     },
     pressing: {
       editionName: `${year !== "Unknown" ? year + " " : ""}${label}`.trim(),
-      runoutSample: identifiers.find(x => /matrix|runout/i.test(x)) || catalogNo || "—",
+      runoutSample: identifiers.find(x => /matrix|runout/i.test(x)) || "Unknown",
+      matrixValues: (discogsRel?.identifiers || []).filter(i => i.value && /matrix|runout/i.test(i.type)).slice(0,600).map(i => String(i.value).slice(0,500)),
       catalog: catalogNo || "—",
       country: (discogsRel && discogsRel.country) || "—",
-      plants: label || "—",
+      plants: (discogsRel?.companies || []).filter(c => /^Pressed By$/i.test(c.entity_type_name)).map(c => c.name).join(" · ") || "Unknown",
       hallmarks: identifiers.length ? identifiers : ["Check matrix/runout and center label text to confirm pressing."],
       marketRange: discogsRel && discogsRel.lowest_price != null
         ? `From $${Number(discogsRel.lowest_price).toFixed(2)} (${discogsRel.num_for_sale || 0} for sale on Discogs)`
@@ -858,10 +859,10 @@ ${fastScanSchemaSpec}`);
       },
       pressing: {
         editionName: (info.pressing && info.pressing.editionName) || `${info.year || reqYear || ""} ${info.label || reqLabel || "Vinyl LP"}`.trim(),
-        runoutSample: (info.pressing && (info.pressing.runoutSample || info.pressing.runoutMatrix)) || info.catalogNo || reqCatalogNo || "—",
+        runoutSample: "Unknown", // Generated text alone cannot establish a matrix or plant.
         catalog: info.catalogNo || reqCatalogNo || "—",
         country: (info.pressing && info.pressing.country) || "—",
-        plants: (info.pressing && info.pressing.plants) || info.label || reqLabel || "—",
+        plants: "Unknown", // Require an explicit credit.
         hallmarks: hallmarksArr,
         marketRange: (info.pressing && info.pressing.marketRange) || "Tap Marketplace below for live pricing",
         versionsCount: (info.pressing && info.pressing.versionsCount) || (relId ? `Release #${relId} on Discogs` : "Vinyl LP")

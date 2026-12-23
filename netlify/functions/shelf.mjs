@@ -1,3 +1,4 @@
+import {visitorProfile} from "./lib/social-safety.mjs";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
 
 const DIRECTORY_KEY = "_public_directory";
@@ -17,21 +18,10 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
   if (req.method === "GET") {
     const existing = await store.get(user, { type: "json" });
     if (isPublicLookup) {
-      if (!existing || !existing.profilePublic) {
+      if (existing?.profilePublic !== true) {
         return Response.json({ error: "This profile is private.", isPrivate: true }, { status: 403 });
       }
-      return Response.json({
-        username: existing.username || user,
-        nickname: existing.nickname || existing.username || user,
-        avatarUrl: existing.avatarUrl || "",
-        profilePublic: true,
-        crateIds: existing.crateIds || [],
-        crates: existing.crates || [],
-        albumCrateMap: existing.albumCrateMap || {},
-        albumRatings: existing.albumRatings || {},
-        importedAlbums: existing.importedAlbums || {},
-        updatedAt: existing.updatedAt || null
-      });
+      return Response.json(visitorProfile(existing,user), {headers:{"Cache-Control":"no-store"}});
     }
     return Response.json(existing || null);
   }
@@ -47,7 +37,8 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       username: user,
       nickname: nickname || user,
       avatarUrl,
-      profilePublic: Boolean(body.profilePublic),
+      profilePublic: body.profilePublic === true,
+      allowQuestions: body.profilePublic === true && body.allowQuestions === true,
       crateIds,
       discogsCollectionIds: Array.isArray(body.discogsCollectionIds) ? body.discogsCollectionIds : [],
       crates: Array.isArray(body.crates) ? body.crates : undefined,

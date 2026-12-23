@@ -1,3 +1,4 @@
+import {visitorProfile, safetyActions, safetyRequest} from "./lib/social-safety.mjs";
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
 
@@ -82,7 +83,7 @@ async function findOwners(body, storeOptions) {
         if (shelf?.profilePublic !== true || shelf.username !== username || !Array.isArray(shelf.crateIds)) return null;
         const kind = ownedEdition(shelf, target);
         const nickname = typeof shelf.nickname === "string" ? shelf.nickname.trim().slice(0, 40) : "";
-        return kind ? { username, nickname: nickname || username, kind } : null;
+        return kind ? { username, nickname: nickname || username, kind, ...(shelf.allowQuestions === true ? {allowQuestions:true} : {}) } : null;
       }));
       owners.push(...batch.filter(Boolean));
     }
@@ -110,6 +111,10 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
   }
   const shelfStore = await openScopedBlobStore("endgroove-shelves", shelfOptions);
   const feedStore = await openScopedBlobStore("endgroove-social-feed", { reqUrl: req.url, injectedStore: injectedFeedStore, storeFactory });
+
+  if (body && safetyActions.has(String(body.action || "").toLowerCase())) {
+    return safetyRequest(req,body,shelfStore,feedStore,storeFactory);
+  }
 
   if (req.method === "GET") {
     const action = (url.searchParams.get("action") || "feed").toLowerCase();
@@ -144,18 +149,7 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       }
       return Response.json({
         ok: true,
-        profile: {
-          username: existing.username || user,
-          nickname: existing.nickname || existing.username || user,
-          avatarUrl: existing.avatarUrl || "",
-          profilePublic: true,
-          crateIds: existing.crateIds || [],
-          crates: existing.crates || [],
-          albumCrateMap: existing.albumCrateMap || {},
-          albumRatings: existing.albumRatings || {},
-          importedAlbums: existing.importedAlbums || {},
-          updatedAt: existing.updatedAt || null
-        }
+        profile: visitorProfile(existing,user)
       }, { headers: NO_STORE });
     }
 
