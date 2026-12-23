@@ -4,10 +4,111 @@ import { openScopedBlobStore } from "./lib/blob-store.mjs";
 const DIRECTORY_KEY = "_public_directory";
 const FEED_KEY = "recent_posts";
 const SPINS_KEY = "recent_spins";
+const PUBLIC_READ = { type: "json", consistency: "strong" };
+const NO_STORE = { "Cache-Control": "no-store" };
+const OWNER_PAGE_SIZE = 24;
+
+function discogsNumber(value, release = false) {
+  if (typeof value !== "string" && !Number.isSafeInteger(value)) return "";
+  const text = String(value).trim();
+  const digits = release ? text.replace(/^discogs-/, "") : text;
+  return /^[1-9]\d{0,15}$/.test(digits) ? digits : "";
+}
+
+// Keep this fallback in step with shelfIdentity and normalizeArtistTitleKey.
+// A generic label, a partial name or a title alone cannot establish ownership.
+function albumName(artist, title) {
+  if (typeof artist !== "string" || typeof title !== "string" || artist.length > 512 || title.length > 512) return "";
+  const clean = s => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const a = clean(artist.trim().replace(/\s*\(\d+\)$/, ""));
+  const t = clean(title);
+  if (!a || !t || /^(unknown|unknown artist|various|various artists)$/.test(a) ||
+      /^(unknown|untitled|untitled release)$/.test(t)) return "";
+  return a + "||" + t;
+}
+
+function ownedEdition(shelf, target) {
+  let kind = "";
+  // The metadata map can still contain a transferred record. Only crateIds
+  // represents the current collection, even when the directory says otherwise.
+  const albums = shelf.importedAlbums;
+  for (const id of shelf.crateIds) {
+    if (typeof id !== "string" || !id) continue;
+    const album = albums && Object.hasOwn(albums, id) ? albums[id] : null;
+    const d = album?.discogs || album;
+    const release = discogsNumber(d?.releaseId || album?.discogsReleaseId, true);
+    const master = discogsNumber(d?.masterId || (typeof d?.masterUrl === "string" && d.masterUrl.match(/\/master\/(\d+)/i)?.[1]));
+    if (target.master && master && target.master !== master) continue;
+    if (target.release && release === target.release) {
+      if (!target.unconfirmed && !album.pressingUnconfirmed) return "exact";
+      kind = "album";
+    } else if ((target.master && target.master === master) ||
+               (target.release && !release && id === "discogs-" + target.release) ||
+               (target.name && target.name === albumName(album?.artist, album?.title))) {
+      // Keep checking in case the collector also has this particular pressing.
+      kind = "album";
+    }
+  }
+  return kind;
+}
+
+async function findOwners(body, storeOptions) {
+  const reply = (payload, status = 200) => Response.json(payload, { status, headers: NO_STORE });
+  const target = {
+    release: discogsNumber(body.releaseId, true),
+    master: discogsNumber(body.masterId),
+    name: albumName(body.artist, body.title),
+    unconfirmed: Boolean(body.pressingUnconfirmed)
+  };
+  const cursor = body.cursor ?? "";
+  if (!target.release && !target.master && !target.name) return reply({ error: "Missing album identity" }, 400);
+  if (typeof cursor !== "string" || !/^\d{0,9}$/.test(cursor)) return reply({ error: "Invalid cursor" }, 400);
+  const offset = Number(cursor);
+  const exclude = typeof body.exclude === "string" ? body.exclude.trim().toLowerCase().replace(/^@/, "") : "";
+  try {
+    const store = await openScopedBlobStore("endgroove-shelves", storeOptions);
+    const dir = await store.get(DIRECTORY_KEY, PUBLIC_READ) || {};
+    const handles = Object.keys(dir).filter(handle =>
+      handle !== exclude && handle !== DIRECTORY_KEY && /^[a-z0-9._-]{1,28}$/.test(handle) &&
+      dir[handle]?.profilePublic === true && dir[handle].username === handle
+    ).sort();
+    const page = handles.slice(offset, offset + OWNER_PAGE_SIZE);
+    const owners = [];
+    // Directory entries are hints, never proof of current visibility. Bound
+    // concurrent reads because a single shelf may hold thousands of records.
+    for (let i = 0; i < page.length; i += 4) {
+      const batch = await Promise.all(page.slice(i, i + 4).map(async username => {
+        const shelf = await store.get(username, PUBLIC_READ);
+        if (shelf?.profilePublic !== true || shelf.username !== username || !Array.isArray(shelf.crateIds)) return null;
+        const kind = ownedEdition(shelf, target);
+        const nickname = typeof shelf.nickname === "string" ? shelf.nickname.trim().slice(0, 40) : "";
+        return kind ? { username, nickname: nickname || username, kind } : null;
+      }));
+      owners.push(...batch.filter(Boolean));
+    }
+    const end = offset + page.length;
+    return reply({ ok: true, owners, nextCursor: end < handles.length ? String(end) : "" });
+  } catch {
+    return reply({ error: "Could not check public shelves. Please try again." }, 503);
+  }
+}
 
 export async function handleSocialRequest(req, { shelfStore: injectedShelfStore, feedStore: injectedFeedStore, storeFactory = null } = {}) {
   const url = new URL(req.url);
-  const shelfStore = await openScopedBlobStore("endgroove-shelves", { reqUrl: req.url, injectedStore: injectedShelfStore, storeFactory });
+  const shelfOptions = { reqUrl: req.url, injectedStore: injectedShelfStore, storeFactory };
+  let body;
+  if (req.method === "POST") {
+    try {
+      body = await req.json();
+    } catch {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json({ error: "Invalid request" }, { status: 400 });
+    }
+    if (String(body.action || "").toLowerCase() === "owners") return findOwners(body, shelfOptions);
+  }
+  const shelfStore = await openScopedBlobStore("endgroove-shelves", shelfOptions);
   const feedStore = await openScopedBlobStore("endgroove-social-feed", { reqUrl: req.url, injectedStore: injectedFeedStore, storeFactory });
 
   if (req.method === "GET") {
@@ -37,9 +138,9 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const rawUser = url.searchParams.get("user") || "";
       const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
       if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
-      const existing = await shelfStore.get(user, { type: "json" });
-      if (!existing || !existing.profilePublic) {
-        return Response.json({ error: "This profile is private.", isPrivate: true }, { status: 403 });
+      const existing = await shelfStore.get(user, PUBLIC_READ);
+      if (existing?.profilePublic !== true) {
+        return Response.json({ error: "This profile is private.", isPrivate: true }, { status: 403, headers: NO_STORE });
       }
       return Response.json({
         ok: true,
@@ -55,7 +156,7 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
           importedAlbums: existing.importedAlbums || {},
           updatedAt: existing.updatedAt || null
         }
-      });
+      }, { headers: NO_STORE });
     }
 
     if (action === "getalbumshare") {
@@ -87,13 +188,6 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
   }
 
   if (req.method === "POST") {
-    let body;
-    try {
-      body = await req.json();
-    } catch {
-      return Response.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
-
     if (String(body.action || "").toLowerCase() === "createalbumshare") {
       const alb = body.album && typeof body.album === "object" ? body.album : null;
       if (!alb || !alb.title) {
