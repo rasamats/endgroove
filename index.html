@@ -686,8 +686,18 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.0";
+    const APP_VERSION = "0.2.1";
     const APP_CHANGELOG = [
+      {
+        version:"0.2.1",date:"2026-12-23",
+        notes:[
+          "Save a song or add a record to start a history in the cloud. Once accepted, research continues with the app closed. Turn automatic research off under Listen.",
+          "See how many songs have sourced stories. Explore the studio timeline, player credits, interviews and reviews.",
+          "Return to your place in Listen, filter tonight’s records by mood and include jackets on the monthly sleeve.",
+          "Keep photos with pressing reviews, check sale prices before buying and recover interrupted imports.",
+          "Cloud shelves require a verified account. Guest collections remain on this device."
+        ]
+      },
       {
         version:"0.2.0",date:"2026-12-23",
         notes:[
@@ -1917,35 +1927,47 @@
       const s = shopping();
       const ask = positivePrice(s.price), max = positivePrice(wantedStatus(a)?.item?.max);
       const release = shelfIdentity(a).release;
-      const d = window.egStore?.offline() ? null : state.albumPricesCache[a.id]?.discogs;
+      const snapshot = state.albumPricesCache[a.id];
+      const stale = !!snapshot?.discogs && (!snapshot.checkedAt || Date.now() - snapshot.checkedAt > 300000);
+      const offline = window.egStore?.offline();
+      const d = offline || stale ? null : snapshot?.discogs;
       const confirmed = release && !scanGuess(a);
       const same = confirmed && discogsReleaseNumber(d?.releaseId) === release;
       const grade = same && d.conditionPrices?.[s.grade];
       const suggested = grade && grade.currency === "USD" && positivePrice(grade.value);
       const median = same && (!d.salesHistory?.currency || d.salesHistory.currency === "USD") && positivePrice(d.salesHistory?.median);
-      const ref = suggested || median;
+      const ref = median || suggested;
       const lines = [];
       const priceColumn = (label, value) =>
         `<div class="sa-rec-number"><span>${label}</span><strong>${usd(value).replace(/\.00$/, "")}</strong></div>`;
       let reference = "", limit = "";
       if (!confirmed) lines.push("Choose the exact pressing to compare prices.");
+      else if (offline) lines.push("Reconnect to check this pressing’s sales.");
+      else if (stale) lines.push("Price check expired.");
       else if (ref) {
         if (s.grade && !suggested) lines.push("No USD estimate for this grade.");
-        reference = priceColumn(suggested ? "Estimate" : "Median", ref);
-        lines.push(suggested ? "Discogs grade estimate" : "Discogs sales median · All grades");
+        reference = priceColumn(median ? "Sold median" : "Estimate", ref);
+        if (median) lines.push("Discogs sales median · All grades · USD");
+        if (suggested) {
+          const condition = {mint:"Mint",nearMint:"NM",vgPlus:"VG+",vg:"VG"}[s.grade] || s.grade;
+          lines.push("Discogs grade estimate · " + condition + " · USD " + usd(suggested));
+        }
       } else if (state.albumPricesBusyId === a.id) lines.push("Checking Discogs…");
       else lines.push("No USD sales median available for this pressing.");
       if (s.price && !ask) lines.push("Enter a positive price with up to two decimals.");
-      if (ask && ref) {
-        const percent = Math.abs(ask - ref) / ref * 100;
-        lines.push(ask === ref ? "At the reference price" :
-          (percent < 1 ? "Under 1" : Math.round(percent)) + "% " + (ask < ref ? "below" : "above") + (suggested ? " estimate" : " median"));
+      for (const [value,label] of [[median,"median"],[suggested,"estimate"]]) {
+        if (!ask || !value) continue;
+        const percent = Math.abs(ask - value) / value * 100;
+        lines.push(ask === value ? "At the " + label :
+          (percent < 1 ? "Under 1" : Math.round(percent)) + "% " + (ask < value ? "below" : "above") + " " + label);
       }
       if (max) {
         limit = priceColumn("Your max", max);
         if (ask) limit += `<strong class="sa-rec-limit">${ask === max ? "At limit" : usd(Math.abs(ask - max)) + (ask > max ? " over" : " under") + " your limit"}</strong>`;
       }
-      return (window.egStore?.decision(a, wantedStatus(a)?.item, ask, max, same ? d : null) || "") + limit + reference + lines.map(line =>
+      const renew = stale && confirmed && !offline && state.albumPricesBusyId !== a.id
+        ? '<button type="button" class="eg-store-proof" data-eg-price-refresh>Refresh sales</button>' : "";
+      return limit + reference + renew + (window.egStore?.decision(a, wantedStatus(a)?.item, ask, max, same ? d : null) || "") + lines.map(line =>
         `<p${line.includes("%") ? ' data-price-percent' : ''}>${escapeHtml(line)}</p>`).join("");
     }
 
@@ -2624,9 +2646,13 @@
       state.syncStatus = "syncing";
       render();
       try {
-        const res = await fetch(`/.netlify/functions/shelf?user=${encodeURIComponent(user)}`);
+        const res = await fetch(`/.netlify/functions/shelf?user=${encodeURIComponent(user)}`, {
+          headers:state.authToken?{Authorization:"Bearer "+state.authToken}:{}, cache:"no-store"
+        });
+        if(state.username!==user)return;
         if (res.ok) {
           const data = await res.json();
+          if(state.username!==user)return;
           if (data && Array.isArray(data.crateIds)) {
             if (data.importedAlbums) registerImportedAlbums(data.importedAlbums);
             state.crateIds = data.crateIds.filter(id => Boolean(ALBUMS[id]));
@@ -2670,6 +2696,7 @@
               }
             }
             saveLocalShelfFor(user);
+            window.egResearch?.scan();
             state.syncStatus = "synced";
             if (!silent) showToast(`Synced @${user}'s shelf from cloud`);
           } else {
@@ -5393,6 +5420,8 @@
       if (opts.barcode) {
         state.scanMode = "search";
         state.barcodeQuery = q;
+        state.manualLookupQuery = q;
+        state.searchArtist = state.searchGenre = state.searchYear = state.searchLabel = state.searchCountry = "";
       }
       state.manualLookupBusy = true;
       state.manualLookupResults = [];
@@ -8168,7 +8197,9 @@
           const data = await res.json().catch(() => ({}));
           if (fromOwners && fromOwners !== ownerLookup) return;
           if (res.ok && data.ok && data.profile) {
-            const p = data.profile;
+            // A profile request may finish after the viewer has blocked this collector.
+            if (window.egSafety?.blocked(handle)) return;
+            const p = window.egSocial?.remapProfile(data.profile) || data.profile;
             if (p.importedAlbums && typeof p.importedAlbums === "object") {
               Object.keys(p.importedAlbums).forEach(k => {
                 if (!ALBUMS[k]) ALBUMS[k] = p.importedAlbums[k];
@@ -14197,29 +14228,30 @@ ${state.manualLookupNotice ? `
                   <p class="text-[11px] text-zinc-400">Follow collectors in the community to see their vinyl updates here.</p>
                 </div>
               ` : posts.map(post => {
-                const canOpen = Boolean(post.albumId && ALBUMS[post.albumId]);
-                const onShelf = Boolean(post.albumId && state.crateIds.includes(post.albumId));
+                const postAlbum = window.egSocial?.albumForPost(post) || ALBUMS[post.albumId];
+                const canOpen = Boolean(postAlbum?.id);
+                const onShelf = Boolean(postAlbum?.id && state.crateIds.includes(postAlbum.id));
                 const r = Number(post.rating || 0);
                 const myHandle = String(state.username || "").trim().toLowerCase();
                 const isOwnPost = Boolean(myHandle && String(post.username || "").trim().toLowerCase() === myHandle);
                 const isEditing = state.editingPostId === post.id;
                 return `
-                  <article data-post-id="${post.id}" class="sa-community-item space-y-2.5">
+                  <article data-post-id="${escapeHtml(post.id)}" class="sa-community-item space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
-                      <button type="button" data-view-collector="${post.username}" class="view-collector-btn inline-flex items-center gap-2 min-w-0 text-left group">
+                      <button type="button" data-view-collector="${escapeHtml(post.username)}" class="view-collector-btn inline-flex items-center gap-2 min-w-0 text-left group">
                         ${renderUserAvatarHtml(post.avatarUrl || "", post.nickname || post.username || "c", "w-7 h-7", "text-xs")}
                         <div class="min-w-0">
-                          <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate">${post.nickname && post.nickname !== post.username ? `${post.nickname} <span class="text-zinc-400 font-normal">@${post.username}</span>` : `@${post.username}`}</p>
+                          <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate">${post.nickname && post.nickname !== post.username ? `${escapeHtml(post.nickname)} <span class="text-zinc-400 font-normal">@${escapeHtml(post.username)}</span>` : `@${escapeHtml(post.username)}`}</p>
                           <p class="text-[10px] text-zinc-500">${window.egSafety?.unread(post) ? '<b class="eg-fresh">New</b> ' : ""}${formatRelativeTime(post.createdAt)}${post.updatedAt ? ' · edited' : ''}</p>
                         </div>
                       </button>
                       <div class="flex items-center gap-1.5 shrink-0">
-                        ${post.crateName ? `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${post.crateName}</span>` : ''}
+                        ${post.crateName ? `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${escapeHtml(post.crateName)}</span>` : ''}
                         ${isOwnPost && !isEditing ? `
-                          <button type="button" data-edit-post="${post.id}" aria-label="Edit post" title="Edit post" class="edit-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-amber-300 transition">
+                          <button type="button" data-edit-post="${escapeHtml(post.id)}" aria-label="Edit post" title="Edit post" class="edit-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-amber-300 transition">
                             <i data-lucide="pencil" class="w-3 h-3"></i>
                           </button>
-                          <button type="button" data-delete-post="${post.id}" aria-label="Delete post" title="Delete post" class="delete-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 transition">
+                          <button type="button" data-delete-post="${escapeHtml(post.id)}" aria-label="Delete post" title="Delete post" class="delete-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 transition">
                             <i data-lucide="trash-2" class="w-3 h-3"></i>
                           </button>
                         ` : ''}
@@ -14228,7 +14260,7 @@ ${state.manualLookupNotice ? `
 
                     ${!isOwnPost ? window.egSafety?.actions(post.username,post.id) || "" : ""}
                     ${isEditing ? `
-                      <form class="edit-post-form space-y-2" data-edit-post-form="${post.id}">
+                      <form class="edit-post-form space-y-2" data-edit-post-form="${escapeHtml(post.id)}">
                         <textarea maxlength="280" rows="2" class="edit-post-note-input w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-amber-400/60 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 resize-none" placeholder="Update your note...">${escapeStoryText(state.editingPostNote || "")}</textarea>
                         <div class="flex items-center justify-end gap-1.5">
                           <button type="button" class="cancel-edit-post-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-300 transition">${t("cancel")}</button>
@@ -14238,11 +14270,11 @@ ${state.manualLookupNotice ? `
                     ` : (post.note ? `<p class="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">${escapeStoryText(post.note)}</p>` : '')}
 
                     <div class="sa-community-album flex items-center gap-3">
-                      <button type="button" ${canOpen ? `data-social-open-album="${post.albumId}"` : ''} class="${canOpen ? 'social-open-album-btn cursor-pointer' : ''} flex items-center gap-3 flex-1 min-w-0 text-left">
-                        <div class="sa-community-cover">${sideASleeve(`<img src="${post.cover || VINYL_FALLBACK_SVG}" alt="${post.title}" class="w-full aspect-square object-cover" />`)}</div>
+                      <button type="button" ${canOpen ? `data-social-open-album="${escapeHtml(postAlbum.id)}"` : ''} class="${canOpen ? 'social-open-album-btn cursor-pointer' : ''} flex items-center gap-3 flex-1 min-w-0 text-left">
+                        <div class="sa-community-cover">${sideASleeve(`<img src="${escapeHtml(post.cover || VINYL_FALLBACK_SVG)}" alt="${escapeHtml(post.title)}" class="w-full aspect-square object-cover" />`)}</div>
                         <div class="min-w-0 flex-1">
-                          <p class="text-xs font-bold text-white truncate">${post.title}</p>
-                          <p class="text-[11px] text-zinc-400 truncate">${post.artist}${post.year ? ' · ' + post.year : ''}</p>
+                          <p class="text-xs font-bold text-white truncate">${escapeHtml(post.title)}</p>
+                          <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(post.artist)}${post.year ? ' · ' + escapeHtml(post.year) : ''}</p>
                           ${r > 0 ? `
                             <div class="flex items-center gap-0.5 mt-1">
                               ${[1, 2, 3, 4, 5].map(i => renderVinylPointSvg(i <= r, 13)).join('')}
@@ -14252,8 +14284,8 @@ ${state.manualLookupNotice ? `
                         </div>
                       </button>
                       ${canOpen ? `
-                        ${window.egCuts?.later(ALBUMS[post.albumId], post.username) || ""}
-                        <button type="button" data-social-save-album="${post.albumId}" class="social-save-album-btn px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-zinc-200'}">
+                        ${window.egCuts?.later(postAlbum, post.username) || ""}
+                        <button type="button" data-social-save-album="${escapeHtml(postAlbum.id)}" class="social-save-album-btn px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-zinc-200'}">
                           ${onShelf ? 'On Shelf' : '+ Shelf'}
                         </button>
                       ` : ''}

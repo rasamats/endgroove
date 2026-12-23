@@ -1,9 +1,9 @@
 {
   "name": "endgroove",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "dependencies": {
-    "@netlify/blobs": "^8.0.0",
+    "@netlify/blobs": "^10.0.0",
     "@netlify/identity": "latest"
   },
   "scripts": {
