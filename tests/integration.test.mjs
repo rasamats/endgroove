@@ -8323,3 +8323,177 @@ test("Shelf sync uses numeric Discogs IDs from proxy results and avoids duplicat
   const adds = recordedRequests.map(r => JSON.parse(r.body || "{}")).filter(b => b.action === "add");
   assert.deepEqual(adds.map(b => b.releaseId), ["32", "41", "42"]);
 });
+
+test("Recently viewed is capped, ordered, private per collector and survives reopening", () => {
+  const { evalInApp: run, storage } = createClientHarness();
+  run(`
+    shopping().store = true;
+    for (let n=1; n<=17; n++) {
+      ALBUMS[n]={id:String(n), title:"Record "+n, artist:"Band",discogs:{releaseId:String(n)}};
+      openAlbumStory(String(n));
+    }
+    openAlbumStory("7");
+  `);
+  assert.equal(run("shopping().recent.length"),15);
+  assert.equal(run('shopping().recent[0].title'), "Record 7");
+  assert.equal(run('shopping().recent.filter(r=>r.releaseId==="7").length'),1);
+  assert.equal(run('shopping().recent.some(r=>r.releaseId==="1")'),false);
+  assert.equal(run('state.crateIds.length'),0);
+  run('state.username = "another"');
+  assert.equal(run("shopping().recent.length"),0);
+  const {evalInApp: boot} = createClientHarness({initialStorage:Object.fromEntries(storage)});
+  assert.match(boot('state.scanMode="search";renderScanView()'),/Recently viewed/);
+  boot('shopping().store=true;openShopItem(shopping().recent[0])');
+  assert.equal(boot('ALBUMS[state.selectedAlbumId].discogs.releaseId'),"7");
+  assert.equal(boot('state.crateIds.length'),0);
+});
+
+test("Wantlist merges pages by release, preserves price limits and leaves owned records alone", async () => {
+  const { evalInApp: run, storage, recordedRequests } = createClientHarness({
+    fetchHandler: async (_, opts) => {
+      const { page } = JSON.parse(opts.body);
+      const wants = (page === 1 ? [11,12] : [12,13]).map(id=>({id,basic_information:{
+        id, master_id:44, artists:[{name:"Band"}], title:"Record", labels:[{name:"Columbia", catno:"CL"+id}]
+      }}));
+      return {ok:true,json:async()=>({wants,pagination:{pages:2}})};
+    }
+  });
+  run(`
+    window.__ENDGROOVE_TEST_FAST_TIMERS__=true;
+    state.crateIds=["owned"];
+    toggleWant({releaseId:"11",title:"Original",artist:"Band"});
+    toggleWant({releaseId:"22",title:"Local",artist:"Solo"});
+    setWantMax("r:11","25.50");
+  `);
+  await run('mergeWantlist("collector")');
+  await run('mergeWantlist("collector")');
+  assert.equal(run('shopping().wants.size'),4);
+  assert.equal(run('shopping().wants.get("r:11").max'),25.5);
+  assert.equal(run('shopping().wants.get("r:12").catno'),"CL12");
+  assert.deepEqual(Array.from(run('state.crateIds')),["owned"]);
+  assert.equal(run('state.discogsCollectionIds.length'),0);
+  assert.equal(run('Object.keys(state.importedAlbums).length'),0);
+  assert.deepEqual(recordedRequests.map(r=>JSON.parse(r.body).action),Array(4).fill("wantlist"));
+  const {evalInApp: again}=createClientHarness({initialStorage:Object.fromEntries(storage)});
+  assert.match(again('shopping().wantedTab=true;renderCrateView()'),/25.5/);
+  again('toggleWant(shopping().wants.get("r:13"))');
+  assert.equal(again('shopping().wants.size'),3);
+  assert.equal(again('state.username="other";shopping().wants.size'),0);
+});
+
+test("An interrupted Discogs wantlist import leaves no partial entries or lost edits", async () => {
+  const {evalInApp:run}=createClientHarness({fetchHandler:async (_,opts)=>{
+    if (JSON.parse(opts.body).page===2) return {status:403,ok:false,json:async()=>({error:"Private"})};
+    return {ok:true,json:async()=>({pagination:{pages:2},wants:[{basic_information:{id:7,title:"Test"}}]})};
+  }});
+  run('window.__ENDGROOVE_TEST_FAST_TIMERS__=true;toggleWant({title:"Saved",releaseId:"12"})');
+  await run('mergeWantlist("test")');
+  assert.deepEqual(Array.from(run("shopping().wants.keys()")),["r:12"]);
+  assert.match(run("shopping().notice"),/No changes/);
+  assert.equal(run("shopping().busy"),false);
+});
+
+test("The Discogs proxy reads wants by GET with paging and handles private lists",async () => {
+  const {default: handler}=await import("../netlify/functions/discogs.mjs");
+  const original=globalThis.fetch;
+  const calls=[];
+  try {
+    globalThis.fetch=async (url,options)=>{
+      calls.push({url,method:options.method || "GET",auth:options.headers.Authorization});
+      return calls.length===1 ? Response.json({pagination:{pages:3},wants:[{id:12}]}) : Response.json({}, {status:403});
+    };
+    const request=()=>new Request("https://osich--endgroove.netlify.app/.netlify/functions/discogs",{
+      method:"POST",body:JSON.stringify({username:"sample",action:"wantlist",page:2,perPage:1000,token:"mock"})
+    });
+    const data=await (await handler(request())).json();
+    assert.deepEqual(calls[0],{url:"https://api.discogs.com/users/sample/wants?per_page=100&page=2",method:"GET",auth:"Discogs token=mock"});
+    assert.equal(data.wants[0].id,12);
+    assert.equal(data.pagination.pages,3);
+    const denied=await handler(request());
+    assert.equal(denied.status,403);
+    assert.match((await denied.json()).error,/Wantlist is private/);
+  } finally { globalThis.fetch=original; }
+});
+
+test("Store mode compares the actual pressing, USD grade estimate and max without treating listings as sales", async () => {
+  const {evalInApp:run,recordedRequests}=createClientHarness({
+    fetchHandler: async ()=>({ok:true,json:async()=>({ok:true,checkedAt:Date.now(),discogs:{
+      releaseId:"32",salesHistory:{median:42},conditionPrices:{vgPlus:{value:25,currency:"USD"},vg:{value:12,currency:"EUR"}}
+    }})})
+  });
+  run(`
+    ALBUMS.mine={id:"mine",title:"Kind of Blue",artist:"Miles Davis",discogs:{releaseId:"32"}};
+    toggleWant(ALBUMS.mine);
+    setWantMax("r:32","35");
+    shopping().store=true;
+    state.selectedAlbumId="mine";state.activeTab="story";
+  `);
+  await run('loadAlbumPrices("mine")');
+  assert.equal(JSON.parse(recordedRequests[0].body).releaseId,"32");
+  const html = run('shopping().price="30";renderStoryView()');
+  assert.match(html,/29% below median/);
+  assert.match(html,/5.00 under/);
+  assert.match(html,/This pressing is on your wantlist/);
+  assert.match(run('shopping().grade="vgPlus";storeComparison(ALBUMS.mine)'),/20% above estimate/);
+  assert.match(run('shopping().grade="vg";storeComparison(ALBUMS.mine)'),/All grades/);
+  assert.doesNotMatch(run('state.albumPricesCache.mine.discogs.releaseId="33";storeComparison(ALBUMS.mine)'),/%/);
+  assert.doesNotMatch(run('state.albumPricesCache.mine.discogs={releaseId:"32",lowestPrice:"$15"};storeComparison(ALBUMS.mine)'),/%/);
+  assert.equal(run('positivePrice("-2")'),null);
+  assert.equal(run('positivePrice("0.003")'),null);
+  run("openFreshScanTab()");
+  assert.equal(run("shopping().store"),true);
+  assert.equal(run("state.cameraLive"),false);
+});
+
+test("Store mode flags possible wanted scans without quoting a guessed pressing or applying its limit", () => {
+  const {evalInApp:run}=createClientHarness();
+  const html=run(`
+    shopping().store=true;
+    toggleWant({title:"Record",artist:"Band",releaseId:77});
+    setWantMax("r:77","80");
+    selectLookupAlbum({id:"guess",title:"Record",artist:"Band",discogs:{releaseId:77}},true);
+    state.albumPricesCache.guess={discogs:{releaseId:"77",salesHistory:{median:55}}};
+    shopping().price="30";
+    renderStoryView()
+  `);
+  assert.match(html,/Possible wantlist match/);
+  assert.match(html,/Choose the exact pressing/);
+  assert.doesNotMatch(html,/below median|Your max/);
+  assert.match(run('renderFriendShelfAlbumCard({albumRatings:{}}, ALBUMS.guess)'),/data-want/);
+});
+
+test("Private shopping data stays off the synced shelf even after a wanted record is opened", async () => {
+  const {evalInApp:run,recordedRequests}=createClientHarness();
+  run(`
+    state.username="collector";
+    state.profilePublic=true;
+    ALBUMS.owned={id:"owned",title:"Saved LP",artist:"Test"};
+    state.importedAlbums.owned=ALBUMS.owned;
+    state.crateIds=["owned"];
+    shopping().store=true;
+    toggleWant({title:"Private LP",artist:"Artist",releaseId:"456",catno:"XYZ-31",year:"1975"});
+    setWantMax("r:456","123.45");
+    state.activeTab="crate"; shopping().wantedTab=true;
+    openShopItem(shopping().wants.get("r:456"));
+  `);
+  await run('pushCloudShelf("collector")');
+  const writes=recordedRequests.filter(r=>r.method==="POST" && r.url.includes("functions/shelf"));
+  assert.ok(writes.length);
+  for (const write of writes) {
+    assert.deepEqual(Object.keys(JSON.parse(write.body).importedAlbums), ["owned"]);
+    assert.doesNotMatch(write.body,/Private LP|123\.45|XYZ-31/);
+  }
+  assert.match(run("recentStrip()"),/1975 · XYZ-31/);
+  assert.equal(run("shopping().fromWanted"),true);
+});
+
+test("A release change on the same local ID gets new prices without bypassing the normal cache", async () => {
+  const {evalInApp:run,recordedRequests}=createClientHarness({fetchHandler:async(_,opts)=>({
+    ok:true, json:async()=>({ok:true,checkedAt:Date.now(),discogs:{releaseId:JSON.parse(opts.body).releaseId}})
+  })});
+  run('ALBUMS.local={id:"local",artist:"Test",title:"LP",discogs:{releaseId:10}}');
+  await run('loadAlbumPrices("local")');
+  await run('loadAlbumPrices("local")');
+  await run('ALBUMS.local.discogs.releaseId=20; loadAlbumPrices("local")');
+  assert.deepEqual(recordedRequests.map(r=>JSON.parse(r.body).releaseId),["10","20"]);
+});
