@@ -923,7 +923,8 @@ test("Scan header omits Point at a Vinyl caption and SHA-1 renders as a clickabl
   const { evalInApp } = createClientHarness();
   const initialScanHtml = evalInApp(`renderScanView()`);
   assert.ok(!initialScanHtml.includes("Point at a Vinyl"), "Scan header must not render Point at a Vinyl caption");
-  assert.ok(initialScanHtml.includes(">Endgroove</h1>"), "Scan header must render clean Endgroove heading");
+  assert.match(INDEX_HTML, /<header class="sa-mast">[\s\S]*?class="sa-brand">[\s\S]*?>Endgroove\s*<span id="camera-dot"/, "All views share the clean Endgroove masthead");
+  assert.match(initialScanHtml, /<h1>Record<br>lookup/, "The first screen identifies the Lookup function");
   assert.ok(!initialScanHtml.includes('id="copy-build-sha-btn"'), "SHA-1 copy button must be moved out of Scan view into Settings -> About");
   const initialSettingsHtml = evalInApp(`renderSettingsView()`);
   assert.ok(initialSettingsHtml.includes('id="copy-build-sha-btn"'), "Settings -> About must include clickable Copy SHA-1 button");
@@ -8496,4 +8497,97 @@ test("A release change on the same local ID gets new prices without bypassing th
   await run('loadAlbumPrices("local")');
   await run('ALBUMS.local.discogs.releaseId=20; loadAlbumPrices("local")');
   assert.deepEqual(recordedRequests.map(r=>JSON.parse(r.body).releaseId),["10","20"]);
+});
+
+test("Side A quick lookup submits once to the catalog and opens actionable search results", async t => {
+  const {ctx, evalInApp: run, elements, recordedRequests} = createClientHarness({
+    fetchHandler: async () => ({ok: true, json: async () => ({
+      results: [{title: "Kind of Blue", artist: "Miles Davis", releaseId: 32}]
+    })})
+  });
+  const lookup = t.mock.method(ctx, "searchCatalogManual");
+  let submit;
+  elements.get("manual-lookup-form").addEventListener = (type, fn) => {
+    if (type === "submit") submit = fn;
+  };
+  run("openFreshScanTab()");
+  const viewport = elements.get("app-viewport");
+  assert.match(viewport.innerHTML, /id="manual-lookup-form"/);
+  assert.doesNotMatch(viewport.innerHTML, /id="scan-search-panel"/);
+  elements.get("manual-lookup-input").value = "CL 1355";
+  submit({preventDefault() {}});
+  assert.equal(lookup.mock.callCount(), 1);
+  await lookup.mock.calls[0].result;
+  assert.equal(run("state.scanMode"), "search");
+  assert.equal(JSON.parse(recordedRequests[0].body).query, "CL 1355");
+  assert.match(viewport.innerHTML, /data-search-hit-idx="0"/);
+  assert.match(viewport.innerHTML, /Kind of Blue/);
+  assert.equal(viewport.innerHTML.match(/id="manual-lookup-input"/g).length, 1);
+});
+
+test("Side A lookup modes retain their controls and the Scan shortcut uses the camera fallback", () => {
+  const {ctx, evalInApp: run, elements} = createClientHarness();
+  const shortcut = {}, modes = {};
+  const clickButton = button => ({...button, addEventListener(type, fn) { if (type === "click") button.click = fn; }});
+  ctx.document.querySelector = selector => selector.endsWith("#scan-cover-start") ? clickButton(shortcut) : null;
+  ctx.document.querySelectorAll = selector => selector === ".scan-mode-btn"
+    ? Object.values(modes).map(clickButton) : [];
+  const viewport = elements.get("app-viewport");
+  run("openFreshScanTab()");
+  for (const [, scanMode] of viewport.innerHTML.matchAll(/data-scan-mode="(\w+)"/g)) modes[scanMode] = {dataset: {scanMode}};
+  const stage = elements.get("live-vf-stage");
+  stage.addEventListener = (type, fn) => { if (type === "click") stage.click = fn; };
+  let uploads = 0;
+  elements.get("photo-upload-input").click = () => uploads++;
+  run("render()");
+  assert.equal(viewport.innerHTML.match(/id="scan-cover-start"/g).length, 1);
+  shortcut.click();
+  assert.equal(uploads, 1);
+  for (const [mode, ids] of Object.entries({
+    cover: ["vf-scan-submodes", "scan-cover-start"], pressing: ["pressing-circle-reticle"],
+    barcode: ["barcode-reticle"], sound: ["sound-listen-btn"],
+    search: ["search-artist-input", "barcode-lookup-form"], upload: ["choose-file-audio-btn", "choose-photo-library-btn"]
+  })) {
+    modes[mode].click();
+    assert.equal(run("state.scanMode"), mode);
+    for (const id of ids) assert.ok(viewport.innerHTML.includes(`id="${id}"`), mode + " needs " + id);
+  }
+});
+
+test("Side A keeps a single working Store mode switch and marks the current tab after navigation", () => {
+  const {ctx, evalInApp: run, elements} = createClientHarness();
+  const tabs = Array.from(INDEX_HTML.matchAll(/data-tab="(\w+)"/g), ([, tab]) => ({
+    dataset: {tab}, classList: {toggle() {}}, setAttribute(key, value) { this[key] = value; }
+  }));
+  const toggle = {getAttribute() {}, addEventListener(type, fn) { if (type === "click") this.click = fn; }};
+  ctx.document.querySelectorAll = selector => selector === ".tab-btn" ? tabs : selector === "[data-store-switch]" ? [toggle] : [];
+  run("openFreshScanTab()");
+  toggle.click();
+  for (const tab of ["scan", "crate", "story", "social", "settings"]) {
+    run(`state.activeTab = "${tab}"; render()`);
+    assert.deepEqual(tabs.filter(b => b["aria-current"] === "page").map(b => b.dataset.tab), [tab]);
+    assert.match(elements.get("sa-store").innerHTML, /data-store-switch[^>]*aria-pressed="true"/);
+    assert.doesNotMatch(elements.get("app-viewport").innerHTML, /data-store-switch/);
+  }
+  toggle.click();
+  assert.equal(run("shopping().store"), false);
+  assert.match(elements.get("sa-store").innerHTML, /aria-pressed="false"/);
+});
+
+test("Side A includes local styles, typefaces and artwork in both offline bundles", () => {
+  const worker = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  const android = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
+  const assets = new Set(Array.from(INDEX_HTML.matchAll(/(?:href|src)="(side-a\/[^"]+)"/g), m => m[1]));
+  for (const file of Array.from(assets).filter(name => name.endsWith(".css"))) {
+    const css = fs.readFileSync(path.join(ROOT, file), "utf8");
+    for (const [, font] of css.matchAll(/url\(["']?([^"')]+\.ttf)["']?\)/g)) {
+      assets.add(path.posix.join(path.posix.dirname(file), font));
+    }
+  }
+  assert.ok([...assets].some(name => name.endsWith(".ttf")));
+  for (const file of assets) {
+    assert.ok(fs.statSync(path.join(ROOT, file)).size > 0, file);
+    assert.ok(worker.includes('"/' + file + '"'), file + " should be cached by the service worker");
+  }
+  assert.match(android, /from\(rootProject\.file\('\.\.\/side-a'\)\)\s*\{\s*into 'side-a'/);
 });
