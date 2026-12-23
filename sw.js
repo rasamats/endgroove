@@ -1,10 +1,14 @@
 // Lightweight network-first service worker for Android PWA installability & offline shell resilience
-const CACHE_NAME = "endgroove-shell-v2";
+const CACHE_NAME = "endgroove-shell-v3";
 const SHELL_ASSETS = [
   "/manifest.json", "/icon-192.png", "/icon-512.png",
   "/side-a/eg.svg", "/side-a/SpaceGrotesk_400Regular.ttf",
   "/side-a/SpaceGrotesk_700Bold.ttf", "/side-a/DMMono_400Regular.ttf",
-  "/side-a/base.css", "/side-a/lookup.css", "/side-a/record.css", "/side-a/shelf.css", "/side-a/more.css"
+  "/side-a/base.css", "/side-a/lookup.css", "/side-a/record.css", "/side-a/shelf.css", "/side-a/more.css",
+  "/side-a/navigation.css", "/side-a/navigation.js",
+  "/side-a/discovery.css", "/side-a/discovery.js",
+  "/side-a/social.css", "/side-a/social.js",
+  "/side-a/album.css", "/side-a/album.js"
 ];
 
 self.addEventListener("install", (event) => {

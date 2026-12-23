@@ -608,6 +608,10 @@
   <link rel="stylesheet" href="side-a/record.css">
   <link rel="stylesheet" href="side-a/shelf.css">
   <link rel="stylesheet" href="side-a/more.css">
+  <link rel="stylesheet" href="side-a/navigation.css">
+  <link rel="stylesheet" href="side-a/discovery.css">
+  <link rel="stylesheet" href="side-a/social.css">
+  <link rel="stylesheet" href="side-a/album.css">
 </head>
 <body class="side-a">
   <div class="phone-shell">
@@ -650,7 +654,7 @@
     </div>
 
     <!-- Single navigation row, docked to the bottom on phones. -->
-    <nav class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
+    <nav aria-label="Endgroove" class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="disc-3" class="w-5 h-5"></i>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabStory">Record</span>
@@ -678,8 +682,19 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.25";
+    const APP_VERSION = "0.1.26";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.26",
+        date: "2026-12-23",
+        notes: [
+          "The glass navigation bar shrinks as you browse. Tap the active tab to jump to the top, then tap again to return.",
+          "Go back to the same album row. Hold a cover for shortcuts, or move across the vinyl to catch the light.",
+          "Keep the album in view while you scroll, compare pressings, and tap a catalog number to copy it.",
+          "See matches as you search, remove filters in one tap, and watch the remaining budget change in Store mode.",
+          "Expand public collector initials to see pressing matches. Shared spins show when someone is playing a record."
+        ]
+      },
       {
         version: "0.1.25",
         date: "2026-12-23",
@@ -1769,7 +1784,7 @@
         <div class="flex items-center justify-between mb-2"><h2 class="text-sm font-bold text-white">Recently viewed</h2>
           <button type="button" id="clear-recent" class="text-zinc-400 text-xs py-1 pl-3">Clear history</button></div>
         <div id="recent-records" class="sa-recents" data-no-swipe>
-          ${recent.map((a,i) => `<button type="button" data-recent="${i}" class="sa-recent">
+          ${recent.map((a,i) => `<button type="button" data-recent="${i}" data-recent-key="${escapeHtml(a.key)}" class="sa-recent">
             <span class="sa-thumb"><img src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}" loading="lazy" alt=""></span>
             <span class="sa-recent-info">
             <span class="block mt-1.5 truncate text-[11px] font-semibold text-white">${escapeHtml(a.title)}</span>
@@ -1803,8 +1818,8 @@
           <div class="flex items-center gap-2">
             <button type="button" data-wanted-open="${escapeHtml(a.key)}" class="sa-record-link">
               <span class="sa-record-cover"><img src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}" loading="lazy" alt=""></span>
-              <span class="sa-record-copy"><strong class="eg-title">${escapeHtml(a.title)}</strong>
-              <span class="sa-record-artist">${escapeHtml(a.artist)}</span>
+              <span class="sa-record-copy"><strong class="eg-title">${searchMatchHtml(a.title,query)}</strong>
+              <span class="sa-record-artist">${searchMatchHtml(a.artist,query)}</span>
               <span class="sa-record-meta">${escapeHtml([a.year,a.label,a.catno].filter(Boolean).join(" · "))}</span>
               ${a.pressingUnconfirmed ? '<span class="block text-xs text-amber-300">Check pressing</span>' : ''}
               ${renderShelfMatch(match(a))}</span>
@@ -1903,12 +1918,21 @@
         limit = priceColumn("Your max", max);
         if (ask) limit += `<strong class="sa-rec-limit">${ask === max ? "At limit" : usd(Math.abs(ask - max)) + (ask > max ? " over" : " under") + " your limit"}</strong>`;
       }
-      return limit + reference + lines.map(line => `<p>${escapeHtml(line)}</p>`).join("");
+      return limit + reference + lines.map(line =>
+        `<p${line.includes("%") ? ' data-price-percent' : ''}>${escapeHtml(line)}</p>`).join("");
     }
 
     // Public ownership is queried only when someone opens this record's panel.
     // Keep it out of persisted user data and discard it on record/account changes.
     let ownerLookup = null;
+
+    function ownerInitials(owner) {
+      const words = owner.nickname.trim().split(/\s+/).filter(Boolean);
+      const chars = words.length > 1
+        ? [...words[0]][0] + [...words[words.length - 1]][0]
+        : [...(words[0] || owner.username)].slice(0, 2).join("");
+      return escapeHtml(chars.toUpperCase());
+    }
 
     function renderOwnerRows(lookup) {
       if (!lookup) return "";
@@ -1921,10 +1945,16 @@
         : lookup.busy || lookup.error ? "" : lookup.cursor ? "No matches so far." : "No other public shelves list this album yet.";
       const status = lookup.busy ? "Checking public shelves…" : lookup.error;
       return `<div class="sa-owner-copy" role="status">
-          ${summary ? `<span>${summary}</span>` : ""}
+          ${summary && !count ? `<span>${summary}</span>` : ""}
           ${status ? `<span>${status}</span>` : ""}
         </div>
-        ${count ? `<ul class="sa-owner-list">${rows.map(o => `
+        ${count ? `<button type="button" class="sa-owner-stack" data-owner-stack aria-controls="public-owner-list" aria-expanded="${!!lookup.expanded}">
+          <span class="sa-owner-faces" aria-hidden="true">${rows.slice(0, 4).map(o =>
+            `<b>${ownerInitials(o)}</b>`).join("")}</span>
+          <span>${summary}</span>
+          <span class="sa-owner-chevron" aria-hidden="true"></span>
+        </button>
+        <ul class="sa-owner-list" id="public-owner-list" ${lookup.expanded ? "" : "hidden"}>${rows.map(o => `
           <li><button type="button" data-owner="${escapeHtml(o.username)}" aria-label="Open @${escapeHtml(o.username)}’s public shelf">
             <span class="sa-owner-name"><strong>${escapeHtml(o.nickname)}</strong><small>@${escapeHtml(o.username)}</small></span>
             <span class="sa-owner-kind ${o.kind === "exact" ? "is-exact" : ""}">${o.kind === "exact" ? "Same pressing" : "Same album"}</span>
@@ -2009,9 +2039,38 @@
       document.getElementById("album-owners")?.addEventListener("click", e => {
         const button = e.target.closest("button");
         if (!button || !ownerLookup) return;
+        if (button.hasAttribute("data-owner-stack")) {
+          ownerLookup.expanded = !ownerLookup.expanded;
+          button.setAttribute("aria-expanded", String(ownerLookup.expanded));
+          document.getElementById("public-owner-list").hidden = !ownerLookup.expanded;
+          return;
+        }
         if (button.hasAttribute("data-owner-more")) return loadAlbumOwners(true);
         if (ownerLookup.owners.has(button.dataset.owner)) openPublicUserProfile(button.dataset.owner, ownerLookup);
       });
+    }
+
+    function catalogControl(number, primary = false) {
+      const value = String(number || "").trim();
+      if (!value || /^(?:—|-|none|unknown|n\/a|LP)$/i.test(value)) return escapeHtml(value || "—");
+      const cat = escapeHtml(value);
+      return `<button type="button"${primary ? ' id="copy-cat-btn"' : ""} data-copy-catalog="${cat}" title="Copy catalog number" aria-label="Copy catalog number ${cat}">
+        <span>${cat}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 7h10v10H7zM3 13V3h10"/><path d="M3 10l5 5 9-10"/>
+        </svg></button>`;
+    }
+
+    function searchOtherPressings(album) {
+      state.activeTab = "scan";
+      state.scanMode = "search";
+      state.manualLookupQuery = album.title;
+      state.searchArtist = album.artist;
+      state.barcodeQuery = state.searchYear = state.searchGenre = state.searchLabel = state.searchCountry = "";
+      searchCatalogManual(album.title);
+    }
+
+    function comparePressingsButton() {
+      return '<button type="button" id="compare-pressings-btn" aria-controls="eg-compare" aria-expanded="false">Compare pressings</button>';
     }
 
     function renderStore(a) {
@@ -2028,9 +2087,9 @@
               <button id="store-next"><i data-lucide="scan-line"></i>Scan next</button>
             </div>
             <div class="sa-rec-release">
-              ${sideASleeve(`<img class="w-full aspect-square object-cover" alt="" src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}">`)}
+              ${sideASleeve(`<button type="button" id="store-cover-actions" aria-label="Quick actions for ${escapeHtml(a.title)}" aria-haspopup="dialog" class="block w-full"><img class="w-full aspect-square object-cover" alt="" src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}"></button>`)}
               <div class="sa-rec-info">
-                <p class="sa-rec-catalog">${escapeHtml([a.label, a.catalogNo].filter(v => v && v !== "—").join("  /  "))}</p>
+                <p class="sa-rec-catalog">${a.label && a.label !== "—" ? `<span>${escapeHtml(a.label)}</span>` : ""}${catalogControl(a.catalogNo || a.pressing?.catalog, true)}</p>
                 <h1 class="${a.title?.length > 18 ? 'sa-rec-long' : ''}">${escapeHtml(a.title)}</h1>
                 <p class="sa-rec-by">${escapeHtml([a.artist, a.year].filter(v => v && v !== "—").join(" · "))}</p>
                 <p class="sa-rec-format">${escapeHtml([a.pressing?.country, a.pressing?.editionName || a.genre].filter(v => v && v !== "—").join(" · "))}</p>
@@ -2064,9 +2123,10 @@
             ${release && !guess ? `<a href="https://www.discogs.com/sell/history/${release}" target="_blank" rel="noopener noreferrer">View Discogs sales ↗</a>` : ''}
           </section>
           <div class="sa-rec-links">
-            <button id="compare-pressings-btn">Compare pressings</button>
+            ${comparePressingsButton()}
             <button id="store-details">Full record →</button>
           </div>
+          <section hidden id="eg-compare" aria-label="Pressing comparison"></section>
         </div>
       </div>`;
     }
@@ -2141,7 +2201,13 @@
         s.details = true; top(); render();
         if (current?.isDiscogsImport && !current.storyLoaded) loadFullStoryForAlbum(current.id);
       });
-      const updatePrice = () => { if (current) el("store-comparison").innerHTML = storeComparison(current); };
+      const updatePrice = () => {
+        const target = el("store-comparison");
+        if (!current || !target) return;
+        const html = storeComparison(current);
+        if (window.egDiscovery) window.egDiscovery.refreshPrices(target, html);
+        else target.innerHTML = html;
+      };
       on("store-price","input",e => { s.price = e.target.value; updatePrice(); });
       on("store-grade","change",e => { s.grade = e.target.value; updatePrice(); });
     }
@@ -4593,9 +4659,40 @@
         if (artistInp) artistInp.value = meta.artist;
       }
       hideAutocompleteDropdown(field);
+      const chips = document.getElementById("lookup-chips");
+      if (chips) chips.innerHTML = lookupChips();
     }
 
-    function renderAutocompleteDropdown(field, items) {
+    // Match on the original text and escape each slice before adding markup.
+    // A combined query like "Miles Blue" can match across artist and title.
+    function searchMatchHtml(value, query) {
+      const text = String(value ?? "");
+      const words = String(query || "").trim().split(/\s+/).filter(Boolean).slice(0, 12);
+      if (!words.length || words.some(w => w.length > 150)) return escapeHtml(text);
+      const pattern = words.sort((a,b) => b.length - a.length)
+        .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+      return text.split(new RegExp("(" + pattern + ")", "giu"))
+        .map((part, i) => i % 2 ? '<mark class="sa-hit">' + escapeHtml(part) + '</mark>' : escapeHtml(part))
+        .join("");
+    }
+
+    const lookupFilterLabels = {
+      searchArtist: "Artist", searchYear: "Year", searchGenre: "Genre",
+      searchLabel: "Label", searchCountry: "Country"
+    };
+
+    function filterChip(key, label, value) {
+      if (!value) return "";
+      return `<button type="button" data-clear-filter="${key}" aria-label="Remove ${label} filter, ${escapeHtml(value)}">
+        <span>${escapeHtml(value)}</span><b aria-hidden="true">×</b></button>`;
+    }
+
+    function lookupChips() {
+      return Object.entries(lookupFilterLabels).map(([key,label]) =>
+        filterChip(key, label, String(state[key] ?? "").trim())).join("");
+    }
+
+    function renderAutocompleteDropdown(field, items, query = "") {
       const dd = document.getElementById(`ac-dropdown-${field}`);
       if (!dd) return;
       if (!items || items.length === 0) {
@@ -4608,12 +4705,12 @@
         <button
           type="button"
           data-ac-field="${field}"
-          data-ac-value="${String(item.value).replace(/"/g, '&quot;')}"
-          data-ac-artist="${String(item.artist || '').replace(/"/g, '&quot;')}"
+          data-ac-value="${escapeHtml(item.value)}"
+          data-ac-artist="${escapeHtml(item.artist)}"
           class="ac-option w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition text-xs text-zinc-100 border-b border-zinc-800/60 last:border-b-0 ${idx === activeIdx ? 'ac-active' : ''}"
         >
-          <span class="font-medium truncate">${item.value}</span>
-          ${item.sublabel ? `<span class="ac-sublabel text-[10px] text-zinc-400 truncate max-w-[50%] shrink-0">${item.sublabel}</span>` : ''}
+          <span class="font-medium truncate">${searchMatchHtml(item.value, query)}</span>
+          ${item.sublabel ? `<span class="ac-sublabel text-[10px] text-zinc-400 truncate max-w-[50%] shrink-0">${searchMatchHtml(item.sublabel, query)}</span>` : ''}
         </button>
       `).join("");
       dd.classList.remove("hidden");
@@ -4631,7 +4728,7 @@
       const cacheKey = `${field}:${String(query || "").trim().toLowerCase()}`;
       const cachedRemote = autocompleteCache.get(cacheKey) || [];
       autocompleteActiveIdx[field] = -1;
-      renderAutocompleteDropdown(field, mergeAutocompleteLists(localItems, cachedRemote));
+      renderAutocompleteDropdown(field, mergeAutocompleteLists(localItems, cachedRemote), query);
 
       const q = String(query || "").trim();
       if (!["query", "artist", "label"].includes(field) || q.length < 2 || !canCallCloudApi()) return;
@@ -4651,7 +4748,7 @@
             autocompleteCache.set(cacheKey, data.suggestions);
             const curVal = field === "query" ? state.manualLookupQuery : (field === "artist" ? state.searchArtist : state.searchLabel);
             if (String(curVal || "").trim().toLowerCase() === q.toLowerCase()) {
-              renderAutocompleteDropdown(field, mergeAutocompleteLists(getLocalAutocompleteSuggestions(field, q), data.suggestions));
+              renderAutocompleteDropdown(field, mergeAutocompleteLists(getLocalAutocompleteSuggestions(field, q), data.suggestions), q);
             }
           }
         } catch (e) {}
@@ -5128,13 +5225,33 @@
 
     function copyText(str, label) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(str).then(() => {
+        return navigator.clipboard.writeText(str).then(() => {
           showToast(label || "Copied to clipboard");
+          return true;
         }).catch(() => fallbackCopy(str, label));
-      } else {
-        fallbackCopy(str, label);
       }
+      return fallbackCopy(str, label);
     }
+
+    // Delegate once. A comparison can introduce catalog buttons after the main render.
+    document.getElementById("app-viewport")?.addEventListener("click", async (event) => {
+      const button = event.target.closest?.("[data-copy-catalog]");
+      if (!button) return;
+      const value = button.dataset.copyCatalog;
+      const copied = await copyText(value, `Copied catalog # ${value}`);
+      if (!button.isConnected) return;
+      if (!copied) {
+        showToast("Couldn’t copy. Select the catalog number to copy it manually.");
+        return;
+      }
+      clearTimeout(button.catalogReset);
+      button.classList.add("eg-copied");
+      button.setAttribute("aria-label", "Copied " + value);
+      button.catalogReset = setTimeout(() => {
+        button.classList.remove("eg-copied");
+        button.setAttribute("aria-label", "Copy catalog number " + value);
+      }, 1800);
+    });
 
     function fallbackCopy(str, label) {
       const ta = document.createElement("textarea");
@@ -5387,10 +5504,12 @@
       state.lastLookupWasScan = fromScan;
     }
 
-    function openSearchedAlbum(hit) {
+    // A quick action can use the same record without opening the detail view
+    // or attaching an unrelated scan photo.
+    function albumFromSearchHit(hit, photo = "") {
       const relId = discogsReleaseNumber(hit.releaseId);
       const id = relId ? `discogs-${relId}` : (hit.id || `scan-${Date.now()}`);
-      const albumObj = {
+      return {
         id,
         title: hit.title || "Untitled",
         artist: hit.artist || "Unknown Artist",
@@ -5398,7 +5517,7 @@
         label: hit.label || "Vinyl LP",
         catalogNo: hit.catno || (relId ? `r${relId}` : "LP"),
         genre: hit.genre || "Vinyl",
-        cover: hit.cover || state.customPhotoUrl || VINYL_FALLBACK_SVG,
+        cover: hit.cover || photo || VINYL_FALLBACK_SVG,
         accent: "#f59e0b",
         tagline: `${hit.format || "Vinyl, LP"} · ${hit.label || "Discogs"} (${hit.year || ""})`,
         story: `Matched via Endgroove catalog search (${hit.artist} — ${hit.title}, ${hit.year || "edition"}). ${hit.label ? `Issued on ${hit.label}${hit.catno ? ` (${hit.catno})` : ""}.` : ""} Open the Discogs release below for full matrix/runout notes, pressing history, and live vinyl listings.`,
@@ -5443,6 +5562,10 @@
         },
         isDiscogsImport: true
       };
+    }
+
+    function openSearchedAlbum(hit) {
+      const albumObj = albumFromSearchHit(hit, state.customPhotoUrl);
       selectLookupAlbum(albumObj, !!hit.pressingUnconfirmed);
       state.lastSearchHit = hit;
       state.showManualLookup = false;
@@ -5821,6 +5944,7 @@
 
     function openAlbumStory(albumId) {
       if (!albumId || !ALBUMS[albumId]) return;
+      window.egNavigation?.rememberRow(albumId);
       if (state.activeTab === "crate") {
         state.lastScanMatch = null;
         if (!shopping().wantedTab) state.lastLookupWasScan = false;
@@ -9012,6 +9136,18 @@
       }
     }
 
+    // A spin is a timestamped post, not a connection to a turntable.
+    const LIVE_SPIN_MS = 30 * 60 * 1000;
+
+    function spinBadgeHtml(timestamp, now = Date.now()) {
+      const age = now - timestamp;
+      const live = age >= 0 && age <= LIVE_SPIN_MS;
+      const label = live ? "Now playing" : age > LIVE_SPIN_MS && age < 2 * LIVE_SPIN_MS
+        ? "Just played" : formatRelativeTime(timestamp);
+      return `<span class="sa-spin-badge${live ? ' is-live' : ''}" title="Shared ${escapeHtml(formatRelativeTime(timestamp))}">${live
+        ? '<span class="sa-equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' : ''}${label}</span>`;
+    }
+
     function getHotFollowedRecords(nowMs = Date.now()) {
       const followedSet = new Set(
         (Array.isArray(state.following) ? state.following : [])
@@ -9021,11 +9157,10 @@
       if (followedSet.size === 0) return [];
 
       const recentWindowMs = 7 * 24 * 60 * 60 * 1000;
-      const liveWindowMs = 30 * 60 * 1000;
       const clearedCutoff = Math.max(0, Number(state.feedClearedAt) || 0);
       const spins = (Array.isArray(state.recentSpins) ? state.recentSpins : [])
         .filter(s => s && s.albumTitle && followedSet.has(String(s.username || "").trim().toLowerCase()))
-        .filter(s => (nowMs - Number(s.spunAt || 0)) <= recentWindowMs)
+        .filter(s => Number(s.spunAt) > 0 && Number(s.spunAt) <= nowMs && nowMs - Number(s.spunAt) <= recentWindowMs)
         .filter(s => clearedCutoff <= 0 || Number(s.spunAt || 0) > clearedCutoff);
 
       const byAlbum = new Map();
@@ -9076,7 +9211,7 @@
         spinCount: item.spinCount,
         listenerCount: item.listeners.length,
         listeners: item.listeners.sort((a, b) => b.spunAt - a.spunAt),
-        isLive: (nowMs - item.latestSpunAt) <= liveWindowMs
+        isLive: (nowMs - item.latestSpunAt) <= LIVE_SPIN_MS
       }));
 
       items.sort((a, b) => {
@@ -10717,20 +10852,23 @@
                 <!-- Keyword / Album Title / Catalog # -->
                 <div class="relative">
                   <label for="manual-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Album, Keyword, Catalog # or Barcode</label>
-                  <input id="manual-lookup-input" data-ac-input="query" type="text" autocomplete="off" value="${(state.manualLookupQuery || '').replace(/"/g, '&quot;')}" placeholder="e.g. Kind of Blue, CL 1355, Blue Train..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <input id="manual-lookup-input" data-ac-input="query" type="text" autocomplete="off" value="${escapeHtml(state.manualLookupQuery)}" placeholder="e.g. Kind of Blue, CL 1355, Blue Train..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   <div id="ac-dropdown-query" role="listbox" aria-label="Album suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-48 overflow-y-auto"></div>
                 </div>
 
+                <details id="lookup-filters" class="space-y-2.5" ${!state.manualLookupBusy &&
+                  (!state.manualLookupResults.length && !state.manualLookupNotice || document.getElementById("lookup-filters")?.open) ? "open" : ""}>
+                <summary>Filters</summary>
                 <!-- Artist & Year Row -->
                 <div class="grid grid-cols-3 gap-2">
                   <div class="col-span-2 relative">
                     <label for="search-artist-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Artist</label>
-                    <input id="search-artist-input" data-ac-input="artist" type="text" autocomplete="off" value="${(state.searchArtist || '').replace(/"/g, '&quot;')}" placeholder="e.g. Miles Davis, The Specials" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="search-artist-input" data-ac-input="artist" type="text" autocomplete="off" value="${escapeHtml(state.searchArtist)}" placeholder="e.g. Miles Davis, The Specials" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <div id="ac-dropdown-artist" role="listbox" aria-label="Artist suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-48 overflow-y-auto"></div>
                   </div>
                   <div class="relative">
                     <label for="search-year-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Year</label>
-                    <input id="search-year-input" data-ac-input="year" type="text" inputmode="numeric" autocomplete="off" value="${(state.searchYear || '').replace(/"/g, '&quot;')}" placeholder="1959" class="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="search-year-input" data-ac-input="year" type="text" inputmode="numeric" autocomplete="off" value="${escapeHtml(state.searchYear)}" placeholder="1959" class="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <div id="ac-dropdown-year" role="listbox" aria-label="Year suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-44 overflow-y-auto"></div>
                   </div>
                 </div>
@@ -10739,12 +10877,12 @@
                 <div class="grid grid-cols-2 gap-2">
                   <div class="relative">
                     <label for="search-genre-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Genre / Style</label>
-                    <input id="search-genre-input" data-ac-input="genre" type="text" autocomplete="off" value="${(state.searchGenre || '').replace(/"/g, '&quot;')}" placeholder="Bebop, Funk, Ska..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="search-genre-input" data-ac-input="genre" type="text" autocomplete="off" value="${escapeHtml(state.searchGenre)}" placeholder="Bebop, Funk, Ska..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <div id="ac-dropdown-genre" role="listbox" aria-label="Genre suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-48 overflow-y-auto"></div>
                   </div>
                   <div class="relative">
                     <label for="search-label-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Label</label>
-                    <input id="search-label-input" data-ac-input="label" type="text" autocomplete="off" value="${(state.searchLabel || '').replace(/"/g, '&quot;')}" placeholder="Blue Note, Impulse!..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="search-label-input" data-ac-input="label" type="text" autocomplete="off" value="${escapeHtml(state.searchLabel)}" placeholder="Blue Note, Impulse!..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <div id="ac-dropdown-label" role="listbox" aria-label="Label suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-48 overflow-y-auto"></div>
                   </div>
                 </div>
@@ -10757,13 +10895,17 @@
                   }).join('')}
                 </div>
 
-                <!-- Country (Optional) + Submit -->
+                <!-- Country (Optional) -->
                 <div class="flex items-end gap-2 pt-1">
                   <div class="flex-1 relative">
                     <label for="search-country-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Country (optional)</label>
-                    <input id="search-country-input" data-ac-input="country" type="text" autocomplete="off" value="${(state.searchCountry || '').replace(/"/g, '&quot;')}" placeholder="US, UK, Japan, Jamaica..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <input id="search-country-input" data-ac-input="country" type="text" autocomplete="off" value="${escapeHtml(state.searchCountry)}" placeholder="US, UK, Japan, Jamaica..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <div id="ac-dropdown-country" role="listbox" aria-label="Country suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-44 overflow-y-auto"></div>
                   </div>
+                </div>
+                </details>
+                <div class="sa-filter-actions">
+                  <div class="sa-filter-chips" id="lookup-chips">${lookupChips()}</div>
                   <button type="submit" id="rich-search-submit-btn" ${state.manualLookupBusy ? 'disabled' : ''} class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 shadow-sm transition">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
                     <span>${state.manualLookupBusy ? t('searching') : t('findVinyl')}</span>
@@ -10785,15 +10927,15 @@
               ` : state.manualLookupResults.length > 0 ? `
                 <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
                   <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} ${state.manualLookupResults.length === 1 ? "match" : "matches"} · Tap to view record</p>
-                  <div class="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
+                  <div id="lookup-result-list" class="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
                     ${state.manualLookupResults.map((hit, idx) => `
                     <div class="flex items-center gap-1.5">
                       <button type="button" data-search-hit-idx="${idx}" ${state.lastSearchHit === hit ? 'data-last-result' : ''} class="manual-hit-btn min-w-0 flex-1 flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
                         <img src="${escapeHtml(hit.cover || VINYL_FALLBACK_SVG)}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-800" />
                         <div class="min-w-0 flex-1">
-                          <p class="text-xs font-semibold text-white truncate">${escapeHtml(hit.title)}</p>
-                          <p class="text-[10.5px] text-zinc-300 truncate">${escapeHtml(hit.artist)}</p>
-                          <p class="text-[10px] text-zinc-400 truncate">${escapeHtml([hit.year && hit.year !== 'Unknown' ? hit.year : '', hit.label, hit.catno, hit.country].filter(Boolean).join(' · '))}</p>
+                          <p class="text-xs font-semibold text-white truncate">${searchMatchHtml(hit.title, state.manualLookupQuery)}</p>
+                          <p class="text-[10.5px] text-zinc-300 truncate">${searchMatchHtml(hit.artist, [state.manualLookupQuery,state.searchArtist].join(" "))}</p>
+                          <p class="text-[10px] text-zinc-400 truncate">${searchMatchHtml([hit.year && hit.year !== 'Unknown' ? hit.year : '', hit.label, hit.catno, hit.country].filter(Boolean).join(' · '), [state.manualLookupQuery,state.searchYear,state.searchLabel,state.searchCountry].join(" "))}</p>
                           ${renderShelfMatch(lookupShelf(hit))}
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
@@ -11545,7 +11687,7 @@
                 ` : ''}
                 <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Catalog #</p>
-                  <p class="text-xs text-zinc-100 font-mono mt-0.5">${(album.pressing && album.pressing.catalog) || album.catalogNo || '—'}</p>
+                  <p class="text-xs text-zinc-100 font-mono mt-0.5">${catalogControl(album.pressing?.catalog || album.catalogNo)}</p>
                 </div>
                 <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Origin</p>
@@ -11564,6 +11706,9 @@
                   </div>
                 ` : ''}
               </div>
+              ${!scanMatch ? `<div class="eg-pressing-control">${comparePressingsButton()}
+                <section hidden id="eg-compare" aria-label="Pressing comparison"></section>
+              </div>` : ""}
             </div>
 
             <!-- Latest Vinyl Prices: Discogs Offerings, eBay, Amazon & Major Retailers -->
@@ -11661,7 +11806,7 @@
                 </div>
                 <div class="flex justify-between gap-3">
                   <span class="text-zinc-500">Catalog #</span>
-                  <span class="text-zinc-200 font-mono">${album.pressing.catalog}</span>
+                  <span class="text-zinc-200 font-mono">${catalogControl(album.pressing.catalog)}</span>
                 </div>
                 <div class="flex justify-between gap-3">
                   <span class="text-zinc-500">Origin</span>
@@ -11810,7 +11955,7 @@
                   <div class="sa-rec-catalog">
                     <span>${escapeHtml(album.label)}</span>
                     <span aria-hidden="true">/</span>
-                    <button type="button" id="copy-cat-btn" title="Copy catalog number">${escapeHtml(album.catalogNo)} <i data-lucide="copy"></i></button>
+                    ${catalogControl(rawSelected.catalogNo || album.pressing?.catalog, true)}
                   </div>
                   <h1 class="${album.title?.length > 18 ? 'sa-rec-long' : ''}">
                     <a href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="eg-title">${escapeHtml(album.title)}</a>
@@ -11821,7 +11966,7 @@
                   <p class="sa-rec-format">${escapeHtml([album.pressing?.country, album.genre].filter(v => v && v !== "—").join(" · "))}</p>
                   <div class="sa-rec-actions">
                     ${scanMatch ? `
-                      <button type="button" id="compare-pressings-btn">Compare pressings</button>
+                      ${comparePressingsButton()}
                     ` : `
                       <button type="button" id="save-crate-btn" aria-pressed="${inCrate}">
                         <i data-lucide="${inCrate ? 'check' : 'plus'}"></i>
@@ -11835,6 +11980,7 @@
             </div>
           </div>
 
+          ${scanMatch ? '<section hidden class="sa-view" id="eg-compare" aria-label="Pressing comparison"></section>' : ""}
           ${renderAlbumOwners()}
           <div class="sa-view sa-rec-tools">
             <div class="sa-rec-status">
@@ -12544,11 +12690,11 @@
           <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn sa-record-link">
             <span class="sa-record-cover"><img src="${escapeHtml(album.cover || VINYL_FALLBACK_SVG)}" alt="" loading="lazy" decoding="async"></span>
             <span class="sa-record-copy">
-              <strong class="eg-title">${escapeHtml(album.title)}</strong>
-              <span class="eg-title sa-record-artist">${escapeHtml(album.artist)}</span>
-              ${metaBits ? `<span class="sa-record-meta">${escapeHtml(metaBits)}</span>` : ''}
+              <strong class="eg-title">${searchMatchHtml(album.title,state.crateQuery)}</strong>
+              <span class="eg-title sa-record-artist">${searchMatchHtml(album.artist,state.crateQuery)}</span>
+              ${metaBits ? `<span class="sa-record-meta">${searchMatchHtml(metaBits,state.crateQuery)}</span>` : ''}
               <span class="sa-record-flags">
-                ${album.catalogNo ? `<span class="sa-record-meta">${escapeHtml(album.catalogNo)}</span>` : ''}
+                ${album.catalogNo ? `<span class="sa-record-meta">${searchMatchHtml(album.catalogNo,state.crateQuery)}</span>` : ''}
                 ${state.crateSortBy === 'audiophile' && album.ratings && album.ratings.audiophile && album.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9.5px] font-semibold">Audiophile ${Number(album.ratings.audiophile.score).toFixed(1)}</span>` : ''}
                 ${state.crateSortBy === 'historic' && album.ratings && album.ratings.historic && album.ratings.historic.score != null ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9.5px] font-semibold">Historic ${Number(album.ratings.historic.score).toFixed(1)}</span>` : ''}
                 <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
@@ -12837,6 +12983,21 @@
       }
     }
 
+    const shelfFilterLabels = {
+      activeCrateFilter: "Crate", crateGenreFilter: "Genre",
+      crateLabelFilter: "Label", crateDiscogsFilter: "Discogs"
+    };
+
+    function shelfChips(activeCrateObj) {
+      return Object.entries(shelfFilterLabels).map(([key,label]) => {
+        const value = state[key];
+        if (!value || value === "all") return "";
+        if (key === "activeCrateFilter") return filterChip(key, label, activeCrateObj?.name || "Uncrated");
+        if (key === "crateDiscogsFilter") return filterChip(key, label, value === "synced" ? "In Discogs" : "Not in Discogs");
+        return filterChip(key, label, value);
+      }).join("");
+    }
+
     function renderCrateView() {
       if (shopping().wantedTab) return renderWanted();
       const activeCrateObj = (state.activeCrateFilter !== "all" && state.activeCrateFilter !== "uncrated")
@@ -12941,7 +13102,7 @@
               <input
                 id="crate-search-input" aria-label="Search your shelf"
                 type="text"
-                value="${state.crateQuery.replace(/"/g, '&quot;')}"
+                value="${escapeHtml(state.crateQuery)}"
                 placeholder="Search artist, album, label, genre, year, crate, cat #…"
                 class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
               />
@@ -13120,11 +13281,11 @@
                     <div class="grid grid-cols-3 gap-1.5">
                       <select id="shelf-genre-filter" aria-label="Filter by genre" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                         <option value="all" ${state.crateGenreFilter === 'all' ? 'selected' : ''}>All Genres</option>
-                        ${availableGenres.map(g => `<option value="${g.replace(/"/g, '&quot;')}" ${state.crateGenreFilter.toLowerCase() === g.toLowerCase() ? 'selected' : ''}>${g}</option>`).join('')}
+                        ${availableGenres.map(g => `<option value="${escapeHtml(g)}" ${state.crateGenreFilter.toLowerCase() === g.toLowerCase() ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
                       </select>
                       <select id="shelf-label-filter" aria-label="Filter by recording company" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                         <option value="all" ${state.crateLabelFilter === 'all' ? 'selected' : ''}>All Labels</option>
-                        ${availableLabels.map(l => `<option value="${l.replace(/"/g, '&quot;')}" ${state.crateLabelFilter.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('')}
+                        ${availableLabels.map(l => `<option value="${escapeHtml(l)}" ${state.crateLabelFilter.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}
                       </select>
                       <select id="shelf-groupby-select" aria-label="Group shelf records by" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                         <option value="none" ${state.crateGroupBy === 'none' ? 'selected' : ''}>No Group</option>
@@ -13249,6 +13410,7 @@
               </details>
             </aside>
             <section class="sa-library-records">
+              ${hasActiveFilters ? `<div id="shelf-chips" class="sa-filter-chips">${shelfChips(activeCrateObj)}</div>` : ""}
               <div class="sa-library-heading">
                 <div>
                   <h2 class="sa-library-title">In your collection</h2>
@@ -13450,11 +13612,11 @@
       return `
         <div data-friend-album-card="${a.id}" class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
           <button type="button" data-social-open-album="${a.id}" class="social-open-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
-            <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${a.title}" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-zinc-800" />
+            <img src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}" alt="${escapeHtml(a.title)}" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-zinc-800" />
             <div class="min-w-0 flex-1">
-              <p class="eg-title text-xs font-semibold text-white truncate">${a.title}</p>
-              <p class="eg-title text-[10.5px] text-amber-400 truncate">${a.artist}${a.year ? ' · ' + a.year : ''}${r > 0 ? ` · ${r}/5` : ''}</p>
-              ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
+              <p class="eg-title text-xs font-semibold text-white truncate">${searchMatchHtml(a.title,state.friendShelfQuery)}</p>
+              <p class="eg-title text-[10.5px] text-amber-400 truncate">${searchMatchHtml(a.artist,state.friendShelfQuery)}${a.year ? ' · ' + escapeHtml(a.year) : ''}${r > 0 ? ` · ${r}/5` : ''}</p>
+              ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${searchMatchHtml(metaBits,state.friendShelfQuery)}</p>` : ''}
               ${(state.friendShelfSortBy === 'audiophile' && a.ratings && a.ratings.audiophile && a.ratings.audiophile.score != null) || (state.friendShelfSortBy === 'historic' && a.ratings && a.ratings.historic && a.ratings.historic.score != null) ? `
                 <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                   ${state.friendShelfSortBy === 'audiophile' && a.ratings && a.ratings.audiophile && a.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9.5px] font-semibold">Audiophile ${Number(a.ratings.audiophile.score).toFixed(1)}</span>` : ''}
@@ -13851,7 +14013,6 @@
                   <div id="social-hot-spins-section" class="space-y-2">
                     <div class="flex items-center justify-between px-0.5">
                       <div class="flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                         <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Hot &amp; Spinning · Followed</span>
                       </div>
                       <span class="text-[10px] text-zinc-500">${hotItems.length} ${hotItems.length === 1 ? 'record' : 'records'}</span>
@@ -13861,18 +14022,15 @@
                         const first = item.listeners[0];
                         const extra = item.listenerCount > 1 ? ` +${item.listenerCount - 1}` : '';
                         const whoLabel = first ? `@${first.username}${extra}` : '';
-                        const badgeHtml = item.isLive
-                          ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-bold text-emerald-300"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Live</span>`
-                          : `<span class="px-1.5 py-0.5 rounded-full bg-zinc-950/80 border border-zinc-700/80 text-[9px] font-medium text-zinc-300">${formatRelativeTime(item.latestSpunAt)}</span>`;
                         return `
                           <button type="button" data-hot-spin-id="${escapeHtml(item.albumId)}" data-hot-spin-title="${escapeHtml(item.albumTitle)}" data-hot-spin-artist="${escapeHtml(item.albumArtist)}" data-hot-spin-cover="${escapeHtml(item.albumCover)}" data-hot-spin-year="${escapeHtml(item.albumYear)}" class="hot-spin-card snap-start shrink-0 w-36 p-2 rounded-2xl bg-zinc-900/90 border border-zinc-800/90 hover:border-amber-400/60 text-left transition flex flex-col gap-1.5">
                             <div class="relative w-full aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800/80">
                               ${item.albumCover ? `<img src="${escapeHtml(item.albumCover)}" alt="${escapeHtml(item.albumTitle)}" class="w-full h-full object-cover" />` : `<div class="w-full h-full flex items-center justify-center"><i data-lucide="disc-3" class="w-8 h-8 text-amber-400/60"></i></div>`}
-                              <div class="absolute top-1.5 left-1.5">${badgeHtml}</div>
+                              <div class="absolute top-1.5 left-1.5" data-spin-time="${item.latestSpunAt}">${spinBadgeHtml(item.latestSpunAt)}</div>
                             </div>
                             <p class="eg-title text-[11.5px] font-bold text-white truncate leading-tight">${escapeHtml(item.albumTitle)}</p>
                             <p class="text-[10px] text-zinc-400 truncate -mt-1">${escapeHtml(item.albumArtist)}</p>
-                            <div class="flex items-center justify-between gap-1 text-[9.5px] text-amber-300/90 font-medium pt-0.5 border-t border-zinc-800/70">
+                            <div class="flex items-center justify-between gap-1 text-[9.5px] text-amber-400 font-medium pt-0.5 border-t border-zinc-800/70">
                               <span class="truncate">${escapeHtml(whoLabel)}</span>
                               ${item.spinCount > 1 ? `<span class="shrink-0 text-zinc-400">${item.spinCount}×</span>` : ''}
                             </div>
@@ -15008,6 +15166,24 @@
         });
       });
 
+      const lookupChipsRow = document.getElementById("lookup-chips");
+      document.getElementById("lookup-filters")?.addEventListener("toggle", e => {
+        if (!e.currentTarget.open && lookupChipsRow) lookupChipsRow.innerHTML = lookupChips();
+      });
+      lookupChipsRow?.addEventListener("click", e => {
+        const key = e.target.closest("[data-clear-filter]")?.dataset.clearFilter;
+        if (state.manualLookupBusy || !Object.hasOwn(lookupFilterLabels, key)) return;
+        state[key] = "";
+        if (String(state.manualLookupQuery || "").trim() || lookupChips()) {
+          searchCatalogManual(state.manualLookupQuery);
+        } else {
+          state.manualLookupResults = [];
+          state.manualLookupNotice = "";
+          render();
+        }
+        document.querySelector("#lookup-filters summary")?.focus({preventScroll:true});
+      });
+
       const clearSearchBtn = document.getElementById("clear-search-filters-btn");
       if (clearSearchBtn) {
         clearSearchBtn.addEventListener("click", () => {
@@ -15946,6 +16122,7 @@
       const backBtn = document.getElementById("back-to-scan");
       if (backBtn) {
         backBtn.addEventListener("click", () => {
+          if (window.egNavigation?.back()) return;
           if (shopping().fromWanted) {
             shopping().wantedTab = true;
             state.activeTab = "crate";
@@ -15966,26 +16143,14 @@
         comparePressings.addEventListener("click", () => {
           const album = ALBUMS[state.selectedAlbumId];
           if (!album) return;
-          state.activeTab = "scan";
-          state.scanMode = "search";
-          state.manualLookupQuery = album.title;
-          state.searchArtist = album.artist;
-          state.barcodeQuery = state.searchYear = state.searchGenre = state.searchLabel = state.searchCountry = "";
-          searchCatalogManual(album.title);
+          if (window.egAlbum) window.egAlbum.toggleComparison(album);
+          else searchOtherPressings(album);
         });
       }
 
       const saveBtn = document.getElementById("save-crate-btn");
       if (saveBtn) {
         saveBtn.addEventListener("click", () => toggleCrate(state.selectedAlbumId));
-      }
-
-      const copyCat = document.getElementById("copy-cat-btn");
-      if (copyCat) {
-        copyCat.addEventListener("click", () => {
-          const cat = ALBUMS[state.selectedAlbumId].catalogNo;
-          copyText(cat, `Copied catalog # ${cat}`);
-        });
       }
 
       document.querySelectorAll(".story-seg-btn").forEach(btn => {
@@ -16464,6 +16629,15 @@
 
       document.querySelectorAll(".font-size-btn").forEach(btn => {
         btn.addEventListener("click", () => setFontSize(btn.dataset.fontSize));
+      });
+
+      document.getElementById("shelf-chips")?.addEventListener("click", e => {
+        const key = e.target.closest("[data-clear-filter]")?.dataset.clearFilter;
+        if (!Object.hasOwn(shelfFilterLabels, key)) return;
+        state[key] = "all";
+        saveShelfViewPrefsFor();
+        render();
+        (document.querySelector("#shelf-chips button") || document.querySelector("#sa-library-filter summary"))?.focus({preventScroll:true});
       });
 
       const resetShelfFilters = () => {
@@ -17011,6 +17185,9 @@
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
       }
+      window.egNavigation?.afterRender();
+      window.egSocial?.afterRender();
+      window.egAlbum?.afterRender();
     }
 
     // Hidden Shelf CSV Import file input listener (mounted once outside dynamic viewport)
@@ -17092,6 +17269,7 @@
       vp.addEventListener("touchend", (e) => {
         if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
         tracking = false;
+        if (window.egSocial?.menuOpen()) return;
         const dx = e.changedTouches[0].clientX - startX;
         const dy = e.changedTouches[0].clientY - startY;
         handleHorizontalTabSwipe(dx, dy);
@@ -17101,6 +17279,7 @@
     // Bottom Tab Bar listeners
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
+        if (window.egNavigation?.tap(btn.dataset.tab)) return;
         if (btn.dataset.tab === "scan") {
           openFreshScanTab();
           return;
@@ -17139,5 +17318,9 @@
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   </script>
+  <script src="side-a/navigation.js"></script>
+  <script src="side-a/discovery.js"></script>
+  <script src="side-a/social.js"></script>
+  <script src="side-a/album.js"></script>
 </body>
 </html>
