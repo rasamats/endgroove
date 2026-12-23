@@ -678,8 +678,24 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.24";
+    const APP_VERSION = "0.1.25";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.25",
+        date: "2026-12-23",
+        notes: [
+          "Open Who else owns this? on a record or in Store mode to see other public collectors. Select a name to browse their shelf.",
+          "Same pressing means both copies have the same confirmed Discogs release ID."
+        ]
+      },
+      {
+        version: "0.1.24",
+        date: "2026-12-23",
+        notes: [
+          "The Side A design brings new typography, colors and layouts to all five tabs.",
+          "Search or scan directly from Lookup. Show all your recent records when you need them."
+        ]
+      },
       {
         version: "0.1.23",
         date: "2026-12-22",
@@ -1890,6 +1906,114 @@
       return limit + reference + lines.map(line => `<p>${escapeHtml(line)}</p>`).join("");
     }
 
+    // Public ownership is queried only when someone opens this record's panel.
+    // Keep it out of persisted user data and discard it on record/account changes.
+    let ownerLookup = null;
+
+    function renderOwnerRows(lookup) {
+      if (!lookup) return "";
+      const rows = [...lookup.owners.values()].sort((a, b) =>
+        Number(b.kind === "exact") - Number(a.kind === "exact") ||
+        a.nickname.localeCompare(b.nickname));
+      const count = rows.length;
+      const summary = count
+        ? `${count} public ${count === 1 ? "collector" : "collectors"}${lookup.cursor ? " so far" : ""}`
+        : lookup.busy || lookup.error ? "" : lookup.cursor ? "No matches so far." : "No other public shelves list this album yet.";
+      const status = lookup.busy ? "Checking public shelves…" : lookup.error;
+      return `<div class="sa-owner-copy" role="status">
+          ${summary ? `<span>${summary}</span>` : ""}
+          ${status ? `<span>${status}</span>` : ""}
+        </div>
+        ${count ? `<ul class="sa-owner-list">${rows.map(o => `
+          <li><button type="button" data-owner="${escapeHtml(o.username)}" aria-label="Open @${escapeHtml(o.username)}’s public shelf">
+            <span class="sa-owner-name"><strong>${escapeHtml(o.nickname)}</strong><small>@${escapeHtml(o.username)}</small></span>
+            <span class="sa-owner-kind ${o.kind === "exact" ? "is-exact" : ""}">${o.kind === "exact" ? "Same pressing" : "Same album"}</span>
+            <span class="sa-owner-arrow" aria-hidden="true">↗</span>
+          </button></li>`).join("")}</ul>` : ""}
+        ${!lookup.busy && (lookup.error || lookup.cursor) ? `<button type="button" class="sa-owner-more" data-owner-more>${lookup.error ? "Retry" : "Check more shelves"}</button>` : ""}`;
+    }
+
+    function renderAlbumOwners() {
+      return `<section class="sa-view sa-owners" aria-label="Public collectors">
+        <button type="button" id="toggle-album-owners" aria-expanded="${!!ownerLookup}" aria-controls="album-owners">
+          <i data-lucide="users-round" aria-hidden="true"></i>Who else owns this?
+          <i data-lucide="chevron-down" aria-hidden="true"></i>
+        </button>
+        <div id="album-owners" ${ownerLookup ? "" : "hidden"}>${renderOwnerRows(ownerLookup)}</div>
+      </section>`;
+    }
+
+    function updateOwnerPanel() {
+      const panel = document.getElementById("album-owners");
+      if (!panel) return;
+      document.getElementById("toggle-album-owners").setAttribute("aria-expanded", String(!!ownerLookup));
+      panel.hidden = !ownerLookup;
+      panel.innerHTML = renderOwnerRows(ownerLookup);
+    }
+
+    async function loadAlbumOwners(more = false) {
+      const a = ALBUMS[state.selectedAlbumId];
+      if (!a || state.activeTab !== "story") return;
+      if (!more) {
+        const {release, master} = shelfIdentity(a);
+        ownerLookup = {
+          id: a.id, viewer: state.username, owners: new Map(), cursor: "",
+          query: {
+            action: "owners", releaseId: release, masterId: master,
+            artist: a.artist, title: a.title, pressingUnconfirmed: !!scanGuess(a),
+            exclude: state.username || ""
+          }
+        };
+      }
+      const lookup = ownerLookup;
+      if (!lookup || lookup.busy) return;
+      lookup.busy = true;
+      lookup.error = "";
+      updateOwnerPanel();
+      try {
+        if (!canCallCloudApi()) throw new Error("Offline");
+        const res = await fetch("/.netlify/functions/social", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...lookup.query, cursor: lookup.cursor })
+        });
+        if (res.status === 400) {
+          lookup.error = "Choose a release or a record with both an artist and a title.";
+          return;
+        }
+        if (!res.ok) throw new Error("Unavailable");
+        const data = await res.json();
+        if (!data.ok || !Array.isArray(data.owners)) throw new Error("Missing owner list");
+        if (lookup !== ownerLookup) return;
+        for (const owner of data.owners) {
+          const username = sanitizeUsername(owner?.username || "");
+          if (!username || username === sanitizeUsername(lookup.viewer || "")) continue;
+          const nickname = String(owner.nickname || username);
+          const kind = !lookup.query.pressingUnconfirmed && lookup.query.releaseId && owner.kind === "exact" ? "exact" : "album";
+          lookup.owners.set(username, { username, nickname, kind });
+        }
+        lookup.cursor = data.nextCursor || "";
+      } catch {
+        lookup.error = "Couldn’t check public shelves. Check your connection and try again.";
+      } finally {
+        lookup.busy = false;
+        if (ownerLookup === lookup) updateOwnerPanel();
+      }
+    }
+
+    function bindAlbumOwners() {
+      document.getElementById("toggle-album-owners")?.addEventListener("click", () => {
+        if (!ownerLookup) return loadAlbumOwners();
+        ownerLookup = null;
+        updateOwnerPanel();
+      });
+      document.getElementById("album-owners")?.addEventListener("click", e => {
+        const button = e.target.closest("button");
+        if (!button || !ownerLookup) return;
+        if (button.hasAttribute("data-owner-more")) return loadAlbumOwners(true);
+        if (ownerLookup.owners.has(button.dataset.owner)) openPublicUserProfile(button.dataset.owner, ownerLookup);
+      });
+    }
+
     function renderStore(a) {
       const s = shopping(), wanted = wantedStatus(a);
       const match = buildShelfLookup()(a, scanGuess(a));
@@ -1918,6 +2042,7 @@
             </div>
           </div>
         </div>
+        ${renderAlbumOwners()}
         <div class="sa-view sa-rec-shop">
           <div class="sa-rec-status">
             ${match ? renderShelfMatch(match, true) : '<strong><i data-lucide="library"></i>No match on My Shelf</strong>'}
@@ -7806,7 +7931,7 @@
       return true;
     }
 
-    async function openPublicUserProfile(rawHandle) {
+    async function openPublicUserProfile(rawHandle, fromOwners = null) {
       const handle = String(rawHandle || "").trim().toLowerCase().replace(/^@/, "");
       if (!handle) return;
 
@@ -7817,6 +7942,7 @@
         try {
           const res = await fetch(`/.netlify/functions/social?action=profile&user=${encodeURIComponent(handle)}`);
           const data = await res.json().catch(() => ({}));
+          if (fromOwners && fromOwners !== ownerLookup) return;
           if (res.ok && data.ok && data.profile) {
             const p = data.profile;
             if (p.importedAlbums && typeof p.importedAlbums === "object") {
@@ -7836,9 +7962,21 @@
               albumCrateMap: p.albumCrateMap || {}
             };
             state.socialBusy = false;
+            if (fromOwners) {
+              state.activeTab = "social";
+              state.socialSection = "people";
+              // Open the matching title first. Clearing the normal shelf search shows everything.
+              const title = String(fromOwners.query.title || "").trim();
+              if (title && state.viewingPublicProfile.albumIds.some(id =>
+                  String(ALBUMS[id]?.title || "").toLowerCase().includes(title.toLowerCase()))) {
+                state.friendShelfQuery = title;
+              }
+            }
             render();
+            if (fromOwners) document.getElementById("public-profile-drawer")?.scrollIntoView({block: "start"});
             return;
           } else if (res.status === 403) {
+            if (fromOwners) fromOwners.owners.delete(handle);
             showToast(`@${handle}'s profile is private`);
             state.socialBusy = false;
             render();
@@ -7851,6 +7989,11 @@
         }
       }
 
+      // Never fall back to a cached profile when checking current ownership.
+      if (fromOwners) {
+        if (fromOwners === ownerLookup) showToast("Couldn’t open that public shelf. Try again.");
+        return;
+      }
       const found = getSocialDirectoryUsers().find(u => u.username === handle)
         || COMMUNITY_COLLECTORS.find(c => c.username === handle);
       if (found) {
@@ -11692,6 +11835,7 @@
             </div>
           </div>
 
+          ${renderAlbumOwners()}
           <div class="sa-view sa-rec-tools">
             <div class="sa-rec-status">
               ${renderShelfMatch(shelfMatch, true)}
@@ -13563,7 +13707,7 @@
               <input
                 id="friend-shelf-search-input"
                 type="text"
-                value="${(state.friendShelfQuery || '').replace(/"/g, '&quot;')}"
+                value="${escapeHtml(state.friendShelfQuery || '')}"
                 placeholder="Search artist, album, label, genre, year, crate, cat #…"
                 class="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
               />
@@ -14446,6 +14590,7 @@
     }
     function bindEvents() {
       bindShopping();
+      bindAlbumOwners();
       // Scan mode toggle (keeps live camera stream active across Cover / Label / Barcode; stops it in Search)
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
         btn.addEventListener("click", (e) => {
@@ -16832,6 +16977,8 @@
       const viewport = document.getElementById("app-viewport");
       if (!viewport) return;
 
+      if (ownerLookup && (state.activeTab !== "story" || ownerLookup.id !== state.selectedAlbumId ||
+          ownerLookup.viewer !== state.username)) ownerLookup = null;
       let viewHtml = "";
       if (state.activeTab === "scan") {
         viewHtml = renderScanView();
