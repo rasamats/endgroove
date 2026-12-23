@@ -172,6 +172,33 @@ test("a bonus video in Apple's song feed is excluded even when refreshing a cach
   assert.equal(await compile(store,q),"cached");
   assert.equal(requests,first);
 });
+test("an ensemble can use its credited pianist's history without confusing a same-name LP for an artist",async t=>{
+  const q={artist:"The Robin Archer Trio*",title:"Dawn",release:"23"};
+  const store=fakeStore();
+  await store.setJSON(bookKey(q),{book:{ok:true,data:{tracks:[{title:"One"}]},archive:{level:"listing"}},until:Date.now()+day});
+  let role="Piano";
+  const group={pageid:61,title:"The Robin Archer Trio",extract:"The Robin Archer Trio is an album by American jazz pianist Robin Archer, issued in 1960."};
+  const artist={pageid:62,title:"Robin Archer",extract:"Robin Archer is a jazz pianist who toured with several bands before forming a trio."};
+  const album={pageid:63,title:"Dawn (Robin Archer album)",extract:"Dawn is an album by American jazz pianist Robin Archer featuring the original trio."};
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("/releases/23"))return Response.json({id:23,title:q.title,artists:[{name:"The Robin Archer Trio",id:9}],
+      tracklist:[{position:"A1",title:"One"}],extraartists:[{name:"Robin Archer",role}]});
+    if(url.includes("/artists/9"))return Response.json({});
+    const args=new URL(url).searchParams,titles=(args.get("titles")||"").split("|");
+    const pages=[group,artist,album].filter(p=>titles.includes(p.title)||String(p.pageid)===args.get("pageids"));
+    return Response.json({query:{pages:Object.fromEntries(pages.map(p=>[p.pageid,p]))}});
+  });
+  assert.equal(await compile(store,q),"saved");
+  const result=await get(store,q);
+  assert.equal(result.bio.title,"Robin Archer");
+  assert.equal(result.album.title,"Dawn (Robin Archer album)");
+  assert.equal(result.data.tracks[0].side,"A1");
+  assert.equal(await compile(store,q),"cached");
+  role="Photography";
+  const unrelated=await researchEdition(q);
+  assert.equal(unrelated.bio,null);
+  assert.equal(unrelated.album,null);
+});
 test("album article fallback omits bonus programs and never guesses vinyl sides",async()=>{
   const {articleListing}=await import("../netlify/functions/session.mjs");
   const program=articleListing('== Track listing ==\n{{Track listing\n| title1 = [[Song 1 (song)|Song 1]]\n| title2 = Song 2\n}}\n=== Reissue bonus tracks ===\n|title3=Third\n== Credits ==');
