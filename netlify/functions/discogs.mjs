@@ -305,7 +305,8 @@ export default async (req) => {
       return Response.json({ ok: true, removedInstanceId: resolvedInstanceId, folderId: resolvedFolderId });
     }
 
-    if (action === "import") {
+    if (action === "import" || action === "wantlist") {
+      const wants = action === "wantlist";
       if (!username) {
         return Response.json({ error: "Missing Discogs username" }, { status: 400 });
       }
@@ -319,7 +320,9 @@ export default async (req) => {
         if (ck && cs) importHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
       }
 
-      const targetUrl = `https://api.discogs.com/users/${u}/collection/folders/0/releases?per_page=${pp}&page=${p}&sort=added&sort_order=desc`;
+      const targetUrl = wants
+        ? `https://api.discogs.com/users/${u}/wants?per_page=${pp}&page=${p}`
+        : `https://api.discogs.com/users/${u}/collection/folders/0/releases?per_page=${pp}&page=${p}&sort=added&sort_order=desc`;
       let res = null;
       let retryAfterSec = 0;
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -345,7 +348,7 @@ export default async (req) => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = (res.status === 401 || res.status === 403)
-          ? "Collection is private—sign in with Discogs to import."
+          ? (wants ? "Wantlist is private. Connect Discogs in Settings to merge it." : "Collection is private—sign in with Discogs to import.")
           : (res.status === 404
               ? `Discogs user "${username}" not found.`
               : (res.status === 429
@@ -359,7 +362,7 @@ export default async (req) => {
       return Response.json({
         ok: true,
         pagination: data.pagination,
-        releases: data.releases || [],
+        ...(wants ? { wants: data.wants } : { releases: data.releases || [] }),
         rateLimit: { limit: rlLimit, remaining: rlRemaining, used: rlUsed }
       });
     }
