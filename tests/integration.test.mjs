@@ -8767,3 +8767,140 @@ test("Owner panel distinguishes error and empty results, ignores a late response
   assert.equal(run("ownerLookup"), null);
   assert.doesNotMatch(elements.get("app-viewport").innerHTML, /@fan|Who else owns this/);
 });
+
+test("Discovery marks escaped search matches in Lookup, autocomplete and My Shelf", () => {
+  const {evalInApp: run, elements} = createClientHarness();
+  const html = run(`
+    state.scanMode = "search";
+    state.manualLookupQuery = "miles blue";
+    state.manualLookupResults = [{artist:"Miles Davis", title:"Kind of Blue"}];
+    renderScanView()
+  `);
+  assert.match(html, /Kind of <mark class="sa-hit">Blue<\/mark>/);
+  assert.match(html, /<mark class="sa-hit">Miles<\/mark> Davis/);
+  assert.equal(run('searchMatchHtml("A+B & <C>", "a+b")'), '<mark class="sa-hit">A+B</mark> &amp; &lt;C&gt;');
+  run('renderAutocompleteDropdown("query", [{value:"<Blue>", sublabel:"A & B"}], "blue")');
+  assert.match(elements.get("ac-dropdown-query").innerHTML, /&lt;<mark class="sa-hit">Blue<\/mark>&gt;/);
+  assert.match(elements.get("ac-dropdown-query").innerHTML, /A &amp; B/);
+  assert.match(run('state.crateQuery = "kind"; renderShelfAlbumCard({id:"x", title:"Kind of Blue", artist:"Miles"})'),
+    /<mark class="sa-hit">Kind<\/mark> of Blue/);
+});
+
+test("Folded Lookup filters keep removable labels and shelf chips remove just one filter", () => {
+  const {evalInApp: run, elements} = createClientHarness();
+  const html = run(`
+    state.scanMode = "search";
+    state.searchGenre = "Jazz";
+    state.searchCountry = "US";
+    state.searchYear = "1959";
+    state.manualLookupResults = [{title:"Kind of Blue", artist:"Miles Davis"}];
+    renderScanView()
+  `);
+  assert.doesNotMatch(html, /<details id="lookup-filters"[^>]* open/);
+  for (const name of ["searchGenre", "searchYear", "searchCountry"]) {
+    assert.ok(html.includes('data-clear-filter="' + name + '"'));
+  }
+  let remove;
+  run('document.getElementById("shelf-chips")');
+  elements.get("shelf-chips").addEventListener = (type, fn) => { if (type === "click") remove = fn; };
+  run(`
+    state.activeTab = "crate";
+    ALBUMS.blue = {id:"blue", title:"Kind of Blue", artist:"Miles Davis", genre:"Jazz", label:"Columbia"};
+    state.crateIds = ["blue"];
+    state.crateGenreFilter = "Jazz";
+    state.crateLabelFilter = "Columbia";
+    render()
+  `);
+  remove({target:{closest: () => ({dataset:{clearFilter:"crateGenreFilter"}})}});
+  assert.equal(run("state.crateGenreFilter"), "all");
+  assert.equal(run("state.crateLabelFilter"), "Columbia");
+  assert.doesNotMatch(run("shelfChips(null)"), /crateGenreFilter/);
+  assert.match(run("shelfChips(null)"), /crateLabelFilter/);
+});
+
+test("Public owner initials open the same escaped pressing list and stay expanded through pagination", async () => {
+  const { evalInApp: run, elements, recordedRequests } = createClientHarness({
+    fetchHandler: async () => Response.json({ ok: true, owners: [
+      { username: "fan", nickname: "Bill Evans", kind: "exact" },
+      { username: "guest", nickname: "<one> two", kind: "album" }
+    ] })
+  });
+  openOwnerTestRecord(run);
+  const panel = elements.get("album-owners");
+  let click;
+  panel.addEventListener = (name, fn) => { if (name === "click") click = fn; };
+  run("bindAlbumOwners()");
+  await run("loadAlbumOwners()");
+  assert.match(panel.innerHTML, /<b>BE<\/b><b>&lt;T<\/b>/);
+  assert.match(panel.innerHTML, /id="public-owner-list" hidden/);
+  const before = recordedRequests.length;
+  const button = { hasAttribute: name => name === "data-owner-stack", setAttribute() {} };
+  click({target: {closest: () => button}});
+  assert.equal(run("ownerLookup.expanded"), true);
+  assert.equal(elements.get("public-owner-list").hidden, false);
+  assert.equal(recordedRequests.length, before);
+  await run("loadAlbumOwners(true)");
+  assert.match(panel.innerHTML, /aria-expanded="true"/);
+  assert.doesNotMatch(panel.innerHTML, /id="public-owner-list" hidden/);
+  click({target: {closest: () => button}});
+  assert.equal(elements.get("public-owner-list").hidden, true);
+});
+
+test("The equalizer follows the live window, then Just played, then the normal timestamp", () => {
+  const { evalInApp: run } = createClientHarness();
+  const now = Date.now();
+  const badge = age => run(`spinBadgeHtml(${now - age}, ${now})`);
+  assert.match(badge(5 * 60000), /sa-equalizer[\s\S]*Now playing/);
+  assert.match(badge(30 * 60000 + 1), /Just played/);
+  assert.doesNotMatch(badge(45 * 60000), /sa-equalizer/);
+  assert.match(badge(90 * 60000), /1h ago/);
+  assert.equal(run(`state.following=["dj"]; state.recentSpins=[{username:"dj", albumTitle:"Test", spunAt:${now + 2000}}]; getHotFollowedRecords(${now}).length`), 0);
+});
+
+test("Holding a result offers safe quick actions, cancels on drag, and never removes an owned release", () => {
+  const { ctx, evalInApp: run, recordedRequests } = createClientHarness();
+  const handlers = {};
+  let pending, dialog;
+  ctx.document.addEventListener = (name, fn) => { handlers[name] = fn; };
+  ctx.window.addEventListener = () => {};
+  ctx.setTimeout = (fn, delay) => { if (delay === 480) pending = fn; return delay; };
+  ctx.clearTimeout = id => { if (id === 480) pending = null; };
+  const create = ctx.document.createElement;
+  ctx.document.createElement = tag => {
+    if (tag !== "dialog") return create(tag);
+    return dialog = {
+      style: {}, setAttribute() {}, remove() {},
+      addEventListener(name, fn) { this["on" + name] = fn; },
+      showModal() { this.open = true; }, close() { this.open = false; this.onclose(); }
+    };
+  };
+  run('state.manualLookupResults=[{releaseId:"123", title:"Test <LP>", artist:"Test Artist"}]');
+  run(fs.readFileSync(path.join(ROOT, "side-a/social.js"), "utf8"));
+  const button = { dataset: { searchHitIdx: "0" }, isConnected: true, getBoundingClientRect: () => ({}) };
+  const event = { target: {closest: () => button}, clientX: 50, clientY: 50, button: 0,
+    isPrimary: true, pointerId: 1, preventDefault() {} };
+  handlers.pointerdown(event);
+  handlers.pointermove({...event, clientY: 85});
+  assert.equal(pending, null);
+  handlers.pointerdown(event);
+  handlers.pointerup(event);
+  assert.equal(pending, null);
+  handlers.pointerdown(event);
+  pending();
+  assert.match(dialog.innerHTML, /Test &lt;LP&gt;/);
+  assert.ok(dialog.open);
+  assert.equal(run("state.crateIds.length + shopping().wants.size"), 0);
+  const action = quick => dialog.onclick({target: {closest: () => ({dataset:{quick}})}});
+  action("want");
+  assert.equal(run('shopping().wants.has("r:123")'), true);
+  handlers.keydown({...event, key:"F10", shiftKey:true});
+  assert.match(dialog.innerHTML, /Remove from Wantlist/);
+  action("shelf");
+  assert.equal(run("state.crateIds.join()"), "discogs-123");
+  assert.equal(run("state.selectedAlbumId"), null);
+  handlers.contextmenu(event);
+  assert.match(dialog.innerHTML, /data-quick="shelf" disabled/);
+  action("shelf");
+  assert.equal(run("state.crateIds.join()"), "discogs-123");
+  assert.ok(!recordedRequests.some(r => r.body?.includes('"action":"spin"')));
+});
