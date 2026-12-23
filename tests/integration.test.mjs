@@ -1159,7 +1159,7 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
   // Bottom navigation includes Social tab
   assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
   assert.equal(evalInApp(`I18N.en.tabSocial`), "Community");
-  assert.ok(INDEX_HTML.includes('data-i18n="tabSocial">Community</span>'), "Bottom tab bar must label Community tab");
+  assert.ok(INDEX_HTML.includes('>Friends</span>'), "Bottom tab bar must label Friends tab");
 
   // Add a classic album & rate it 5/5 so we can share it
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); setAlbumRating("kind-of-blue", 5); state.username = "jazz_fan";`);
@@ -6124,9 +6124,9 @@ test("84. identify.mjs uses fast low-latency thinkingBudget:0 config for scans a
 // ============================================================================
 // 85. Square Viewfinder, Record Main Tab, Tracks Sub-Tab, and Assigned vs Candidate Crates
 // ============================================================================
-test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays, and Crates hides empty candidates until +New Crate", () => {
+test("85. Viewfinder is square, main tab is Listen with Tracks next to Who Plays, and Crates hides empty candidates until +New Crate", () => {
   const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.ok(htmlSrc.includes('data-i18n="tabStory">Record</span>'), "Main bottom nav tab is labeled Record");
+  assert.ok(htmlSrc.includes('>Listen</span>'), "Main bottom nav tab is labeled Listen");
 
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
@@ -6845,12 +6845,10 @@ test("101. Pressing is the default tab in the Record section", () => {
   );
 });
 
-test("102. Bottom navigation bar places Record before Lookup", () => {
-  const storyTabIdx = INDEX_HTML.indexOf('data-tab="story"');
-  const scanTabIdx = INDEX_HTML.indexOf('data-tab="scan"');
-  const crateTabIdx = INDEX_HTML.indexOf('data-tab="crate"');
-  assert.ok(storyTabIdx !== -1 && scanTabIdx !== -1 && crateTabIdx !== -1, "All main nav tabs should exist");
-  assert.ok(storyTabIdx < scanTabIdx && scanTabIdx < crateTabIdx, "Order should be Record -> Lookup -> My Shelf");
+test("102. Dock shows Friends, My Shelf, Lookup and Listen with settings in the masthead", () => {
+  assert.deepEqual([...INDEX_HTML.matchAll(/data-tab="(\w+)"/g)].map(m=>m[1]),["social","crate","scan","listen"]);
+  assert.match(INDEX_HTML, /id="eg-account"[^>]+aria-label="Account and settings"/);
+  assert.match(INDEX_HTML, /data-eg-listen/);
 });
 
 test("103. Cleared Community feed stays empty across reloads and cloud syncs", () => {
@@ -8563,12 +8561,14 @@ test("Side A keeps a single working Store mode switch and marks the current tab 
   ctx.document.querySelectorAll = selector => selector === ".tab-btn" ? tabs : selector === "[data-store-switch]" ? [toggle] : [];
   run("openFreshScanTab()");
   toggle.click();
-  for (const tab of ["scan", "crate", "story", "social", "settings"]) {
+  for (const tab of ["scan", "crate", "story", "social", "settings", "listen"]) {
     run(`state.activeTab = "${tab}"; render()`);
-    assert.deepEqual(tabs.filter(b => b["aria-current"] === "page").map(b => b.dataset.tab), [tab]);
-    assert.match(elements.get("sa-store").innerHTML, /data-store-switch[^>]*aria-pressed="true"/);
+    assert.deepEqual(tabs.filter(b => b["aria-current"] === "page").map(b => b.dataset.tab), ["story","settings"].includes(tab)?[]:[tab]);
+    if(tab==="listen") assert.equal(elements.get("sa-store").innerHTML,"");
+    else assert.match(elements.get("sa-store").innerHTML, /data-store-switch[^>]*aria-pressed="true"/);
     assert.doesNotMatch(elements.get("app-viewport").innerHTML, /data-store-switch/);
   }
+  run('state.activeTab="scan"; render()');
   toggle.click();
   assert.equal(run("shopping().store"), false);
   assert.match(elements.get("sa-store").innerHTML, /aria-pressed="false"/);
@@ -8903,4 +8903,119 @@ test("Holding a result offers safe quick actions, cancels on drag, and never rem
   action("shelf");
   assert.equal(run("state.crateIds.join()"), "discogs-123");
   assert.ok(!recordedRequests.some(r => r.body?.includes('"action":"spin"')));
+});
+
+// Exercise the actual listening room and its storage hooks in the same
+// no-network app harness as the catalog, including reloads and malformed links.
+function listeningClient(options={}){
+  const h=createClientHarness(options), {ctx,evalInApp:run}=h;
+  ctx.document.querySelector=()=>null;
+  ctx.window.addEventListener=ctx.document.addEventListener=()=>{};
+  ctx.document.getElementById("ls").contains=()=>false;
+  ctx.location=ctx.window.location;
+  ctx.location.href="https://endgroove.netlify.app/";
+  ctx.navigator.onLine=false;
+  ctx.AbortSignal=AbortSignal;
+  for(const name of ["liner-extras","history","notebook","refine","research","cuts","listen"])
+    run(fs.readFileSync(path.join(ROOT,"side-a",name+".js"),"utf8"));
+  ctx.window.egCuts.start();
+  return h;
+}
+test("Listen has fifteen complete session guides with historical context, with scoped critics",()=>{
+  const {ctx:{window:w}}=listeningClient();
+  const albums=w.egLibraryAlbums();
+  assert.equal(albums.length,10);
+  assert.equal(w.egExamples().length,5);
+  for(const a of [...albums,...w.egExamples()]){
+    assert(w.egHistory(a)?.sources.every(x=>x.url.startsWith("https://")),a.title);
+    if(w.egLibraryNotes(a)){
+      for(const t of a.tracks){
+        w.openListening(a,t.title);
+        const markup=w.renderListening();
+        assert(markup.includes("Listening prompt"),a.title+" "+t.title);
+        assert(markup.includes("The world around the record"));
+      }
+    }
+  }
+  assert.equal(w.egCritics({artist:"Other group",title:"Blue"}).length,0);
+  assert.equal(w.egCritics({artist:"Joni Mitchell",title:"Blue"})[0].score,"A");
+  assert.equal(w.egHistory({artist:"Witch",title:"Witch"}),null);
+  assert.match(w.egHistory({artist:"כוורת"}).scene,/Israeli Beatles/);
+  assert.match(w.egHistory({artist:"Sex Pistols",title:"God Save the Queen"}).history,/142,709/);
+});
+test("Song bookmarks survive reload, stay private and never imply a physical purchase",()=>{
+  const {ctx:{window:w},storage,recordedRequests,evalInApp:run}=listeningClient();
+  const a={...w.egLibraryAlbums()[0],paid:"500",loan:"Dad",notes:"secret",discogs:{releaseId:"453"}};
+  w.egSongs.toggle(a,"So What");
+  assert(w.egSongs.has(a,"So What"));
+  assert.equal(run("state.crateIds.length"),0);
+  assert.doesNotMatch(JSON.stringify([...storage]),/secret|Dad/);
+  assert(!recordedRequests.find(r=>/discogs/.test(r.url)));
+  const reloaded=listeningClient({initialStorage:Object.fromEntries(storage)});
+  assert.match(reloaded.ctx.window.renderListening(),/Saved songs/);
+  assert(reloaded.ctx.window.egSongs.has(a,"So What"));
+  reloaded.evalInApp("state.username='other'");
+  assert.equal(reloaded.ctx.window.egSongs.list().length,0);
+});
+test("Research resumes on first idle tick without blocking save and deduplicates requested archive pages",async()=>{
+  let release;
+  const request=new Promise(r=>{release=r;});
+  const {ctx,recordedRequests,evalInApp:run}=listeningClient({fetchHandler:()=>request});
+  const w=ctx.window, queue=[];
+  ctx.setTimeout=fn=>queue.push(fn);
+  ctx.navigator.onLine=true;
+  const a={artist:"Kaveret",title:"Sipurei Poogy",id:"testid",paid:127,privateNote:"test-private"};
+  run('ALBUMS.testid='+JSON.stringify(a)+'; state.crateIds=["testid"];');
+  w.egResearch.scan();
+  assert.equal(recordedRequests.length,0);
+  queue.shift()();
+  const background=queue.shift()();
+  const q=w.egResearch.albumQuery(a);
+  const foreground=w.egResearch.get(q);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(recordedRequests.length,1);
+  assert.doesNotMatch(recordedRequests[0].url,/127|testid|private/);
+  release({ok:true,json:async()=>({ok:true,bio:{title:"Kaveret"}})});
+  await background;
+  assert.equal((await foreground).bio.title,"Kaveret");
+  ctx.navigator.onLine=false;
+  assert.equal((await w.egResearch.get(q)).bio.title,"Kaveret");
+  assert.equal(recordedRequests.length,1);
+});
+test("Compare shelves matches albums, exact copies, variants and private wants separately",()=>{
+  const {evalInApp:run}=listeningClient();
+  const html=run(`(()=>{
+    const a={title:"Kind of Blue",artist:"Miles Davis",id:"mine",discogs:{releaseId:"34",masterId:"555"}};
+    ALBUMS.mine=a;
+    state.crateIds=["mine"];
+    ALBUMS.different={...a,id:"different",discogs:{releaseId:"35",masterId:"555"}};
+    ALBUMS.new={id:"new",artist:"John Coltrane",title:"Blue Train"};
+    shopping().wants.set("a:mine",{...ALBUMS.new,max:999});
+    return window.egCuts.compare({username:"user"},["mine","different","new"]).html
+  })()`);
+  assert.match(html,/In common <b>2/);
+  assert.match(html,/Different pressings <b>1/);
+  assert.match(html,/Albums I want <b>1/);
+  assert.doesNotMatch(html,/999/);
+});
+test("A shared track carries only title, performer, track and the deliberately included message",async()=>{
+  const {ctx}=listeningClient();
+  let link;
+  ctx.prompt=()=>"Try the piano <3";
+  ctx.navigator.share=async o=>{link=o.url;};
+  await ctx.window.egShareTrack({title:"Blue",artist:"Joni Mitchell",price:999,loan:"private"},"River");
+  assert.doesNotMatch(link,/999|private/);
+  const {ctx:{window:w}}=listeningClient({hash:new URL(link).hash});
+  assert.match(w.renderListening(),/Try the piano &lt;3/);
+  assert.match(w.renderListening(),/<h1>River/);
+});
+
+test("Apple album links skip unrelated live releases even if ranked first",async()=>{
+  const {evalInApp:run}=createClientHarness({fetchHandler:async url=>({ok:true,json:async()=>({results:url.includes("itunes.apple.com/search")?[
+    {collectionId:111,collectionName:"Filthy Lucre Live",artistName:"Sex Pistols"},
+    {collectionId:222,collectionName:"Never Mind the Bollocks, Here's the Sex Pistols",artistName:"Sex Pistols"}
+  ]:[]})})});
+  run('ALBUMS.test = {id:"test",artist:"Sex Pistols",title:"Never Mind the Bollocks, Here’s the Sex Pistols",tracks:[],similarAlbums:[],personnel:[]}');
+  await run("hydrateAppleMusicLinks(ALBUMS.test)");
+  assert.equal(run("ALBUMS.test.appleMusic.albumId"),"222");
 });
