@@ -681,8 +681,17 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.22";
+    const APP_VERSION = "0.1.23";
     const APP_CHANGELOG = [
+      {
+        version: "0.1.23",
+        date: "2026-12-22",
+        notes: [
+          "Reopen the last 15 records from Lookup and Search.",
+          "Save a wantlist and price limits on this device. Merge in Discogs wants without changing your collection.",
+          "Use Store mode to check ownership and compare a price tag with the selected pressing."
+        ]
+      },
       {
         version: "0.1.22",
         date: "2026-12-22",
@@ -1536,6 +1545,399 @@
       });
     }
 
+    // Keep browsing history, shopping limits and wants out of the public shelf payload.
+    // A release key identifies one pressing. An unverified guess is album-level only.
+    let shoppingData;
+    function shopping() {
+      const key = "endgroove_shopping_v1_" + (state.username ? "user_" + state.username : "guest");
+      if (shoppingData?.key === key) return shoppingData;
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+      const valid = list => Array.isArray(list) ? list.filter(x => x && typeof x.title === "string" && typeof x.key === "string") : [];
+      shoppingData = {
+        key, recent: valid(saved?.recent).slice(0, 15),
+        wants: new Map(valid(saved?.wants).map(x => [x.key, x])),
+        busy: false, notice: "", query: "", limit: 40, username: "",
+        wantedTab: false, store: false, price: "", grade: "", details: false, fromWanted: false
+      };
+      return shoppingData;
+    }
+
+    function saveShopping(s, recent, wants) {
+      try {
+        localStorage.setItem(s.key, JSON.stringify({ recent, wants: Array.from(wants.values()) }));
+        s.recent = recent;
+        s.wants = wants;
+        return true;
+      } catch {
+        showToast("Device storage is full. Changes were not saved.");
+        return false;
+      }
+    }
+
+    function shopKey(a) {
+      const { release, name } = shelfIdentity(a);
+      if (release && !a.pressingUnconfirmed) return "r:" + release;
+      return "a:" + (name || a.id || a.title);
+    }
+
+    function shopItem(a) {
+      const { release, master } = shelfIdentity(a);
+      const text = v => String(v || "").trim().slice(0, 280);
+      return {
+        key: shopKey(a), id: text(a.id), title: text(a.title), artist: text(a.artist),
+        releaseId: release, masterId: master, pressingUnconfirmed: !!a.pressingUnconfirmed,
+        catno: text(a.catalogNo || a.catno), year: text(a.year), label: text(a.label),
+        format: text(a.format || a.formats || a.pressing?.format), country: text(a.country || a.pressing?.country),
+        cover: /^https?:\/\//i.test(a.cover || "") ? String(a.cover).slice(0, 1600) : ""
+      };
+    }
+
+    function trackViewed(a, scan = false) {
+      if (!a?.title) return;
+      const s = shopping();
+      const item = shopItem(scan ? { ...a, pressingUnconfirmed: true } : a);
+      s.fromWanted = state.activeTab === "crate" && s.wantedTab;
+      s.price = s.grade = "";
+      s.details = false;
+      saveShopping(s, [item, ...s.recent.filter(r => r.key !== item.key)].slice(0, 15), s.wants);
+    }
+
+    function openShopItem(item) {
+      if (!item) return;
+      const existing = ALBUMS[item.id];
+      if (existing && shopKey(existing) === item.key && !item.pressingUnconfirmed) {
+        selectLookupAlbum(existing, false);
+        openAlbumStory(state.selectedAlbumId);
+      } else {
+        openSearchedAlbum(item);
+      }
+    }
+
+    function toggleWant(a) {
+      if (!a?.title) return;
+      const s = shopping(), item = shopItem(a), had = s.wants.has(item.key);
+      const next = new Map(s.wants);
+      if (had) next.delete(item.key);
+      else next.set(item.key, item);
+      if (!saveShopping(s, s.recent, next)) return;
+      s.notice = "";
+      render();
+      showToast(had ? "Removed from Wantlist" : "Saved to Wantlist");
+    }
+
+    function positivePrice(raw) {
+      const value = String(raw ?? "").trim();
+      if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(value)) return null;
+      return Number(value) > 0 ? Number(value) : null;
+    }
+
+    function setWantMax(key, raw) {
+      const s = shopping(), item = s.wants.get(key);
+      if (!item) return;
+      const price = positivePrice(raw);
+      if (String(raw).trim() && !price) { showToast("Enter a positive USD amount with up to two decimals"); return; }
+      const next = new Map(s.wants);
+      next.set(key, { ...item, max: price });
+      if (saveShopping(s, s.recent, next)) showToast(price ? "Maximum saved" : "Maximum cleared");
+    }
+
+    async function mergeWantlist(username) {
+      const s = shopping();
+      if (s.busy) return;
+      const user = String(username || "").trim().replace(/^@/, "");
+      if (!user) { showToast("Enter your Discogs username"); return; }
+      s.username = user;
+      const auth = user.toLowerCase() === String(state.discogsUsername || "").toLowerCase() ? getDiscogsAuthPayload() : {};
+      s.busy = true;
+      const incoming = new Map();
+      let skipped = 0;
+      try {
+        let pages = 1;
+        for (let page = 1; page <= pages; page++) {
+          if (shopping() !== s) return;
+          s.notice = "Reading Discogs · Page " + page + (page > 1 ? " of " + pages : "");
+          render();
+          const data = await callDiscogsApi({ action: "wantlist", username: user, page, perPage: 100, ...auth });
+          if (!Array.isArray(data.wants)) throw new Error("Discogs did not return a wantlist.");
+          pages = Number(data.pagination?.pages ?? 1);
+          if (!Number.isInteger(pages) || pages < 0 || pages > 500 || (page < pages && !data.wants.length))
+            throw new Error("Could not read the full Discogs wantlist.");
+          for (const row of data.wants) {
+            if (!row?.basic_information?.title || !discogsReleaseNumber(row.basic_information.id || row.id)) { skipped++; continue; }
+            const item = shopItem(buildAlbumFromDiscogsItem(row));
+            incoming.set(item.key, item);
+          }
+          if (page < pages && !window.__ENDGROOVE_TEST_FAST_TIMERS__) {
+            const wait = data.rateLimit?.remaining != null && data.rateLimit.remaining < 4 ? 3000 : 1100;
+            await new Promise(resolve => setTimeout(resolve, wait));
+          }
+        }
+        if (shopping() !== s) return;
+        // Commit only after every page succeeds. Preserve local limits and edits made during the import.
+        const next = new Map(s.wants);
+        for (const [key, item] of incoming) if (!next.has(key)) next.set(key, item);
+        const added = next.size - s.wants.size;
+        if (!saveShopping(s, s.recent, next)) throw new Error("Insufficient space on this device.");
+        s.notice = "Added " + added + " · " + (incoming.size - added) + " already wanted" + (skipped ? " · " + skipped + " unavailable" : "");
+        s.query = "";
+        s.limit = 40;
+      } catch (err) {
+        s.notice = (err.status === 429 ? "Discogs is busy. Try again shortly." : err.message || "Could not read Discogs.") + " No changes made.";
+      } finally {
+        s.busy = false;
+        if (shopping() === s) render();
+      }
+    }
+
+    function wantButton(a, source, label = false) {
+      const on = shopping().wants.has(shopKey(a));
+      const action = on ? "Remove from Wantlist" : "Add to Wantlist";
+      return `<button type="button" data-want="${escapeHtml(source)}" aria-pressed="${on}" aria-label="${action} · ${escapeHtml(a.title)}" title="${action}"
+        class="inline-flex items-center justify-center shrink-0 gap-1.5 rounded-full ${label ? 'px-3 text-xs font-semibold' : 'w-9'} h-9 ${on ? 'bg-rose-400/10 text-rose-400' : 'bg-zinc-800 text-zinc-300'} hover:text-rose-300">
+        <i data-lucide="heart" class="w-4 h-4 ${on ? 'fill-current' : ''}"></i>${label ? (on ? 'Wanted' : 'Want') : ''}
+      </button>`;
+    }
+
+    function recentStrip() {
+      const { recent } = shopping();
+      if (!recent.length) return "";
+      return `<section class="mb-4 pt-1" aria-label="Recently viewed">
+        <div class="flex items-center justify-between mb-2"><h2 class="text-sm font-bold text-white">Recently viewed</h2>
+          <button type="button" id="clear-recent" class="text-zinc-400 text-xs py-1 pl-3">Clear history</button></div>
+        <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1" data-no-swipe>
+          ${recent.map((a,i) => `<button type="button" data-recent="${i}" class="w-20 shrink-0 text-left">
+            <img src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}" alt="" class="w-20 h-20 rounded-lg border border-zinc-800 object-cover">
+            <span class="block mt-1.5 truncate text-[11px] font-semibold text-white">${escapeHtml(a.title)}</span>
+            <span class="block truncate text-[10px] text-zinc-400">${escapeHtml(a.artist)}</span>
+            <span class="block truncate text-[10px] text-amber-300">${escapeHtml([a.year, a.catno].filter(v => v && v !== "Unknown").join(" · "))}</span>
+          </button>`).join("")}
+        </div></section>`;
+    }
+
+    function shelfTabs() {
+      const s = shopping();
+      return `<div class="flex gap-6 mb-3 border-b border-zinc-800">
+      ${["Owned", "Wanted"].map((label,i) => `<button type="button" data-library="${label}" aria-pressed="${!!i === s.wantedTab}"
+        class="pb-2.5 px-1 text-sm font-semibold border-b-2 ${!!i === s.wantedTab ? 'text-amber-400 border-amber-400' : 'text-zinc-400 border-transparent'}">${label} <span class="ml-1 text-xs">${i ? s.wants.size : state.crateIds.length}</span></button>`).join("")}
+      </div>`;
+    }
+
+    function wantRows() {
+      const s = shopping(), match = buildShelfLookup(), query = s.query.trim().toLowerCase();
+      const list = Array.from(s.wants.values()).reverse().filter(a =>
+        !query || [a.artist,a.title,a.label,a.year,a.catno,a.releaseId].join(" ").toLowerCase().includes(query));
+      if (!s.wants.size) return `<div class="py-9 px-5 text-center"><i data-lucide="heart" class="w-7 h-7 mx-auto mb-3 text-rose-400"></i>
+        <h2 class="font-semibold text-sm">What are you looking for?</h2>
+        <p class="mt-1 text-xs text-zinc-400">Tap a heart on a record or in Search to save it here.</p>
+        <button type="button" id="find-wants" class="mt-4 bg-amber-400 rounded-full text-zinc-950 text-xs font-bold px-5 py-2.5">Find records</button></div>`;
+      if (!list.length) return '<p class="text-sm text-zinc-400 py-4">No saved records match.</p>';
+      return list.slice(0,s.limit).map(a => `
+        <article class="py-3 border-b border-zinc-800">
+          <div class="flex items-center gap-2">
+            <button type="button" data-wanted-open="${escapeHtml(a.key)}" class="flex items-center gap-3 min-w-0 flex-1 text-left">
+              <img src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}" loading="lazy" alt="" class="rounded-lg w-14 h-14 object-cover">
+              <span class="block min-w-0"><strong class="block text-sm text-white truncate">${escapeHtml(a.title)}</strong>
+              <span class="block text-xs text-zinc-300 truncate">${escapeHtml(a.artist)}</span>
+              <span class="block text-[11px] text-zinc-400 truncate">${escapeHtml([a.year,a.label,a.catno].filter(Boolean).join(" · "))}</span>
+              ${a.pressingUnconfirmed ? '<span class="block text-xs text-amber-300">Check pressing</span>' : ''}
+              ${renderShelfMatch(match(a))}</span>
+            </button>
+            ${wantButton(a,'key:'+a.key)}
+          </div>
+          <label class="flex items-center justify-between mt-2 ml-[68px] gap-2 text-xs text-zinc-400">Max price · USD
+            <input type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Optional" data-max="${escapeHtml(a.key)}" value="${positivePrice(a.max) || ''}" aria-label="Maximum for ${escapeHtml(a.title)}" class="w-24 rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1.5 text-zinc-100 text-right">
+          </label>
+        </article>`).join("") + (list.length > s.limit ? '<button type="button" id="more-wants" class="w-full py-4 text-sm text-amber-400">Show more</button>' : "");
+    }
+
+    function renderWanted() {
+      const s = shopping();
+      return `<div class="px-5 pt-2 pb-8">
+        <h1 class="text-xl font-bold mb-4">${t('myCrate')}</h1>${shelfTabs()}
+        <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-3 mb-3">
+          <div class="flex gap-2 items-center"><i data-lucide="disc-3" class="w-4 h-4 text-amber-400"></i><h2 class="font-semibold text-sm">Discogs wantlist</h2></div>
+          <p class="text-xs text-zinc-400 mt-1 mb-3">Merge missing records into this browser. Your limits stay saved and nothing is sent back to Discogs.</p>
+          <form id="merge-wants" class="flex gap-2">
+            <input aria-label="Discogs wantlist username" id="wants-user" placeholder="Discogs username" required value="${escapeHtml(s.username || state.discogsUsername || '')}" class="flex-1 min-w-0 bg-zinc-950 text-sm rounded-lg px-2.5 py-2 border border-zinc-800">
+            <button class="bg-amber-400 text-zinc-950 px-3 rounded-xl text-xs font-bold disabled:opacity-60" ${s.busy ? "disabled" : ""}>${s.busy ? "Merging…" : "Merge from Discogs"}</button>
+          </form>
+          ${s.notice ? `<p role="status" class="mt-2 text-xs text-zinc-300">${escapeHtml(s.notice)}</p>` : ""}
+        </section>
+        ${s.wants.size ? `<input type="search" id="search-wants" value="${escapeHtml(s.query)}" placeholder="Search your wantlist" aria-label="Search your wantlist" class="w-full px-3 py-2.5 text-sm rounded-xl bg-zinc-900 border border-zinc-800">` : ""}
+        <div id="wanted-rows">${wantRows()}</div>
+      </div>`;
+    }
+
+    function storeSwitch() {
+      const on = shopping().store;
+      return `<button type="button" data-store-switch aria-label="Record store mode" aria-pressed="${on}" class="inline-flex items-center gap-1.5 rounded-full px-2.5 h-8 text-[11px] font-semibold ${on ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200'}">
+        <i data-lucide="store" class="w-3.5 h-3.5"></i>Store mode${on ? ' · On' : ''}</button>`;
+    }
+
+    function scanGuess(a) {
+      return a.pressingUnconfirmed || (state.lastLookupWasScan && a.id === state.lastIdentifiedAlbumId);
+    }
+
+    function wantedStatus(a) {
+      const wants = shopping().wants;
+      const exact = wants.get(shopKey(a));
+      if (exact && !scanGuess(a) && shelfIdentity(a).release) return { item: exact, label: "This pressing is on your wantlist" };
+      const { name, master } = shelfIdentity(a);
+      const generalWant = name && wants.get("a:" + name);
+      if (generalWant) return { item: generalWant, label: "Album on your wantlist" };
+      const related = exact || Array.from(wants.values()).find(w =>
+        master && w.masterId ? w.masterId === master : name && normalizeArtistTitleKey(w.artist, w.title) === name);
+      if (!related) return null;
+      const general = related.key.startsWith("a:");
+      return { item: general ? related : null, label: general ? "Album on your wantlist" :
+        scanGuess(a) ? "Possible wantlist match · Check pressing" : "Another edition is on your wantlist" };
+    }
+
+    const usd = v => "$" + v.toFixed(2);
+
+    function storeComparison(a) {
+      const s = shopping();
+      const ask = positivePrice(s.price), max = positivePrice(wantedStatus(a)?.item?.max);
+      const release = shelfIdentity(a).release;
+      const d = state.albumPricesCache[a.id]?.discogs;
+      const confirmed = release && !scanGuess(a);
+      const same = confirmed && discogsReleaseNumber(d?.releaseId) === release;
+      const grade = same && d.conditionPrices?.[s.grade];
+      const suggested = grade && grade.currency === "USD" && positivePrice(grade.value);
+      const median = same && (!d.salesHistory?.currency || d.salesHistory.currency === "USD") && positivePrice(d.salesHistory?.median);
+      const ref = suggested || median;
+      const lines = [];
+      if (!confirmed) lines.push("Choose the exact pressing to compare prices.");
+      else if (ref) {
+        if (s.grade && !suggested) lines.push("No USD estimate for this grade.");
+        lines.push((suggested ? "Discogs grade estimate" : "Discogs sales median · All grades") + " · " + usd(ref));
+      } else if (state.albumPricesBusyId === a.id) lines.push("Checking Discogs…");
+      else lines.push("No USD sales median available for this pressing.");
+      if (s.price && !ask) lines.push("Enter a positive price with up to two decimals.");
+      if (ask && ref) {
+        const percent = Math.abs(ask - ref) / ref * 100;
+        lines.push(ask === ref ? "At the reference price" :
+          (percent < 1 ? "Under 1" : Math.round(percent)) + "% " + (ask < ref ? "below" : "above") + (suggested ? " estimate" : " median"));
+      }
+      if (max) lines.push("Your max " + usd(max) + (!ask ? "" : ask === max ? " · At limit" : " · " + usd(Math.abs(ask - max)) + (ask > max ? " over" : " under")));
+      return lines.map((line,i) => `<p class="${i ? 'text-sm text-amber-300 font-semibold' : 'text-xs text-zinc-300'}">${escapeHtml(line)}</p>`).join("");
+    }
+
+    function renderStore(a) {
+      const s = shopping(), wanted = wantedStatus(a);
+      const match = buildShelfLookup()(a, scanGuess(a));
+      const guess = scanGuess(a);
+      const release = shelfIdentity(a).release;
+      const owned = state.crateIds.includes(a.id) || match?.kind === "exact";
+      return `<div id="record-store" class="px-5 pt-2 pb-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <button id="back-to-scan" class="text-amber-400 text-xs font-semibold inline-flex items-center gap-1"><i data-lucide="chevron-left" class="w-4 h-4"></i>${s.fromWanted ? 'Wanted' : state.scanMode === 'search' && state.manualLookupResults.length ? 'Results' : 'Lookup'}</button>
+          ${storeSwitch()}
+        </div>
+        <div class="flex items-center gap-3">
+          <img class="w-24 h-24 rounded-xl object-cover shadow-xl" alt="" src="${escapeHtml(a.cover || VINYL_FALLBACK_SVG)}">
+          <div class="min-w-0 space-y-1">
+            <h1 class="text-xl font-bold text-white leading-tight break-words">${escapeHtml(a.title)}</h1>
+            <p class="text-sm text-amber-400">${escapeHtml(a.artist)}</p>
+            <p class="text-xs text-zinc-400">${escapeHtml([a.year, a.label, a.catalogNo, a.pressing?.country].filter(v => v && v !== "—").join(" · "))}</p>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          ${match ? renderShelfMatch(match, true) : '<p class="text-xs text-zinc-400">No match on My Shelf</p>'}
+          ${wanted ? `<p class="text-xs font-semibold text-rose-300">♥ ${wanted.label}</p>` : ''}
+          ${guess && state.lastScanMatch?.catalogNo ? `<p class="text-xs text-zinc-300">Scan suggests ${escapeHtml(state.lastScanMatch.catalogNo)}</p>` : ''}
+        </div>
+        <section class="bg-zinc-900 rounded-2xl p-4 border border-zinc-800 space-y-3">
+          <div class="grid grid-cols-2 gap-3 text-xs text-zinc-300">
+            <label>Asking price · USD<input type="number" id="store-price" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" value="${escapeHtml(s.price)}" class="block w-full rounded-xl bg-zinc-950 border border-zinc-700 p-2.5 text-white text-base mt-1.5"></label>
+            <label>Vinyl condition<select id="store-grade" class="block w-full rounded-xl bg-zinc-950 border border-zinc-700 p-2.5 text-white text-base mt-1.5">
+              ${[["","All grades"],["mint","Mint"],["nearMint","NM"],["vgPlus","VG+"],["vg","VG"]].map(([key,name])=>`<option value="${key}" ${s.grade === key ? "selected" : ""}>${name}</option>`).join("")}
+            </select></label>
+          </div>
+          <div class="space-y-1" id="store-comparison" role="status">${storeComparison(a)}</div>
+          ${release && !guess ? `<a class="inline-block text-amber-400 text-xs" href="https://www.discogs.com/sell/history/${release}" target="_blank" rel="noopener noreferrer">View Discogs sales ↗</a>` : ''}
+        </section>
+        <div class="flex gap-2 items-center">
+          ${wantButton(recordWantSource(a), "current", true)}
+          ${owned ? '' : '<button id="save-crate-btn" class="flex-1 bg-zinc-800 rounded-full text-xs font-semibold h-9">Add to Shelf</button>'}
+          <button id="store-next" class="flex-1 bg-amber-400 text-zinc-950 rounded-full h-9 text-xs font-bold">Scan next</button>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <button id="compare-pressings-btn" class="text-amber-400 font-semibold text-xs py-2">Compare pressings</button>
+          <button id="store-details" class="text-zinc-300 text-xs py-2">Full record →</button>
+        </div>
+      </div>`;
+    }
+
+    function recordWantSource(a) {
+      return scanGuess(a) && !a.pressingUnconfirmed ? { ...a, pressingUnconfirmed: true } : a;
+    }
+
+    function bindShopping() {
+      const s = shopping();
+      const current = ALBUMS[state.selectedAlbumId];
+      const el = id => document.getElementById(id);
+      const on = (id,event,fn) => el(id)?.addEventListener(event,fn);
+      const clicks = (attr,fn) => document.querySelectorAll("[data-" + attr + "]").forEach(b =>
+        b.addEventListener("click", () => fn(b.getAttribute("data-" + attr))));
+      const top = () => { const vp = el("app-viewport"); if (vp) vp.scrollTop = 0; };
+      clicks("store-switch", () => {
+        s.store = !s.store;
+        s.details = false;
+        if (state.activeTab === "story" && current) {
+          top();
+          if (s.store && !scanGuess(current)) loadAlbumPrices(current.id);
+        }
+        render();
+        if (state.activeTab === "scan") showToast(s.store ? "Store mode on · Scan or search a record" : "Store mode off");
+      });
+      clicks("recent", i => openShopItem(s.recent[Number(i)]));
+      on("clear-recent", "click", () => {
+        if (saveShopping(s, [], s.wants)) {
+          state.lastIdentifiedAlbumId = null;
+          render();
+        }
+      });
+      clicks("library", tab => { s.wantedTab = tab === "Wanted"; render(); top(); });
+      clicks("wanted-open", key => openShopItem(s.wants.get(key)));
+      clicks("want", source => {
+        const key = source.slice(source.indexOf(":") + 1);
+        const a = source === "current" ? current && recordWantSource(current) :
+          source.startsWith("hit:") ? state.manualLookupResults[Number(key)] :
+          source.startsWith("key:") ? s.wants.get(key) : ALBUMS[key];
+        toggleWant(a);
+      });
+      on("wants-user","input",e => { s.username = e.target.value; });
+      on("merge-wants","submit",e => { e.preventDefault(); mergeWantlist(el("wants-user").value); });
+      on("find-wants","click",() => { resetScanView(); state.activeTab="scan"; state.scanMode="search"; render(); top(); });
+      on("more-wants","click",() => { s.limit += 40; render(); });
+      on("search-wants","input",e => {
+        s.query = e.target.value; s.limit = 40;
+        render();
+        const field = el("search-wants");
+        field.focus();
+        field.setSelectionRange(s.query.length, s.query.length);
+      });
+      function bindWantedRows() {
+        const rows = el("wanted-rows");
+        if (!rows?.querySelectorAll) return;
+        rows.querySelectorAll("[data-max]").forEach(input => input.addEventListener("change", () => {
+          setWantMax(input.dataset.max, input.value);
+          input.value = s.wants.get(input.dataset.max)?.max || "";
+        }));
+      }
+      bindWantedRows();
+      on("store-next","click",() => { openFreshScanTab(); top(); });
+      on("store-details","click",() => {
+        s.details = true; top(); render();
+        if (current?.isDiscogsImport && !current.storyLoaded) loadFullStoryForAlbum(current.id);
+      });
+      const updatePrice = () => { if (current) el("store-comparison").innerHTML = storeComparison(current); };
+      on("store-price","input",e => { s.price = e.target.value; updatePrice(); });
+      on("store-grade","change",e => { s.grade = e.target.value; updatePrice(); });
+    }
+
     function loadDiscogsAuthLocal() {
       try {
         state.discogsToken = localStorage.getItem("endgroove_discogs_token_v1") || "";
@@ -2345,7 +2747,7 @@
       const title = String(album.title || "").trim();
       const qVinyl = encodeURIComponent([artist, title, "vinyl LP"].filter(Boolean).join(" "));
       const qPlain = encodeURIComponent([artist, title].filter(Boolean).join(" "));
-      const relId = String(album.discogsReleaseId || "").replace(/[^0-9]/g, "");
+      const relId = shelfIdentity(album).release;
       const discogsUrl = relId
         ? `https://www.discogs.com/sell/release/${encodeURIComponent(relId)}?ev=rb`
         : (album.discogs && album.discogs.marketplaceUrl) || `https://www.discogs.com/sell/list?q=${qPlain}&format=Vinyl`;
@@ -2433,12 +2835,13 @@
       const album = ALBUMS[albumId];
       if (!album) return null;
       const cached = state.albumPricesCache[albumId];
-      if (!force && cached && cached.checkedAt && (Date.now() - cached.checkedAt) < 1000 * 60 * 5) {
+      const release = shelfIdentity(album).release;
+      if (!force && cached?.requestedReleaseId === release && cached.checkedAt && (Date.now() - cached.checkedAt) < 1000 * 60 * 5) {
         return cached;
       }
       if (!canCallCloudApi()) {
         const fallback = getDefaultAlbumPrices(album);
-        state.albumPricesCache[albumId] = fallback;
+        state.albumPricesCache[albumId] = { ...fallback, requestedReleaseId: release };
         if (force) {
           showToast("Live price sync runs on Netlify — tap any store to view latest prices");
           render();
@@ -2455,7 +2858,7 @@
           body: JSON.stringify({
             artist: album.artist,
             title: album.title,
-            releaseId: album.discogsReleaseId || "",
+            releaseId: release,
             token: state.discogsToken || "",
             oauthToken: state.discogsOAuthToken || "",
             oauthTokenSecret: state.discogsOAuthSecret || ""
@@ -2464,7 +2867,7 @@
         if (res.ok) {
           const data = await res.json().catch(() => ({}));
           if (data && data.ok) {
-            state.albumPricesCache[albumId] = data;
+            state.albumPricesCache[albumId] = { ...data, requestedReleaseId: release };
             if (data.discogs && data.discogs.lowestPrice) album.discogsLowestPrice = data.discogs.lowestPrice;
             if (data.discogs && typeof data.discogs.numForSale === "number") album.discogsNumForSale = data.discogs.numForSale;
             if (force) showToast("Updated latest vinyl prices");
@@ -2475,7 +2878,10 @@
         // Keep graceful defaults
       } finally {
         if (state.albumPricesBusyId === albumId) state.albumPricesBusyId = null;
-        render();
+        // Price lookups can finish while the collector is typing.
+        if (state.activeTab === "story" && shopping().store && !shopping().details && document.getElementById("store-comparison")) {
+          if (state.selectedAlbumId === albumId) document.getElementById("store-comparison").innerHTML = storeComparison(album);
+        } else if (state.activeTab === "story") render();
       }
       return state.albumPricesCache[albumId] || getDefaultAlbumPrices(album);
     }
@@ -3773,7 +4179,10 @@
             feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
             shelfViewPrefs: { ...getShelfViewPrefs(), updatedAt: Number(state.shelfViewPrefsUpdatedAt || 0) || Date.now() },
             streamingService: state.streamingService,
-            importedAlbums: compactImportedAlbumsMap(state.importedAlbums)
+            // Records opened from Search or Wanted must not leak onto a public profile.
+            importedAlbums: compactImportedAlbumsMap(Object.fromEntries(
+              state.crateIds.filter(id => state.importedAlbums[id]).map(id => [id, state.importedAlbums[id]])
+            ))
           })
         });
         state.syncStatus = res.ok ? "synced" : "local";
@@ -4826,7 +5235,7 @@
         },
         isDiscogsImport: true
       };
-      selectLookupAlbum(albumObj, false);
+      selectLookupAlbum(albumObj, !!hit.pressingUnconfirmed);
       state.lastSearchHit = hit;
       state.showManualLookup = false;
       state.customPhotoUrl = null;
@@ -5204,14 +5613,23 @@
 
     function openAlbumStory(albumId) {
       if (!albumId || !ALBUMS[albumId]) return;
-      if (state.activeTab === "crate") state.lastScanMatch = null;
+      if (state.activeTab === "crate") {
+        state.lastScanMatch = null;
+        if (!shopping().wantedTab) state.lastLookupWasScan = false;
+      }
       state.selectedAlbumId = albumId;
+      const viewed = ALBUMS[albumId];
+      trackViewed(viewed, scanGuess(viewed));
       state.activeTab = "story";
       state.storySection = "pressing";
       render();
       const vp = document.getElementById("app-viewport");
       if (vp) vp.scrollTop = 0;
       const alb = ALBUMS[albumId];
+      if (shopping().store && state.sharedAlbumBanner?.albumId !== albumId) {
+        if (canCallCloudApi() && !scanGuess(alb) && shelfIdentity(alb).release) loadAlbumPrices(albumId);
+        return;
+      }
       if (alb && alb.isDiscogsImport && (!alb.storyLoaded || alb.storyLang !== getEffectiveLanguage())) {
         loadFullStoryForAlbum(albumId);
       }
@@ -5416,6 +5834,7 @@
 
         const identified = data.album;
         selectLookupAlbum(identified, true);
+        trackViewed(identified, true);
         state.lastRecognizedTrack = data.recognizedTrack || "";
         state.soundAnalyzing = false;
         state.soundStatusText = "";
@@ -5682,6 +6101,7 @@
         // Prefer user's photo if Discogs didn't return cover art
         if (!identified.cover) identified.cover = state.customPhotoUrl;
         selectLookupAlbum(identified, true);
+        trackViewed(identified, true);
         state.customPhotoUrl = null;
         state.customPhotoBase64 = null;
         state.scanError = null;
@@ -5763,7 +6183,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
-          if (res.status !== 404) {
+          if (res.status !== 404 || payload.action === "wantlist") {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
               const apiErr = new Error(data.error || `Discogs API error (${res.status})`);
@@ -5780,6 +6200,7 @@
         }
       }
 
+      if (payload.action === "wantlist") throw new Error("Could not reach the Discogs wantlist service.");
       // 2. Direct browser fallback when running outside Netlify (e.g., local preview)
       const tokenParam = payload.token ? `token=${encodeURIComponent(payload.token)}` : "";
       if (payload.action === "identity") {
@@ -9972,10 +10393,13 @@
                 <h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>
               </div>
             </div>
+            <div class="flex items-center gap-2 shrink-0">
+            ${storeSwitch()}
             <button type="button" id="clear-lookup-context-btn" ${hasLookupContext ? '' : 'disabled'} title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-[11px] font-medium transition shrink-0 ${hasLookupContext ? 'hover:bg-zinc-800 text-zinc-200 hover:text-amber-300' : 'opacity-45 text-zinc-500 cursor-not-allowed'}">
               <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
               <span>${t("clearContext")}</span>
             </button>
+            </div>
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
@@ -10051,6 +10475,7 @@
 
             </div>
           ` : isSearchMode ? `
+            ${!state.manualLookupBusy && !state.manualLookupResults.length && !state.manualLookupNotice ? recentStrip() : ""}
             <!-- Rich Vinyl Discovery & Search Dialog (No Camera Controls) -->
             <div id="scan-search-panel" class="mb-4 p-4 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -10137,7 +10562,8 @@
                   <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} ${state.manualLookupResults.length === 1 ? "match" : "matches"} · Tap to view record</p>
                   <div class="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
                     ${state.manualLookupResults.map((hit, idx) => `
-                      <button type="button" data-search-hit-idx="${idx}" ${state.lastSearchHit === hit ? 'data-last-result' : ''} class="manual-hit-btn w-full flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" data-search-hit-idx="${idx}" ${state.lastSearchHit === hit ? 'data-last-result' : ''} class="manual-hit-btn min-w-0 flex-1 flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
                         <img src="${escapeHtml(hit.cover || VINYL_FALLBACK_SVG)}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-800" />
                         <div class="min-w-0 flex-1">
                           <p class="text-xs font-semibold text-white truncate">${escapeHtml(hit.title)}</p>
@@ -10147,6 +10573,8 @@
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
                       </button>
+                      ${wantButton(hit, "hit:"+idx)}
+                    </div>
                     `).join('')}
                   </div>
                 </div>
@@ -10327,6 +10755,7 @@
 
           `}
 
+          ${isCoverMode && !state.cameraLive && !hasPreview && !state.scanError ? recentStrip() : ""}
           <div class="mt-auto pt-1">
             ${identifiedAlbum && !state.scanError ? `
               <!-- Identified Album Card (Bottom of First Screen — Clickable to Story) -->
@@ -10340,6 +10769,7 @@
                   <p id="identified-album-title" class="text-xs font-bold text-white truncate mt-0.5">${identifiedAlbum.title}</p>
                   <p class="text-[11px] text-zinc-400 truncate">${identifiedAlbum.artist}${identifiedAlbum.year ? ' · ' + identifiedAlbum.year : ''}</p>
                   ${renderShelfMatch(lookupShelf(identifiedAlbum, state.lastLookupWasScan))}
+                  ${wantedStatus(identifiedAlbum) ? '<span class="block text-rose-300 text-xs">♥ ' + wantedStatus(identifiedAlbum).label + '</span>' : ''}
                 </div>
                 <div class="flex items-center gap-1 text-[11px] font-semibold text-amber-400 shrink-0 pl-1">
                   <span>${t("storyBtn")}</span>
@@ -10708,6 +11138,7 @@
           </div>
         `;
       }
+      if (shopping().store && !shopping().details && state.sharedAlbumBanner?.albumId !== rawSelected.id) return renderStore(rawSelected);
       const album = getLocalizedAlbum(rawSelected);
       hydrateAppleMusicLinks(album);
       const inCrate = state.crateIds.includes(album.id);
@@ -11144,9 +11575,10 @@
             <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
               <button type="button" id="back-to-scan" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300">
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
-                <span>${fromLookup && state.scanMode === "search" && state.manualLookupResults.length ? "Results" : t("scanAnother")}</span>
+                <span>${shopping().fromWanted ? "Wanted" : fromLookup && state.scanMode === "search" && state.manualLookupResults.length ? "Results" : t("scanAnother")}</span>
               </button>
               <div class="flex flex-wrap items-center gap-2 min-w-0">
+                ${wantButton(recordWantSource(rawSelected), "current")}
                 <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
                   ${album.catalogNo}
                 </button>
@@ -11204,6 +11636,10 @@
               </div>
             </div>
 
+            <div class="mt-3 flex items-center justify-between gap-2">
+              ${storeSwitch()}
+              ${wantedStatus(rawSelected) ? `<span class="text-[11px] font-semibold text-rose-300 text-right">♥ ${wantedStatus(rawSelected).label}</span>` : ""}
+            </div>
             ${renderShelfMatch(shelfMatch, true)}
             ${scanMatch && scanMatch.catalogNo && scanMatch.catalogNo !== album.catalogNo
               ? `<p class="mt-1 text-xs text-amber-400">Possible catalog number from scan · ${escapeHtml(scanMatch.catalogNo)}</p>` : ""}
@@ -11921,6 +12357,7 @@
               </div>
               <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
             </button>
+            ${wantButton(album, "album:"+album.id)}
             <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
               <i data-lucide="share-2" class="w-4 h-4"></i>
             </button>
@@ -12194,6 +12631,7 @@
     }
 
     function renderCrateView() {
+      if (shopping().wantedTab) return renderWanted();
       const activeCrateObj = (state.activeCrateFilter !== "all" && state.activeCrateFilter !== "uncrated")
         ? getCrateById(state.activeCrateFilter)
         : null;
@@ -12302,6 +12740,7 @@
             </div>
           </div>
 
+          ${shelfTabs()}
           ${state.crateIds.length > 0 ? `
             <!-- Prominent List | 3D Crate View Switcher -->
             <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
@@ -12805,6 +13244,7 @@
               ` : ''}
             </div>
           </button>
+          ${wantButton(a,"album:"+a.id)}
           <button type="button" data-share-crate-album="${a.id}" aria-label="Share direct link to ${a.title}" title="Share album link" class="share-crate-btn p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
             <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
           </button>
@@ -12861,6 +13301,7 @@
                 ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
+                <span id="friend-want-slot">${wantButton(active, "album:"+active.id)}</span>
                 <button type="button" id="friend-shelf-crate-save-btn" data-social-save-album="${active.id}" class="social-save-album-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'}">
                   ${onMyShelf ? 'Saved' : '+ Shelf'}
                 </button>
@@ -12895,6 +13336,12 @@
       const badgesEl = document.getElementById("friend-shelf-crate-badges");
       const openBtn = document.getElementById("friend-shelf-crate-open-btn");
       const saveBtn = document.getElementById("friend-shelf-crate-save-btn");
+      const heart = document.getElementById("friend-want-slot");
+      if (heart) {
+        heart.innerHTML = wantButton(active, "album:"+active.id);
+        heart.querySelector?.("button")?.addEventListener("click", () => toggleWant(active));
+        if (window.lucide) window.lucide.createIcons();
+      }
       if (titleEl) titleEl.textContent = active.title || "Untitled";
       if (metaEl) metaEl.textContent = `${active.artist || "Unknown Artist"}${active.year ? " · " + active.year : ""}${active.label ? " · " + active.label : ""}`;
       if (counterEl) counterEl.textContent = `${clamped + 1} / ${albums.length}`;
@@ -13927,6 +14374,7 @@
       `;
     }
     function bindEvents() {
+      bindShopping();
       // Scan mode toggle (keeps live camera stream active across Cover / Label / Barcode; stops it in Search)
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
         btn.addEventListener("click", (e) => {
@@ -15267,6 +15715,12 @@
       const backBtn = document.getElementById("back-to-scan");
       if (backBtn) {
         backBtn.addEventListener("click", () => {
+          if (shopping().fromWanted) {
+            shopping().wantedTab = true;
+            state.activeTab = "crate";
+            render();
+            return;
+          }
           state.activeTab = "scan";
           render();
           if (state.scanMode === "search") {
@@ -15866,10 +16320,7 @@
           openBtn.addEventListener("click", () => {
             const aid = openBtn.dataset.openRecord;
             if (aid && ALBUMS[aid]) {
-              state.selectedAlbumId = aid;
-              state.activeTab = "story";
-              state.storySection = "pressing";
-              render();
+              openAlbumStory(aid);
             }
           });
         }
@@ -15949,10 +16400,7 @@
           } else if (e.key === "Enter") {
             const cur = flowAlbums[state.crateCoverIndex];
             if (cur) {
-              state.selectedAlbumId = cur.id;
-              state.activeTab = "story";
-              state.storySection = "pressing";
-              render();
+              openAlbumStory(cur.id);
             }
           }
         });
@@ -15965,10 +16413,7 @@
           if (idx === state.crateCoverIndex) {
             const aid = el.dataset.crateAlbumId;
             if (aid && ALBUMS[aid]) {
-              state.selectedAlbumId = aid;
-              state.activeTab = "story";
-              state.storySection = "pressing";
-              render();
+              openAlbumStory(aid);
             }
           } else {
             applyCrateFlowIndex(idx, flowAlbums);
@@ -16365,6 +16810,7 @@
         return true;
       }
       if (state.activeTab === "story" && state.selectedAlbumId && ALBUMS[state.selectedAlbumId]) {
+        if (shopping().store && !shopping().details) return false;
         const cur = RECORD_SWIPE_SECTIONS.indexOf(state.storySection);
         const startIdx = cur >= 0 ? cur : 0;
         const nextIdx = startIdx + step;
