@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.25", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.25-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.26", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.26-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.25"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.26"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,11 +8178,23 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.25"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "25"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.26"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "26"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
   assert.ok(INDEX_HTML.includes("function detectTabletShell("));
   assert.ok(INDEX_HTML.includes("flex-direction: row-reverse !important;"));
+});
+
+// 126. Localized story language accuracy (Russian / non-English)
+test("126. Story generation uses explicit language name, preserves actual Wikipedia lang, and refreshes on Settings language change", () => {
+  const idSrc = fs.readFileSync("netlify/functions/identify.mjs", "utf8");
+  assert.ok(idSrc.includes("function describeLanguage("));
+  assert.ok(idSrc.includes('describeLanguage(language)'));
+  assert.ok(idSrc.includes('storyLang: (wiki && wiki.lang) ? wiki.lang : "en"'));
+
+  assert.ok(INDEX_HTML.includes("updated.storyLang = gen.storyLang || lang;"));
+  assert.ok(INDEX_HTML.includes('updated.storyLang = (wiki && wiki.lang) ? wiki.lang : "en";'));
+  assert.ok(INDEX_HTML.includes("if (curAlb && (curAlb.isDiscogsImport || (curAlb.storyLang && curAlb.storyLang !== nextLang)))"));
 });

@@ -339,6 +339,17 @@ async function fetchWikipediaExtractForLang(artist, title, wikiLang) {
   }
 }
 
+function describeLanguage(language) {
+  const raw = String(language || "en").trim();
+  const shortLang = raw.split("-")[0].toLowerCase() || "en";
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "language" });
+    const full = names.of(shortLang);
+    if (full && full.toLowerCase() !== shortLang) return `${full} (${shortLang})`;
+  } catch (e) {}
+  return shortLang;
+}
+
 async function fetchWikipediaAlbumStory(artist, title, language) {
   const shortLang = String(language || "en").split("-")[0].toLowerCase();
   if (shortLang && shortLang !== "en") {
@@ -515,7 +526,7 @@ function buildFallbackStoryAlbum({
     },
     isDiscogsImport: true,
     storyLoaded: storyParagraphs.length > 0 || tracks.length > 0,
-    storyLang: language,
+    storyLang: (wiki && wiki.lang) ? wiki.lang : "en",
     storySource: wiki ? "wikipedia+discogs" : "discogs"
   };
 }
@@ -644,7 +655,7 @@ Year: "${reqYear || ""}"
 Label: "${reqLabel || ""}"
 Catalog #: "${reqCatalogNo || ""}"
 Be concise and vivid: keep story paragraphs 2-3 sentences each, up to 6 key personnel, up to 4 similar albums, and omit filler.
-Write all descriptive prose fields in the user's language: "${language}".
+Write all descriptive prose fields in the user's language: "${describeLanguage(language)}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`
     : (isSoundScan
@@ -652,13 +663,13 @@ ${schemaSpec}`
 Listen carefully to this short audio recording of music playing nearby.
 Identify the exact song ("trackTitle"), artist ("artist"), and parent vinyl album ("title") ONLY if you genuinely recognize the song from its lyrics, melody, vocals, or instrumentation.
 CRITICAL: If the audio is silence, noise, speech without recognizable music, or you cannot confidently identify the exact track and artist, DO NOT guess and DO NOT substitute a famous classic album. Return ONLY: {"notFound": true, "reason": "brief explanation"}.
-Write descriptive fields in language "${language}". Keep artist, album, and track titles canonical.
+Write descriptive fields in language "${describeLanguage(language)}". Keep artist, album, and track titles canonical.
 ${fastScanSchemaSpec}`
       : `You are Endgroove, an expert vinyl record archivist and discographer.
 Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
 Identify the exact album and pressing details ONLY if you can genuinely recognize the release from this photo.
 CRITICAL: If the photo is blurry, dark, obstructed, does not clearly show a vinyl record/sleeve/label/barcode, or you cannot confidently identify the exact artist and album title, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
-Be concise and fast. Write descriptive fields in language "${language}".
+Be concise and fast. Write descriptive fields in language "${describeLanguage(language)}".
 Keep artist name, album title, and catalog numbers in their canonical original form.
 ${fastScanSchemaSpec}`);
 

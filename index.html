@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.25";
+    const APP_VERSION = "0.1.26";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -4204,7 +4204,8 @@
       showToast(getLanguageDisplayName(norm, norm === "auto" ? undefined : norm));
       render();
       const curAlb = ALBUMS[state.selectedAlbumId];
-      if (state.activeTab === "story" && curAlb && curAlb.isDiscogsImport) {
+      const nextLang = getEffectiveLanguage();
+      if (curAlb && (curAlb.isDiscogsImport || (curAlb.storyLang && curAlb.storyLang !== nextLang))) {
         loadFullStoryForAlbum(curAlb.id, true);
       }
     }
@@ -5151,7 +5152,7 @@
             updated.appleMusic = gen.appleMusic;
           }
           updated.storyLoaded = true;
-          updated.storyLang = lang;
+          updated.storyLang = gen.storyLang || lang;
           updated.storySource = storyRes.storySource || "gemini";
           loadedStoryContent = true;
           if (storyRes.notice) {
@@ -5172,7 +5173,7 @@
               updated.historicalImportance = wiki.paragraphs[1];
             }
             updated.storyLoaded = true;
-            updated.storyLang = lang;
+            updated.storyLang = (wiki && wiki.lang) ? wiki.lang : "en";
             updated.storySource = "wikipedia+discogs";
             loadedStoryContent = true;
             noticeText = storyRes && storyRes.reason === "preview"
@@ -5184,7 +5185,7 @@
               updated.story = [relData.notes.trim().slice(0, 750)];
             }
             updated.storyLoaded = true;
-            updated.storyLang = lang;
+            updated.storyLang = "en";
             updated.storySource = "discogs";
             loadedStoryContent = true;
             noticeText = (storyRes && storyRes.error)
@@ -5240,7 +5241,7 @@
       const vp = document.getElementById("app-viewport");
       if (vp) vp.scrollTop = 0;
       const alb = ALBUMS[albumId];
-      if (alb && alb.isDiscogsImport && (!alb.storyLoaded || alb.storyLang !== getEffectiveLanguage())) {
+      if (alb && ((alb.isDiscogsImport && !alb.storyLoaded) || (alb.storyLang && alb.storyLang !== getEffectiveLanguage()) || (alb.isDiscogsImport && alb.storyLang !== getEffectiveLanguage()))) {
         loadFullStoryForAlbum(albumId);
       }
       if (alb) {
