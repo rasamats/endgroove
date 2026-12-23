@@ -138,6 +138,7 @@
     if (currentTab !== state.activeTab) {
       const slot = tabs.findIndex(b => b.dataset.tab === state.activeTab);
       dock.style.setProperty("--slot", Math.max(0,slot));
+      dock.classList.toggle("eg-subview",slot<0);
       if (currentTab) {
         dock.classList.add("eg-moving");
         clearTimeout(motionTimer);

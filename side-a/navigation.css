@@ -1,4 +1,4 @@
-/* Keep the five actions in one dock. Its position changes, not the tab order. */
+/* Keep the four actions in one dock. Its position changes, not the tab order. */
 body.side-a nav.glass-bar {
   --slot:0; --shell-pad:5px;
   position:absolute; z-index:30; left:51%; top:calc(env(safe-area-inset-top,0px) + var(--mast-height)/2);
@@ -18,7 +18,7 @@ body.side-a nav.glass-bar {
 }
 .glass-bar::before {
   content:""; pointer-events:none; position:absolute; inset:var(--shell-pad) auto var(--shell-pad) var(--shell-pad);
-  width:calc((100% - var(--shell-pad) * 2)/5); border-radius:40px;
+  width:calc((100% - var(--shell-pad) * 2)/4); border-radius:40px;
   background:var(--orange); transform:translateX(calc(100% * var(--slot)));
   transition:transform .29s cubic-bezier(.22,.82,.23,1.05);
 }
@@ -84,3 +84,5 @@ body.side-a nav.glass-bar.eg-compact .tab-btn {gap:0}
   .glass-bar::before,.glass-bar.eg-moving::before,.eg-return-row {transition:none;animation:none!important}
   .eg-return-row {outline:2px solid var(--orange);outline-offset:-2px}
 }
+
+.glass-bar.eg-subview::before {opacity:0}

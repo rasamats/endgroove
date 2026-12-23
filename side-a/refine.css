@@ -1,0 +1,44 @@
+/* Revisit the same orange jacket in a smaller format. */
+body.side-a .sa-poster.eg-return{
+  padding-block:clamp(14px,2vw,24px);min-height:0;gap:16px
+}
+body.side-a .sa-poster.eg-return .sa-type{
+  display:flex;align-items:center;gap:clamp(8px,2.5vw,24px);max-width:70%;min-height:0
+}
+body.side-a .sa-poster.eg-return h1,body.side-a .sa-poster.eg-return .sa-count{
+  font-size:clamp(1.65rem,4vw,3rem);line-height:1;margin:0;letter-spacing:-.055em
+}
+.eg-return .sa-type p,.eg-return .sa-type .sa-arrow{display:none}
+.eg-return .sa-type br{display:none}
+.eg-return .sa-poster-print .sa-vinyl{width:min(40%,400px)!important;left:auto!important;right:-8%!important;top:50%!important}
+.side-a .eg-return .sa-find{width:min(58%,550px);min-width:min(100%,360px);height:54px}
+@media(max-width:660px){
+  .side-a .eg-return .sa-find{width:100%}
+  .side-a .eg-return.sa-lookup-poster .sa-poster-print .sa-vinyl{top:15%!important}
+}
+.side-a #lookup-result-list{max-height:none;overflow:visible}
+.side-a #lookup-result-list>div{scroll-margin-top:164px}
+.side-a #scan-search-panel{overflow:visible}
+.side-a #scan-search-panel #manual-lookup-form{
+  padding-block:8px;display:grid;grid-template-columns:auto minmax(0,1fr);
+  align-items:center;gap:8px 12px;background:var(--panel)
+}
+.side-a #scan-search-panel #manual-lookup-form>*{margin:0;min-width:0}
+#scan-search-panel #manual-lookup-form>.relative,
+#scan-search-panel #lookup-filters[open],#lookup-filters[open]+.sa-filter-actions{grid-column:1/-1}
+.side-a #scan-search-panel #manual-lookup-form label[for="manual-lookup-input"]{text-transform:none;letter-spacing:0}
+@media(min-height:540px){
+  #scan-search-panel:has(#lookup-result-list) #manual-lookup-form:not(:has(#lookup-filters[open])){
+    position:sticky;top:0;z-index:8;border-bottom:1px solid var(--line)
+  }
+  .side-a #lookup-chips{flex-wrap:nowrap;overflow:auto;flex:1 1 0}
+  .side-a #lookup-chips button{flex-shrink:0}
+}
+.eg-more{margin-block:12px;padding:10px 0;border-block-start:1px solid var(--line)}
+.eg-more>summary{cursor:pointer;font-size:1rem;font-weight:700;line-height:1.2;padding:12px 0;overflow-wrap:anywhere}
+.eg-more label{font-size:.91rem;font-weight:700}
+.eg-question textarea{display:block;background:var(--page);width:100%;min-height:90px;font-size:1rem;color:inherit;padding:12px;border:1px solid var(--line);border-radius:6px;margin-top:10px;resize:vertical}
+.side-a #eg-in-record p{font-size:.87rem;color:var(--muted);margin:10px 0}
+.side-a #eg-in-record button{background:var(--primary);color:var(--on-primary);padding:10px 14px;font-weight:700;border-radius:4px;min-height:44px}
+#eg-answer{margin-top:10px;white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}
+.sa-rec-content .grid:empty,.sa-rec-content p:empty{display:none}

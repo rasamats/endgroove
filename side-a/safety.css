@@ -1,0 +1,38 @@
+.eg-safety,.eg-row,#eg-safety header {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.55rem; color:var(--fg);
+}
+.eg-safety {margin-top:.65rem}
+.eg-safety details,.eg-safety label { flex:1 1 100%; font-size:.92rem; color:var(--muted); cursor:pointer }
+.eg-safety label {padding:.5rem 0}
+.eg-safety label input {margin-right:.42rem}
+.eg-safety details {padding-block:.4rem;border-block-start:1px solid var(--line)}
+.eg-safety a {color:var(--accent);text-decoration:underline}
+#eg-safety {
+  margin:auto; width:min(95vw,34rem); max-width:none; padding:0; background:var(--panel); color:var(--fg);
+  font:1rem/1.46 var(--sans); border:1px solid var(--line); border-radius:.75rem;
+  overflow:auto; max-height:85vh; max-height:85dvh; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#eg-safety::backdrop {background:#031f19aa;backdrop-filter:blur(6px)}
+#eg-safety header {
+  padding:.85rem 1rem; background:var(--panel); justify-content:space-between; position:sticky; top:0; border-bottom:1px solid var(--line)
+}
+#eg-safety header h2 {font-size:1.3rem; font-weight:700; max-width:75%}
+#eg-safety h3 {margin:1.05rem 0 .3rem;font:700 1.1rem/1.3 var(--sans)}
+#eg-safety .eg-body {padding:1rem}
+#eg-safety p {margin:.45rem 0 .7rem;color:var(--muted);font-size:.94rem}
+#eg-safety textarea {
+  display:block; width:100%; font-size:1rem; padding:.6rem; margin-top:.4rem;
+  border:1px solid var(--line); border-radius:.4rem; background:var(--page); color:var(--fg)
+}
+#eg-safety .eg-row {justify-content:space-between;padding:.45rem 0;border-bottom:1px solid var(--line)}
+#eg-safety .eg-row small {color:var(--muted)}
+.eg-safety button,#eg-safety button {
+  min-height:40px; padding:.5rem .8rem; font:700 .9rem/1.3 var(--sans);
+  border:1px solid var(--line); border-radius:2rem; color:var(--fg); background:var(--panel);
+}
+#eg-safety button[data-eg-safe=report] {background:var(--primary);color:var(--on-primary)}
+.eg-safety.eg-report {margin:0}
+.eg-safety.eg-report button {color:var(--muted);font-size:.78rem;min-height:32px;padding:.25rem 0;border:none;background:none}
+.eg-safety button:hover,#eg-safety button:hover {border-color:var(--accent);color:var(--accent)}
+#eg-safety button:disabled {opacity:.55}
+.eg-fresh,#social-view #social-clear-feed-btn {color:var(--accent) !important}

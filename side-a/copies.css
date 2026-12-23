@@ -1,0 +1,48 @@
+/* Private copy cards and recovery */
+.eg-copy-panel {
+  margin: auto; padding: clamp(16px, 4vw, 28px); width: min(94vw, 540px);
+  max-height: 88dvh; overflow: auto; overscroll-behavior: contain;
+  color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 18px; box-shadow: 0 22px 88px #001c14a0;
+  font: 15px/1.4 var(--sans);
+}
+.eg-copy-panel::backdrop { background: #04190ec4; backdrop-filter: blur(6px); }
+.eg-copy-top, .eg-copy-tabs, .eg-copy-sync, .eg-copy-strip { display: flex; align-items: center; gap: 8px; }
+.eg-copy-tabs, .eg-copy-strip, .eg-copy-sync, .sa-record-organize { flex-wrap: wrap; }
+.eg-copy-top, .eg-copy-sync { justify-content: space-between; }
+.eg-copy-top h2 { font-size: clamp(22px, 5vw, 32px); font-weight: 700; letter-spacing: -.04em; line-height: 1.06; overflow-wrap:anywhere; }
+.eg-copy-panel p, .eg-copy-settings p { font-size: 14px; color: var(--muted); margin-block: 6px; overflow-wrap:anywhere; }
+.eg-copy-panel .eg-copy-meta, .eg-copy-strip { font: 12px/1.45 var(--mono); color: var(--muted); }
+.eg-copy-strip { margin-bottom: 10px; }
+.eg-copy-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 12px; }
+.eg-copy-grid dt { color: var(--muted); font-size: 14px; }
+.eg-copy-grid dd { font-size: 30px; font-weight: 700; letter-spacing: -.04em; }
+.eg-copy-sync { margin-block: 12px; padding-block: 8px; border-block: 1px solid var(--line); }
+.eg-copy-panel label { display: block; font-size: 13px; font-weight: 700; }
+body.side-a .eg-copy-panel :is(input:not([type=checkbox]), select, textarea) {
+  display: block; color: var(--fg); background: var(--page); padding: 9px;
+  min-height: 44px; width: 100%; max-width: 100%; font: 16px/1.4 var(--sans);
+  border: 1px solid var(--line); border-radius: 8px; margin-top: 3px;
+}
+.eg-copy-panel img { max-height: 160px; margin-block: 10px; }
+body.side-a label.eg-check { display: flex; gap: 8px; align-items: center; font-size: 15px; font-weight: 700; }
+.eg-check input { accent-color: var(--accent); height: 18px; width: 18px; }
+.eg-copy-panel [role=alert] { color: var(--error); }
+.eg-copy-tabs { margin-top: 14px; }
+body.side-a :is(.eg-copy-panel,.eg-copy-strip,.eg-copy-settings) button, body.side-a button.eg-copy-button {
+  color: var(--fg); font: 700 14px/1.2 var(--sans); padding: 8px 14px; min-height: 40px;
+  background: var(--subtle); border: 1px solid var(--line); border-radius: 24px;
+}
+body.side-a .eg-copy-top button { font-size: 21px; flex-shrink: 0; }
+body.side-a .eg-copy-panel :is(button.eg-copy-save, button[aria-pressed=true]), #eg-copies-undo {
+  background: var(--orange); color: var(--ink); border-color: transparent;
+}
+body.side-a .eg-copy-panel button:disabled { opacity: .5; cursor: wait; }
+body.side-a button.eg-copy-button { padding: 7px 11px; font-size: 13px; min-height: 36px; }
+:is(.eg-copy-panel, .eg-copy-strip, .eg-copy-settings, .eg-edition-group) summary {
+  cursor:pointer; color: var(--accent); font: 700 14px/1.3 var(--sans); padding-block: 10px;
+}
+.eg-edition-group>details { margin-inline-start: 14px; padding-inline-start: 14px; border-left: 2px solid var(--line); }
+#eg-copies-undo { position: fixed; left: 50%; transform:translateX(-50%); z-index: 500;
+  top: calc(env(safe-area-inset-top,0px) + 14px); font: 700 16px var(--sans);
+  border-radius: 30px; padding: 12px 20px; box-shadow: 0 5px 20px #0005; }

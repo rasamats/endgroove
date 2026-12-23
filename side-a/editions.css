@@ -1,0 +1,68 @@
+/* Pressing field guide. Native dialog survives record metadata refreshes. */
+.eg-proof, .eg-review, #eg-which {
+  color:var(--fg); background:var(--panel); border:1px solid var(--line);
+  border-radius:.55rem; padding:1rem; font:1rem/1.45 var(--sans); overflow-wrap:anywhere;
+}
+.eg-proof {
+  grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:.9rem; border-color:var(--edge); background:var(--tint);
+}
+.eg-proof > div:first-child { flex:1 1 19rem }
+.eg-proof > div:last-child, .eg-review > div, #eg-which .eg-actions {
+  display:flex; gap:.45rem; flex-wrap:wrap; align-items:center;
+}
+.eg-review { margin:.55rem auto; max-width:64rem; font-size:.92rem }
+.eg-review > div { justify-content:space-between; margin-top:.5rem }
+.eg-review > div > button:first-child { text-align:left; flex:1 1 11rem }
+:is(.eg-proof,.eg-review,#eg-which) button, #eg-which .eg-actions label {
+  min-height:42px; border-radius:2rem; border:1px solid var(--line); color:var(--fg);
+  background:var(--panel); font:700 .88rem/1.2 var(--sans); padding:.7rem .95rem; cursor:pointer;
+}
+:is(.eg-proof,.eg-review,#eg-which) :is(button,summary):hover, #eg-which .eg-actions label:focus-within { border-color:var(--accent); color:var(--accent) }
+:is(.eg-proof, #eg-which) button.eg-go { color:var(--ink); background:var(--orange); border-color:var(--orange) }
+#eg-which button:disabled { opacity:.55 }
+#eg-which, #eg-which * { box-sizing:border-box; min-width:0 }
+#eg-which {
+  width:min(52rem,96vw); max-width:none; margin:auto; max-height:90vh; max-height:90dvh;
+  padding:0; overflow-y:auto; overscroll-behavior:contain; background:var(--page);
+}
+#eg-which::backdrop { background:#02170fcc; backdrop-filter:blur(6px) }
+#eg-which header {
+  display:flex; gap:.5rem; align-items:center; justify-content:space-between; position:sticky; z-index:1;
+  background:var(--panel); top:0; padding:.7rem 1rem; border-bottom:1px solid var(--line);
+}
+#eg-which h2 { font:700 clamp(1.35rem,5vw,2rem)/1.08 var(--sans); margin:.2rem 0 }
+:is(.eg-proof,#eg-which) small { font:.77rem/1.32 var(--mono); text-transform:uppercase; letter-spacing:.065em; color:var(--accent) }
+:is(.eg-proof,#eg-which) h3 { margin:.3rem 0; font:700 1.29rem/1.16 var(--sans) }
+:is(.eg-proof,#eg-which,.eg-review) p { font-size:.92rem; color:var(--muted); margin:.32rem 0 }
+#eg-which article { padding:clamp(.8rem,3vw,1.5rem) }
+#eg-which article > h3:not(:first-child) { margin-top:1.4rem }
+#eg-which a { text-decoration:underline; text-underline-offset:3px; color:var(--accent) }
+#eg-which details { margin:.8rem 0; border-block-start:1px solid var(--line) }
+:is(#eg-which,.eg-review) summary { font-weight:700; cursor:pointer; padding:.5rem 0; text-align:left }
+#eg-which ol { list-style:decimal; padding-inline-start:1.25rem }
+#eg-which li { margin:.65rem 0; line-height:1.45 }
+#eg-which .eg-next { border-inline-start:4px solid var(--orange); background:var(--tint); padding:.7rem 1rem; margin-top:1rem }
+#eg-which .eg-next p { color:var(--fg); font-size:1rem }
+#eg-which .eg-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:.8rem; margin:.7rem 0 }
+#eg-which .eg-next + h3 + p + .eg-pair { grid-template-columns:1fr 1fr }
+#eg-which label { font-size:.92rem; font-weight:700; display:block }
+#eg-which input:not([type=file]), #eg-which select {
+  background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:.4rem; padding:.65rem;
+  font:1rem/1.35 var(--sans); display:block; width:100%; margin:.24rem 0; text-overflow:ellipsis;
+}
+#eg-which input:not([type=file]) { font-family:var(--mono) }
+#eg-which form { display:flex; align-items:end; gap:.55rem; margin-top:.7rem }
+#eg-which form label { flex:1 }
+#eg-which form button { margin-bottom:.3rem }
+#eg-which .eg-status { color:var(--accent); margin-top:.45rem; scroll-margin-top:7rem }
+#eg-which .eg-issue { background:var(--panel); padding:.95rem; border-radius:.5rem; border:1px solid var(--line) }
+#eg-which .eg-photos { display:flex; gap:.5rem; overflow-x:auto; padding:.45rem 0; scroll-snap-type:x proximity }
+#eg-which .eg-photos > * { flex:0 0 86px; scroll-snap-align:start; border:0; padding:0 }
+#eg-which .eg-photos img { width:100%; aspect-ratio:1; object-fit:contain }
+#eg-which .eg-photos .eg-zoom { flex-basis:100% }
+#eg-which dl { max-height:17rem; overflow:auto; background:var(--subtle); padding:.6rem }
+#eg-which dt { color:var(--muted); font-size:.84rem }
+#eg-which dd { font:.95rem/1.4 var(--mono); margin:.1rem 0 .6rem; user-select:text }
+#eg-which .eg-notes { white-space:pre-line; max-height:20rem; overflow:auto }
+#eg-which .eg-evidence p { color:var(--fg); padding:.5rem; background:var(--tint) }
