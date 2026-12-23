@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.27";
+    const APP_VERSION = "0.1.28";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1966,7 +1966,6 @@
     function loadLocalShelfFor(user) {
       try {
         loadDiscogsAuthLocal();
-    handleDiscogsOAuthHash();
         const raw = localStorage.getItem(shelfStorageKey(user));
         if (raw) {
           const parsed = JSON.parse(raw);
@@ -4358,6 +4357,7 @@
         }
       } catch (e) {}
       handleAuthOAuthHash();
+      if (!state.authUser) loadAuthSessionLocal();
       const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("hashchange", () => {
@@ -6349,6 +6349,9 @@
     async function syncSingleShelfItemToDiscogs(albumId) {
       const album = ALBUMS[albumId];
       if (!album) return;
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
         showToast("Connect Discogs to sync this record");
@@ -6417,9 +6420,12 @@
         showToast("No Discogs release ID matched for this album");
         return;
       }
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
-        showToast("Connect your Discogs token to add directly to Discogs");
+        showToast("Connect Discogs to add directly to your collection");
         render();
         return;
       }
@@ -6520,9 +6526,12 @@
 
     async function bulkAddShelfToDiscogs(targetIds) {
       if (!targetIds || targetIds.length === 0) return;
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
-        showToast("Connect your Discogs token first to add to your real collection");
+        showToast("Connect Discogs first to add to your real collection");
         render();
         return;
       }
@@ -11251,7 +11260,7 @@
                 <button type="button" id="discogs-add-collection-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-between p-3.5 rounded-xl border transition ${state.discogsCollectionIds.includes(album.id) ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 border-amber-400 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
                   <div class="text-left min-w-0 pr-2">
                     <p class="text-xs font-bold">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (state.discogsCollectionIds.includes(album.id) ? t('inDiscogsCol') : t('addDiscogsCol'))}</p>
-                    <p class="text-[11px] ${state.discogsCollectionIds.includes(album.id) ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${state.discogsCollectionIds.includes(album.id) ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs token to add directly')}</p>
+                    <p class="text-[11px] ${state.discogsCollectionIds.includes(album.id) ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${state.discogsCollectionIds.includes(album.id) ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs to add directly')}</p>
                   </div>
                   <i data-lucide="${state.discogsBusy ? 'loader-2' : (state.discogsCollectionIds.includes(album.id) ? 'check-circle-2' : 'plus-circle')}" class="w-4 h-4 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
                 </button>
@@ -12505,7 +12514,7 @@
           <!-- Authenticated Account & Profile Card (Apple, Google, Facebook, Email/Password) -->
           ${renderAccountCardHtml()}
 
-          ${state.showDiscogsConnect ? `
+          ${state.showDiscogsConnect && !isDiscogsConnected() ? `
             <div class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/95 border border-amber-400/45 space-y-3">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-1.5">
