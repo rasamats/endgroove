@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.31", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.31-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.32", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.32-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.31"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.32"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.31"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "31"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.32"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "32"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8357,4 +8357,30 @@ test("131. User AI key forwards to identify.mjs for story, audio, and photo look
   assert.ok(swiftSrc.includes('case "setSecret":') && swiftSrc.includes('case "getSecret":') && swiftSrc.includes('case "deleteSecret":'));
   assert.ok(javaSrc.includes("public void setSecret(") && javaSrc.includes("public String getSecret(") && javaSrc.includes("public void deleteSecret("));
   assert.ok(INDEX_HTML.includes("function saveSecretToNative(") && INDEX_HTML.includes("function loadSecretFromNative("));
+});
+
+// 132. APP_CHANGELOG top entry stays in sync with APP_VERSION
+test("132. Settings -> About APP_CHANGELOG includes the current APP_VERSION at the top", () => {
+  const verMatch = INDEX_HTML.match(/const APP_VERSION = "([^"]+)";/);
+  assert.ok(verMatch, "APP_VERSION constant must exist");
+  const clIdx = INDEX_HTML.indexOf("const APP_CHANGELOG = [");
+  assert.ok(clIdx > 0, "APP_CHANGELOG must exist");
+  const firstEntry = INDEX_HTML.slice(clIdx, clIdx + 240);
+  assert.ok(
+    firstEntry.includes(`version: "${verMatch[1]}"`),
+    `Top APP_CHANGELOG entry must match APP_VERSION (${verMatch[1]})`
+  );
+});
+
+// 133. Try Demo Lookup uses real Search state and searchCatalogManual()
+test("133. startDemoLookup switches scanMode to search, sets manualLookupQuery, and calls searchCatalogManual", () => {
+  const fn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("async function startDemoLookup("),
+    INDEX_HTML.indexOf("async function startDemoLookup(") + 600
+  );
+  assert.ok(fn.includes('state.scanMode = "search";'));
+  assert.ok(fn.includes('state.manualLookupQuery = "Miles Davis Kind of Blue";'));
+  assert.ok(fn.includes('await searchCatalogManual("Miles Davis Kind of Blue");'));
+  assert.ok(!fn.includes("runTextSearch"));
+  assert.ok(!fn.includes("scanSubMode"));
 });

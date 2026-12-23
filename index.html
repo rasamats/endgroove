@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.31";
+    const APP_VERSION = "0.1.32";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -818,6 +818,104 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.32",
+        date: "2026-12-23",
+        notes: [
+          "Restored Release Notes in Settings -> About for v0.1.20 through v0.1.32 and added a test so the top changelog entry always matches APP_VERSION",
+          "Fixed Try Demo Lookup in Settings to switch to Search mode and call searchCatalogManual() with manualLookupQuery"
+        ]
+      },
+      {
+        version: "0.1.31",
+        date: "2026-12-23",
+        notes: [
+          "Forward your own AI API key (Gemini, OpenAI, Anthropic, or custom OpenAI-compatible) from Settings to photo scan, audio listen, and story generation",
+          "Added 'Use my AI key for Lookup & Story' toggle in Settings",
+          "Added native secure credential storage bridge: iOS Keychain and Android Keystore (AES-GCM)"
+        ]
+      },
+      {
+        version: "0.1.30",
+        date: "2026-12-23",
+        notes: [
+          "Unified 'In Discogs' status across Record -> Discogs tab, My Shelf, and CSV export using release-ID matching",
+          "Transfer reconciliation now saves Discogs instanceId on add and removes the transferred record from My Shelf after Discogs removal"
+        ]
+      },
+      {
+        version: "0.1.29",
+        date: "2026-12-23",
+        notes: [
+          "Fixed transfer Discogs remove/add by passing state.discogsUsername to discogs.mjs",
+          "Moved My Shelf search bar above the 3D Crate carousel so it is immediately visible"
+        ]
+      },
+      {
+        version: "0.1.28",
+        date: "2026-12-22",
+        notes: [
+          "Fixed Discogs OAuth hash parsing so it runs once after auth session load",
+          "Send-to-Discogs actions now attempt cloud credential recovery before prompting to connect"
+        ]
+      },
+      {
+        version: "0.1.27",
+        date: "2026-12-22",
+        notes: [
+          "Persisted Discogs credentials behind Bearer auth in cloud storage and restored them on sign-in",
+          "Cleared legacy localStorage duplicate key before saving Discogs credentials to avoid quota loss"
+        ]
+      },
+      {
+        version: "0.1.26",
+        date: "2026-12-22",
+        notes: [
+          "Fixed non-English Record Story generation by passing explicit language names, preserving actual Wikipedia language, and refreshing on Settings language change"
+        ]
+      },
+      {
+        version: "0.1.25",
+        date: "2026-12-22",
+        notes: [
+          "Added full-width phone landscape layout and iPad tablet mode with an 88px left navigation rail and multitasking support"
+        ]
+      },
+      {
+        version: "0.1.24",
+        date: "2026-12-22",
+        notes: [
+          "Added native iOS haptics bridge and EndgrooveWidget (WidgetKit) showing the latest record from your shelf"
+        ]
+      },
+      {
+        version: "0.1.23",
+        date: "2026-12-22",
+        notes: [
+          "Added in-app Account Deletion, content Report/Block moderation controls, moderation policy section, and opt-in Try Demo Lookup in Settings"
+        ]
+      },
+      {
+        version: "0.1.22",
+        date: "2026-12-22",
+        notes: [
+          "Added native SwiftUI + WKWebView iOS app scaffold and GitHub Actions IPA build workflow"
+        ]
+      },
+      {
+        version: "0.1.21",
+        date: "2026-12-22",
+        notes: [
+          "Dynamically stamped the active branch name into the displayed version string at build time"
+        ]
+      },
+      {
+        version: "0.1.20",
+        date: "2026-12-22",
+        notes: [
+          "Tightened retailer matching for Turntable Lab/Shopify and added Rough Trade Algolia API + direct slug fallback"
+        ]
+      },
       {
         version: "0.1.19",
         date: "2026-12-21",
@@ -8463,11 +8561,16 @@
     async function startDemoLookup() {
       triggerNativeHaptic("light");
       state.activeTab = "scan";
-      state.scanSubMode = "search";
-      state.searchQuery = "Miles Davis Kind of Blue";
+      state.scanMode = "search";
+      state.manualLookupQuery = "Miles Davis Kind of Blue";
+      state.searchArtist = "";
+      state.searchGenre = "";
+      state.searchYear = "";
+      state.searchLabel = "";
+      state.searchCountry = "";
       render();
-      if (typeof runTextSearch === "function") {
-        await runTextSearch("Miles Davis Kind of Blue");
+      if (typeof searchCatalogManual === "function") {
+        await searchCatalogManual("Miles Davis Kind of Blue");
       }
     }
 
