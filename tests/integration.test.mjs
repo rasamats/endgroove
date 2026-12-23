@@ -8591,3 +8591,179 @@ test("Side A includes local styles, typefaces and artwork in both offline bundle
   }
   assert.match(android, /from\(rootProject\.file\('\.\.\/side-a'\)\)\s*\{\s*into 'side-a'/);
 });
+
+async function requestAlbumOwners(shelfStore, query) {
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+  const response = await handleSocialRequest(new Request("https://osich--endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "owners", ...query })
+  }), { shelfStore, feedStore: {} });
+  return { response, data: await response.json() };
+}
+
+function ownerStore(profiles) {
+  // Intentionally stale directory entries. Only a current public shelf can confirm ownership.
+  const directory = Object.fromEntries(Object.keys(profiles).map(username => [username, { username, profilePublic: true }]));
+  const reads = [];
+  return {
+    directory, reads,
+    async get(key, options) {
+      reads.push({ key, consistency: options?.consistency });
+      return key === "_public_directory" ? directory : profiles[key];
+    }
+  };
+}
+
+test("Album owners only returns other current public shelf members, without exposing collection data", async () => {
+  const album = { artist: "Miles Davis", title: "Kind of Blue", discogs: { releaseId: 123 } };
+  const profile = (username, extra) => ({
+    username, profilePublic: true, nickname: "Blue", crateIds: ["lp"], importedAlbums: { lp: album },
+    albumRatings: { lp: 5 }, following: ["one"], ...extra
+  });
+  const store = ownerStore({
+    other: profile("other"), self: profile("self"), hidden: profile("hidden", { profilePublic: false }),
+    missing: null, swapped: profile("other"), malformed: profile("malformed", { profilePublic: "false" }),
+    removed: profile("removed", { crateIds: [], wants: [album], discogsCollectionIds: [123] }),
+    unlisted: profile("unlisted")
+  });
+  store.directory.unlisted.profilePublic = false;
+  const { response, data } = await requestAlbumOwners(store, { releaseId: "123", exclude: "self" });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control") || "", /no-store/);
+  assert.deepEqual(data, { ok: true, nextCursor: "", owners: [{ username: "other", nickname: "Blue", kind: "exact" }] });
+  assert.ok(store.reads.every(read => read.consistency === "strong"));
+});
+
+test("Album owners selects the best copy per collector and avoids false exact matches from scans", async () => {
+  const title = "Kind of Blue", artist = "Miles Davis";
+  const query = { artist, title, releaseId: 123, masterId: 456 };
+  const shelf = (username, importedAlbums) => ({ username, profilePublic: true, crateIds: Object.keys(importedAlbums), importedAlbums });
+  const otherCopy = { artist, title, discogs: { releaseId: 789, masterId: 456 } };
+  const same = { artist, title, discogs: { releaseId: 123, masterId: 456 } };
+  const store = ownerStore({
+    both: shelf("both", { first: otherCopy, second: same }),
+    master: shelf("master", { lp: { ...otherCopy, title: "Kind of Blue (Mono)" } }),
+    named: shelf("named", { lp: { artist: "MILES DAVIS", title: "Kind Of Blue" } }),
+    different: shelf("different", { lp: { artist, title, discogs: { masterId: 999 } } }),
+    unrelated: shelf("unrelated", { lp: { title, artist: "Other Artist" } }),
+    scan: shelf("scan", { lp: { ...same, pressingUnconfirmed: true } }),
+    legacy: { username: "legacy", profilePublic: true, crateIds: ["discogs-123"] }
+  });
+  const { data } = await requestAlbumOwners(store, query);
+  assert.deepEqual(data.owners.map(o => o.username + "/" + o.kind).sort(),
+    ["both/exact", "legacy/album", "master/album", "named/album", "scan/album"]);
+  const scanned = await requestAlbumOwners(store, { ...query, pressingUnconfirmed: true });
+  assert.ok(scanned.data.owners.some(o => o.username === "both"));
+  assert.ok(scanned.data.owners.every(o => o.kind === "album"));
+});
+
+test("Album owners pages beyond the directory's first 60 profiles even when earlier pages have no matches", async () => {
+  const profiles = {};
+  for (let i = 0; i < 65; i++) {
+    const username = "collector" + String(i).padStart(2, "0");
+    profiles[username] = { username, profilePublic: true, crateIds: [i === 64 ? "discogs-123" : "discogs-456"] };
+  }
+  const store = ownerStore(profiles);
+  let cursor = "";
+  const owners = [];
+  do {
+    const start = store.reads.length;
+    const { data } = await requestAlbumOwners(store, { releaseId: 123, cursor });
+    assert.equal(data.ok, true);
+    assert.ok(store.reads.length - start <= 25, "at most one directory read plus 24 shelves per page");
+    owners.push(...data.owners.map(owner => owner.username));
+    assert.ok(data.nextCursor === "" || Number(data.nextCursor) > Number(cursor), "cursor must advance");
+    cursor = data.nextCursor;
+  } while (cursor);
+  assert.deepEqual(owners, ["collector64"]);
+});
+
+test("Album owners rejects empty queries and reports failed shelf reads instead of false negatives", async () => {
+  const broken = { get: async key => {
+    if (key === "_public_directory") return { alice: { username: "alice", profilePublic: true } };
+    throw new Error("sensitive store diagnostic");
+  }};
+  for (const invalid of [{}, { title: "Blue" }, { artist: "Various Artists", title: "Blue" }, { releaseId: 123, cursor: "-1" }]) {
+    assert.equal((await requestAlbumOwners(broken, invalid)).response.status, 400);
+  }
+  const { response, data } = await requestAlbumOwners(broken, { releaseId: 123 });
+  assert.ok(response.status >= 500);
+  assert.doesNotMatch(JSON.stringify(data), /sensitive store diagnostic/);
+});
+
+function openOwnerTestRecord(run) {
+  run(`
+    state.username = "viewer";
+    ALBUMS.lp = { id: "lp", artist: "Miles Davis", title: "Kind of Blue",
+      discogs: { releaseId: "345", masterId: "678" }, privateNotes: "personal" };
+    state.selectedAlbumId = "lp";
+    state.activeTab = "story";
+    render();
+  `);
+}
+
+test("Owner panel only checks on demand, labels exact copies, and opens public shelves from Record and Store mode", async () => {
+  const { evalInApp: run, elements, recordedRequests } = createClientHarness({
+    fetchHandler: async (url, options) => {
+      if (url.includes("action=profile")) return Response.json({ok:true, profile: {username:"first", profilePublic:true, crateIds:["lp"]}});
+      if (!url.endsWith("/social")) return Response.json({}, {status:404});
+      const query = JSON.parse(options.body);
+      return Response.json(query.cursor ? { ok:true, nextCursor:"", owners:[
+        { username:"first", nickname:"Vinyl", kind:"exact" }
+      ] } : { ok:true, nextCursor:"24", owners:[
+        { username:"other", nickname:"Al & <Co>", kind:"album" },
+        { username:"viewer", nickname:"Me", kind:"exact" }
+      ] });
+    }
+  });
+  openOwnerTestRecord(run);
+  assert.match(elements.get("app-viewport").innerHTML, /Who else owns this\?/);
+  assert.equal(recordedRequests.filter(r => r.body?.includes('"owners"')).length, 0);
+  await run("loadAlbumOwners()");
+  const sent = JSON.parse(recordedRequests.find(r => r.body?.includes('"owners"')).body);
+  assert.deepEqual(sent, {action:"owners",artist:"Miles Davis",title:"Kind of Blue",releaseId:"345",masterId:"678",
+    pressingUnconfirmed:false,exclude:"viewer",cursor:""});
+  const panel = elements.get("album-owners");
+  assert.match(panel.innerHTML, /Check more shelves/);
+  assert.match(panel.innerHTML, /Al &amp; &lt;Co&gt;/);
+  assert.doesNotMatch(panel.innerHTML, /@viewer/);
+  await run("loadAlbumOwners(true)");
+  assert.match(panel.innerHTML, /first[\s\S]*Same pressing[\s\S]*other[\s\S]*Same album/);
+  run("shopping().store = true; render()");
+  assert.match(elements.get("app-viewport").innerHTML, /record-store[\s\S]*Who else owns this\?[\s\S]*@first/);
+  await run("openPublicUserProfile('first',ownerLookup)");
+  assert.equal(run('state.activeTab'), "social");
+  assert.equal(run('state.viewingPublicProfile.username'), "first");
+  assert.equal(run("state.friendShelfQuery"), "Kind of Blue");
+  assert.equal(run("ownerLookup"), null);
+});
+
+test("Owner panel distinguishes error and empty results, ignores a late response, and keeps scan matches tentative", async () => {
+  let finish;
+  let request = 0;
+  const { evalInApp: run, elements } = createClientHarness({fetchHandler: async url => {
+    if (!url.endsWith("/social")) return Response.json({}, {status:404});
+    request++;
+    if (request === 1) return Response.json({}, {status:503});
+    if (request === 2) return Response.json({ok:true, owners:[]});
+    const result = () => Response.json({ok:true, owners:[{username:"fan",nickname:"Fan",kind:"exact"}]});
+    if (request === 3) return result();
+    return new Promise(resolve => { finish = () => resolve(result()); });
+  }});
+  openOwnerTestRecord(run);
+  const panel = elements.get("album-owners");
+  await run("loadAlbumOwners()");
+  assert.match(panel.innerHTML, /Retry/);
+  assert.doesNotMatch(panel.innerHTML, /No other public/);
+  await run("loadAlbumOwners(true)");
+  assert.match(panel.innerHTML, /No other public/);
+  await run('state.lastLookupWasScan=true;state.lastIdentifiedAlbumId="lp";loadAlbumOwners()');
+  assert.match(panel.innerHTML, /Same album/);
+  assert.doesNotMatch(panel.innerHTML, /Same pressing/);
+  const pending = run("loadAlbumOwners()");
+  run('state.selectedAlbumId = "";render()');
+  finish();
+  await pending;
+  assert.equal(run("ownerLookup"), null);
+  assert.doesNotMatch(elements.get("app-viewport").innerHTML, /@fan|Who else owns this/);
+});
