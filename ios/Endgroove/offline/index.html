@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.29";
+    const APP_VERSION = "0.1.30";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -6663,7 +6663,7 @@
         const crateId = getAlbumCrateId(a.id);
         const crateObj = crateId ? getCrateById(crateId) : null;
         const rating = getAlbumRating(a.id);
-        const onDiscogs = state.discogsCollectionIds.includes(a.id) ? "Yes" : "No";
+        const onDiscogs = isAlbumInDiscogs(a.id) ? "Yes" : "No";
         const formatVal = (a.pressing && a.pressing.format) || "Vinyl, LP, Album";
         const coverVal = (a.cover && /^https?:\/\//i.test(a.cover)) ? a.cover : "";
         return [
@@ -8945,11 +8945,34 @@
               showToast(dData.error || `Discogs ${side} failed`);
               return;
             }
-            if (side === "add" && !state.discogsCollectionIds.includes(tr.albumId)) {
-              state.discogsCollectionIds.push(tr.albumId);
+            if (side === "add") {
+              if (tr.albumSnapshot && !ALBUMS[tr.albumId]) {
+                const norm = normalizeImportedAlbum(tr.albumSnapshot);
+                ALBUMS[tr.albumId] = norm;
+                state.importedAlbums[tr.albumId] = norm;
+              }
+              if (!state.discogsCollectionIds.includes(tr.albumId)) {
+                state.discogsCollectionIds.unshift(tr.albumId);
+              }
+              const targetRel = String(relId || "").trim();
+              if (targetRel) {
+                state.crateIds.forEach(cid => {
+                  const cr = String(ALBUMS[cid]?.discogs?.releaseId || "").trim();
+                  if (cr === targetRel && !state.discogsCollectionIds.includes(cid)) {
+                    state.discogsCollectionIds.unshift(cid);
+                  }
+                });
+              }
+              if (dData.instanceId) {
+                state.discogsInstanceMap[tr.albumId] = String(dData.instanceId);
+              }
               persistCrate();
             } else if (side === "remove") {
               state.discogsCollectionIds = state.discogsCollectionIds.filter(id => id !== tr.albumId);
+              state.crateIds = state.crateIds.filter(id => id !== tr.albumId);
+              state.selectedCrateIds = (state.selectedCrateIds || []).filter(id => id !== tr.albumId);
+              if (state.albumCrateMap) delete state.albumCrateMap[tr.albumId];
+              if (state.discogsInstanceMap) delete state.discogsInstanceMap[tr.albumId];
               persistCrate();
             }
           } catch (err) {
@@ -11250,6 +11273,7 @@
           </div>
         `;
       } else if (state.storySection === "discogs") {
+        const albumInDiscogs = isAlbumInDiscogs(album.id);
         sectionHtml = `
           <div class="space-y-3.5">
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
@@ -11262,12 +11286,12 @@
               </p>
 
               <div class="space-y-2.5">
-                <button type="button" id="discogs-add-collection-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-between p-3.5 rounded-xl border transition ${state.discogsCollectionIds.includes(album.id) ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 border-amber-400 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                <button type="button" id="discogs-add-collection-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-between p-3.5 rounded-xl border transition ${albumInDiscogs ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 border-amber-400 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
                   <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-bold">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (state.discogsCollectionIds.includes(album.id) ? t('inDiscogsCol') : t('addDiscogsCol'))}</p>
-                    <p class="text-[11px] ${state.discogsCollectionIds.includes(album.id) ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${state.discogsCollectionIds.includes(album.id) ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs to add directly')}</p>
+                    <p class="text-xs font-bold">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (albumInDiscogs ? t('inDiscogsCol') : t('addDiscogsCol'))}</p>
+                    <p class="text-[11px] ${albumInDiscogs ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${albumInDiscogs ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs to add directly')}</p>
                   </div>
-                  <i data-lucide="${state.discogsBusy ? 'loader-2' : (state.discogsCollectionIds.includes(album.id) ? 'check-circle-2' : 'plus-circle')}" class="w-4 h-4 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                  <i data-lucide="${state.discogsBusy ? 'loader-2' : (albumInDiscogs ? 'check-circle-2' : 'plus-circle')}" class="w-4 h-4 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
                 </button>
 
                 ${state.showDiscogsConnect && !isDiscogsConnected() ? `
