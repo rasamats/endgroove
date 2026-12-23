@@ -36,7 +36,8 @@ struct EndgrooveWebView: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
 
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
-        webView.customUserAgent = (webView.value(forKey: "userAgent") as? String ?? "Mozilla/5.0") + " EndgrooveiOS/\(version)"
+        let deviceTag = UIDevice.current.userInterfaceIdiom == .pad ? " iPad" : ""
+        webView.customUserAgent = (webView.value(forKey: "userAgent") as? String ?? "Mozilla/5.0") + " EndgrooveiOS/\(version)\(deviceTag)"
 
         context.coordinator.observe(webView: webView)
         context.coordinator.webView = webView

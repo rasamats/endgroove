@@ -92,6 +92,7 @@ struct ContentView: View {
             Spacer()
         }
         .padding(28)
+        .frame(maxWidth: 420)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(bg.ignoresSafeArea())
     }

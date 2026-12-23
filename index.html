@@ -601,6 +601,128 @@
         height: 200px;
       }
     }
+    /* Landscape phone layout: full-width shell, safe areas, compact bottom tab bar */
+    @media (orientation: landscape) and (max-height: 540px) {
+      body {
+        padding: 0 !important;
+      }
+      .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+      }
+      .day-status-bar {
+        display: none !important;
+      }
+      #app-viewport {
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+        padding-top: env(safe-area-inset-top);
+      }
+      .phone-shell > nav {
+        padding-top: 0.35rem;
+        padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+        padding-left: max(0.75rem, env(safe-area-inset-left));
+        padding-right: max(0.75rem, env(safe-area-inset-right));
+      }
+    }
+    /* iPad & tablet layout: full-bleed shell with left navigation rail */
+    @media (min-width: 768px) and (min-height: 541px) and (pointer: coarse) {
+      body {
+        padding: 0 !important;
+        align-items: stretch !important;
+      }
+      .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        flex-direction: row-reverse !important;
+      }
+      .day-status-bar {
+        display: none !important;
+      }
+      #app-viewport {
+        padding-top: env(safe-area-inset-top);
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      #app-viewport > * {
+        max-width: 960px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .phone-shell > nav {
+        width: calc(88px + env(safe-area-inset-left));
+        flex-direction: column !important;
+        justify-content: center !important;
+        gap: 0.75rem;
+        border-top: 0 !important;
+        border-right: 1px solid rgba(63, 63, 70, 0.75);
+        padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+      }
+      .phone-shell > nav .tab-btn {
+        flex: 0 0 auto !important;
+        width: 100%;
+        padding: 0.75rem 0.25rem !important;
+        border-radius: 0.9rem;
+      }
+      body.theme-day .phone-shell > nav {
+        border-right-color: rgba(212, 212, 216, 0.9);
+      }
+    }
+    body.is-ipad {
+      padding: 0 !important;
+      align-items: stretch !important;
+    }
+    body.is-ipad .phone-shell {
+      max-width: 100% !important;
+      width: 100% !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      flex-direction: row-reverse !important;
+    }
+    body.is-ipad .day-status-bar {
+      display: none !important;
+    }
+    body.is-ipad #app-viewport {
+      padding-top: env(safe-area-inset-top);
+      padding-right: env(safe-area-inset-right);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    body.is-ipad #app-viewport > * {
+      max-width: 960px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    body.is-ipad .phone-shell > nav {
+      width: calc(88px + env(safe-area-inset-left));
+      flex-direction: column !important;
+      justify-content: center !important;
+      gap: 0.75rem;
+      border-top: 0 !important;
+      border-right: 1px solid rgba(63, 63, 70, 0.75);
+      padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+    }
+    body.is-ipad .phone-shell > nav .tab-btn {
+      flex: 0 0 auto !important;
+      width: 100%;
+      padding: 0.75rem 0.25rem !important;
+      border-radius: 0.9rem;
+    }
+    body.theme-day.is-ipad .phone-shell > nav {
+      border-right-color: rgba(212, 212, 216, 0.9);
+    }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -681,7 +803,20 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.24";
+    const APP_VERSION = "0.1.25";
+    function detectTabletShell() {
+      try {
+        const ua = navigator.userAgent || "";
+        const isIPad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        if (isIPad && document.body && document.body.classList) {
+          document.body.classList.add("is-ipad");
+        }
+        return isIPad;
+      } catch (_) {
+        return false;
+      }
+    }
+    detectTabletShell();
     const APP_CHANGELOG = [
       {
         version: "0.1.19",
