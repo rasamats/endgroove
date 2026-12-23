@@ -612,6 +612,13 @@
   <link rel="stylesheet" href="side-a/discovery.css">
   <link rel="stylesheet" href="side-a/social.css">
   <link rel="stylesheet" href="side-a/album.css">
+  <link rel="stylesheet" href="side-a/cuts.css">
+  <link rel="stylesheet" href="side-a/editions.css">
+  <link rel="stylesheet" href="side-a/copies.css">
+  <link rel="stylesheet" href="side-a/store.css">
+  <link rel="stylesheet" href="side-a/safety.css">
+  <link rel="stylesheet" href="side-a/listen.css">
+  <link rel="stylesheet" href="side-a/refine.css">
 </head>
 <body class="side-a">
   <div class="phone-shell">
@@ -620,7 +627,8 @@
         <img src="side-a/eg.svg" alt="" width="36" height="36">Endgroove
         <span id="camera-dot" title="Camera off"></span>
       </div>
-      <div id="sa-store"></div>
+      <div class="eg-utilities"><div id="sa-store"></div>
+      <button type="button" id="eg-account" title="Settings" aria-label="Account and settings"><i data-lucide="circle-user-round"></i></button></div>
     </header>
 
     <main id="app-viewport" class="no-scrollbar relative">
@@ -655,13 +663,9 @@
 
     <!-- Single navigation row, docked to the bottom on phones. -->
     <nav aria-label="Endgroove" class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
-      <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="disc-3" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabStory">Record</span>
-      </button>
-      <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="scan-search" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
+      <button type="button" data-tab="social" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
+        <i data-lucide="users" class="w-5 h-5"></i>
+        <span class="text-[10.5px] font-medium truncate" >Friends</span>
       </button>
       <button type="button" data-tab="crate" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <div class="relative">
@@ -670,20 +674,29 @@
         </div>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabCrate">My Shelf</span>
       </button>
-      <button type="button" data-tab="social" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="users" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabSocial">Community</span>
+      <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
+        <i data-lucide="scan-search" class="w-5 h-5"></i>
+        <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
       </button>
-      <button type="button" data-tab="settings" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabSettings">Settings</span>
+      <button type="button" data-tab="listen" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
+        <i data-lucide="headphones" class="w-5 h-5"></i>
+        <span class="text-[10.5px] font-medium truncate" >Listen</span>
       </button>
     </nav>
   </div>
 
   <script>
-    const APP_VERSION = "0.1.26";
+    const APP_VERSION = "0.2.0";
     const APP_CHANGELOG = [
+      {
+        version:"0.2.0",date:"2026-12-23",
+        notes:[
+          "Listen follows a side with your permission. Discover musicians, reviews, interviews and the history around a recording.",
+          "Keep songs in Listen without adding an LP. Send someone a track with a note or compare your shelves from Friends.",
+          "Match your edition against public label photos, runouts and pressing notes. Save uncertain records to check later.",
+          "Track individual copies and loans, refine your wants, and add confirmed editions to Discogs after connecting."
+        ]
+      },
       {
         version: "0.1.26",
         date: "2026-12-23",
@@ -1114,6 +1127,11 @@
       const normYear = raw.year ? String(raw.year) : "Unknown";
       const normLabel = raw.label || "Vinyl LP";
       const normCatno = raw.catalogNo || (relId ? `r${relId}` : "LP");
+      // Earlier imports used the catalog number and label as placeholder matrix and plant.
+      const clueKey = value => String(value || "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+      const matrix = [rawPress.runoutSample, rawPress.matrixRunout, rawPress.runoutMatrix].find(v =>
+        clueKey(v) && !/^(unknown|none|lp|r\d+)$/i.test(clueKey(v)) &&
+        (rawPress.matrixValues?.includes?.(v) || ![normCatno,rawPress.catalog].some(cat => clueKey(cat) === clueKey(v))));
       const normFormats = raw.formats || (Array.isArray(rawPress.hallmarks) ? rawPress.hallmarks[0] : rawPress.hallmarks) || "Vinyl, LP";
       const storyArr = toArr(raw.story);
       const hydratedStory = storyArr.length
@@ -1160,10 +1178,10 @@
         pressing: {
           ...rawPress,
           editionName: rawPress.editionName || `${normYear !== "Unknown" ? normYear + " " : ""}${normLabel}${raw.isDiscogsImport ? ` (${normFormats})` : ""}`.trim(),
-          runoutSample: rawPress.runoutSample || rawPress.runoutMatrix || normCatno || "—",
+          runoutSample: matrix || "Unknown",
           catalog: rawPress.catalog || normCatno || "—",
           country: rawPress.country || "—",
-          plants: rawPress.plants || normLabel || "—",
+          plants: rawPress.plants && (rawPress.plantSource || clueKey(rawPress.plants) !== clueKey(normLabel)) ? rawPress.plants : "Unknown",
           hallmarks: hallmarks.length ? hallmarks : (raw.isDiscogsImport ? [String(normFormats)] : ["Check center label & deadwax etchings to verify exact pressing."]),
           marketRange: rawPress.marketRange || "Tap Marketplace on Discogs below for live pricing",
           versionsCount: rawPress.versionsCount || (raw.isDiscogsImport && relId ? (masterId ? `Master #${masterId} on Discogs` : `Release #${relId} on Discogs`) : "Vinyl LP")
@@ -1437,6 +1455,7 @@
       lastLookupWasScan: false,
       lastScanMatch: null,
       profilePublic: false,
+      allowQuestionsFor: "",
       socialSection: "feed", // 'feed' | 'people'
       socialSearchQuery: "",
       socialFilterFollowingOnly: false,
@@ -1569,7 +1588,7 @@
         if (item && item.id && item.title) {
           const normItem = normalizeAlbum(item);
           state.importedAlbums[id] = normItem;
-          if (!ALBUMS[id]) ALBUMS[id] = normItem;
+          if (!ALBUMS[id] || normItem.editionChecked) ALBUMS[id] = normItem;
         }
       });
     }
@@ -1595,6 +1614,7 @@
     function saveShopping(s, recent, wants) {
       try {
         localStorage.setItem(s.key, JSON.stringify({ recent, wants: Array.from(wants.values()) }));
+        if (s.wants !== wants) window.egStore?.edited(s, wants);
         s.recent = recent;
         s.wants = wants;
         return true;
@@ -1628,6 +1648,7 @@
       const item = shopItem(scan ? { ...a, pressingUnconfirmed: true } : a);
       s.fromWanted = state.activeTab === "crate" && s.wantedTab;
       s.price = s.grade = "";
+      s.lastBuy = null;
       s.details = false;
       saveShopping(s, [item, ...s.recent.filter(r => r.key !== item.key)].slice(0, 15), s.wants);
     }
@@ -1768,7 +1789,7 @@
     // Reuse the full Search form's autocomplete and submit handlers. Only one
     // instance of these IDs is rendered at a time.
     function sideAQuickFind() {
-      const label = getEffectiveLanguage() === "en" ? "Artist, album or catalog no." : t("searchMode");
+      const label = getEffectiveLanguage() === "en" ? "Artist, title, catalog # or UPC" : t("searchMode");
       return `<form id="manual-lookup-form" class="sa-find" role="search" autocomplete="off">
         <button type="submit" aria-label="${escapeHtml(t("searchMode"))}"><i data-lucide="search"></i></button>
         <input id="manual-lookup-input" data-ac-input="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}" value="${escapeHtml(state.manualLookupQuery || "")}">
@@ -1826,9 +1847,11 @@
             </button>
             ${wantButton(a,'key:'+a.key)}
           </div>
+          <div class="eg-want-controls">
+          ${window.egStore?.rules(a) || ""}
           <label class="sa-wanted-price">Max price · USD
             <input type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Optional" data-max="${escapeHtml(a.key)}" value="${positivePrice(a.max) || ''}" aria-label="Maximum for ${escapeHtml(a.title)}" class="w-24 rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1.5 text-zinc-100 text-right">
-          </label>
+          </label></div>
         </article>`).join("") + (list.length > s.limit ? '<button type="button" id="more-wants" class="w-full py-4 text-sm text-amber-400">Show more</button>' : "");
     }
 
@@ -1843,6 +1866,7 @@
             <input type="search" id="search-wants" value="${escapeHtml(s.query)}" placeholder="Search your wantlist" aria-label="Search your wantlist" class="w-full pl-10 pr-3 rounded-lg">
           </label>` : ""}
         </div>
+        ${window.egStore?.controls() || ""}
         <div class="sa-library-layout">
           <details id="sa-want-import" class="sa-library-panel" ${s.busy || mergeOpen ? 'open' : ''}>
             <summary>Discogs wantlist</summary>
@@ -1862,7 +1886,7 @@
     }
 
     function storeSwitch() {
-      return `<button type="button" data-store-switch aria-label="Record store mode" aria-pressed="${shopping().store}">Store mode<span aria-hidden="true"></span></button>`;
+      return `<button type="button" data-store-switch aria-label="Record store mode" aria-pressed="${shopping().store}">${shopping().store ? "End visit" : "Start digging"}<span aria-hidden="true"></span></button>`;
     }
 
     function scanGuess(a) {
@@ -1875,7 +1899,10 @@
       if (exact && !scanGuess(a) && shelfIdentity(a).release) return { item: exact, label: "This pressing is on your wantlist" };
       const { name, master } = shelfIdentity(a);
       const generalWant = name && wants.get("a:" + name);
-      if (generalWant) return { item: generalWant, label: "Album on your wantlist" };
+      if (generalWant && (!master || !generalWant.masterId || generalWant.masterId === master)) return { item: generalWant, label: "Album on your wantlist" };
+      const any = Array.from(wants.values()).find(w => w.any && (master && w.masterId ? w.masterId === master :
+        name && normalizeArtistTitleKey(w.artist,w.title) === name));
+      if (any) return { item:any, label:"Wanted · Any pressing" };
       const related = exact || Array.from(wants.values()).find(w =>
         master && w.masterId ? w.masterId === master : name && normalizeArtistTitleKey(w.artist, w.title) === name);
       if (!related) return null;
@@ -1890,7 +1917,7 @@
       const s = shopping();
       const ask = positivePrice(s.price), max = positivePrice(wantedStatus(a)?.item?.max);
       const release = shelfIdentity(a).release;
-      const d = state.albumPricesCache[a.id]?.discogs;
+      const d = window.egStore?.offline() ? null : state.albumPricesCache[a.id]?.discogs;
       const confirmed = release && !scanGuess(a);
       const same = confirmed && discogsReleaseNumber(d?.releaseId) === release;
       const grade = same && d.conditionPrices?.[s.grade];
@@ -1918,7 +1945,7 @@
         limit = priceColumn("Your max", max);
         if (ask) limit += `<strong class="sa-rec-limit">${ask === max ? "At limit" : usd(Math.abs(ask - max)) + (ask > max ? " over" : " under") + " your limit"}</strong>`;
       }
-      return limit + reference + lines.map(line =>
+      return (window.egStore?.decision(a, wantedStatus(a)?.item, ask, max, same ? d : null) || "") + limit + reference + lines.map(line =>
         `<p${line.includes("%") ? ' data-price-percent' : ''}>${escapeHtml(line)}</p>`).join("");
     }
 
@@ -1936,7 +1963,9 @@
 
     function renderOwnerRows(lookup) {
       if (!lookup) return "";
-      const rows = [...lookup.owners.values()].sort((a, b) =>
+      const friends=new Set(state.following || []);
+      const rows = [...lookup.owners.values()].filter(o => !window.egSafety?.blocked(o.username)).sort((a, b) =>
+        Number(friends.has(b.username)) - Number(friends.has(a.username)) ||
         Number(b.kind === "exact") - Number(a.kind === "exact") ||
         a.nickname.localeCompare(b.nickname));
       const count = rows.length;
@@ -1956,10 +1985,10 @@
         </button>
         <ul class="sa-owner-list" id="public-owner-list" ${lookup.expanded ? "" : "hidden"}>${rows.map(o => `
           <li><button type="button" data-owner="${escapeHtml(o.username)}" aria-label="Open @${escapeHtml(o.username)}’s public shelf">
-            <span class="sa-owner-name"><strong>${escapeHtml(o.nickname)}</strong><small>@${escapeHtml(o.username)}</small></span>
+            <span class="sa-owner-name"><strong>${escapeHtml(o.nickname)}</strong><small>@${escapeHtml(o.username)}${friends.has(o.username) ? " · Following" : ""}</small></span>
             <span class="sa-owner-kind ${o.kind === "exact" ? "is-exact" : ""}">${o.kind === "exact" ? "Same pressing" : "Same album"}</span>
             <span class="sa-owner-arrow" aria-hidden="true">↗</span>
-          </button></li>`).join("")}</ul>` : ""}
+          </button>${o.allowQuestions ? `<button type="button" class="eg-question" data-eg-question="${escapeHtml(o.username)}">Share a question about this copy ↗</button>` : ""}</li>`).join("")}</ul>` : ""}
         ${!lookup.busy && (lookup.error || lookup.cursor) ? `<button type="button" class="sa-owner-more" data-owner-more>${lookup.error ? "Retry" : "Check more shelves"}</button>` : ""}`;
     }
 
@@ -2019,7 +2048,7 @@
           if (!username || username === sanitizeUsername(lookup.viewer || "")) continue;
           const nickname = String(owner.nickname || username);
           const kind = !lookup.query.pressingUnconfirmed && lookup.query.releaseId && owner.kind === "exact" ? "exact" : "album";
-          lookup.owners.set(username, { username, nickname, kind });
+          lookup.owners.set(username, { username, nickname, kind, allowQuestions: owner.allowQuestions === true });
         }
         lookup.cursor = data.nextCursor || "";
       } catch {
@@ -2094,17 +2123,17 @@
                 <p class="sa-rec-by">${escapeHtml([a.artist, a.year].filter(v => v && v !== "—").join(" · "))}</p>
                 <p class="sa-rec-format">${escapeHtml([a.pressing?.country, a.pressing?.editionName || a.genre].filter(v => v && v !== "—").join(" · "))}</p>
                 <div class="sa-rec-actions">
-                  ${owned ? '' : '<button id="save-crate-btn"><i data-lucide="plus"></i>Add to Shelf</button>'}
+                  ${window.egStore ? window.egStore.buyButton(a) : owned ? '' : '<button id="save-crate-btn"><i data-lucide="plus"></i>Add to Shelf</button>'}
                   ${wantButton(recordWantSource(a), "current", true)}
                 </div>
               </div>
             </div>
           </div>
         </div>
-        ${renderAlbumOwners()}
         <div class="sa-view sa-rec-shop">
           <div class="sa-rec-status">
             ${match ? renderShelfMatch(match, true) : '<strong><i data-lucide="library"></i>No match on My Shelf</strong>'}
+            ${window.egStore?.confidence(a) || ""}
             ${wanted ? `<span>${wanted.label}</span>` : ''}
             ${guess && state.lastScanMatch?.catalogNo ? `<p>Scan suggests ${escapeHtml(state.lastScanMatch.catalogNo)}</p>` : ''}
           </div>
@@ -2128,6 +2157,7 @@
           </div>
           <section hidden id="eg-compare" aria-label="Pressing comparison"></section>
         </div>
+        ${renderAlbumOwners()}
       </div>`;
     }
 
@@ -2145,6 +2175,8 @@
       const top = () => { const vp = el("app-viewport"); if (vp) vp.scrollTop = 0; };
       clicks("store-switch", () => {
         s.store = !s.store;
+        s.price = s.grade = "";
+        s.lastBuy = null;
         s.details = false;
         if (state.activeTab === "story" && current) {
           top();
@@ -2196,7 +2228,11 @@
         }));
       }
       bindWantedRows();
-      on("store-next","click",() => { openFreshScanTab(); top(); });
+      window.egStore?.bind(current);
+      on("store-next","click",() => {
+        openFreshScanTab(); top();
+        if (s.store && isLiveCameraSupported() && !state.cameraLive && !state.cameraStarting) startLiveCamera();
+      });
       on("store-details","click",() => {
         s.details = true; top(); render();
         if (current?.isDiscogsImport && !current.storyLoaded) loadFullStoryForAlbum(current.id);
@@ -2235,7 +2271,7 @@
     function compactImportedAlbumForStorage(album) {
       if (!album || typeof album !== "object") return album;
       const isDefaultDiscogs = Boolean(
-        album.isDiscogsImport &&
+        album.isDiscogsImport && !album.editionChecked &&
         !album.storyLoaded &&
         (!Array.isArray(album.tracks) || album.tracks.length === 0) &&
         (!Array.isArray(album.personnel) || album.personnel.length <= 1)
@@ -2485,6 +2521,7 @@
           }
           if (typeof parsed.profilePublic === "boolean") {
             state.profilePublic = parsed.profilePublic;
+            state.allowQuestionsFor = parsed.profilePublic && parsed.allowQuestions === true ? user : "";
           }
           if (Array.isArray(parsed.following)) {
             state.following = parsed.following.filter(Boolean);
@@ -2516,6 +2553,7 @@
         albumCrateMap: state.albumCrateMap,
         albumRatings: state.albumRatings,
         profilePublic: Boolean(state.profilePublic),
+            allowQuestions: Boolean(state.username && state.profilePublic && state.allowQuestionsFor === state.username),
         following: state.following,
         sharedFeed: state.sharedFeed.slice(0, 50),
         feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
@@ -2606,6 +2644,7 @@
             }
             if (typeof data.profilePublic === "boolean") {
               state.profilePublic = data.profilePublic;
+              state.allowQuestionsFor = data.profilePublic && data.allowQuestions === true ? user : "";
             }
             if (Array.isArray(data.following)) {
               state.following = data.following.filter(Boolean);
@@ -3368,7 +3407,8 @@
             </a>
           </div>
 
-          <!-- Major Vinyl Online Retailers -->
+          <details class="eg-more" id="eg-retail" ${document.getElementById("eg-retail")?.open?"open":""}><summary>More prices</summary>
+<!-- Major Vinyl Online Retailers -->
           <div class="pt-1">
             <div class="flex items-center justify-between gap-2 mb-2">
               <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Major Vinyl Online Retailers</p>
@@ -3389,6 +3429,8 @@
               `).join('')}
             </div>
           </div>
+</details>
+
         </div>
       `;
     }
@@ -4448,6 +4490,7 @@
             albumCrateMap: state.albumCrateMap,
             albumRatings: state.albumRatings,
             profilePublic: Boolean(state.profilePublic),
+            allowQuestions: Boolean(state.username && state.profilePublic && state.allowQuestionsFor === state.username),
             following: state.following,
             sharedFeed: state.sharedFeed.slice(0, 50),
             feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
@@ -5025,10 +5068,15 @@
       let appleAlbumId = album.appleMusic && album.appleMusic.albumId;
       if (!appleAlbumId && album.artist && album.title) {
         try {
-          const sRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(album.artist + " " + album.title)}&entity=album&limit=1`);
+          const sRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(album.artist + " " + album.title)}&entity=album&limit=12`);
           if (sRes.ok) {
             const sData = await sRes.json();
-            const hit = sData.results && sData.results[0];
+            // Search rank cannot identify a record. Avoid linking unrelated live LPs.
+            const canon = v=>String(v||"").normalize("NFC").toLowerCase().replace(/^the\s+/,"")
+              .replace(/\s*[(\[](?:\d{4}\s+)?(?:remaster(?:ed)?|deluxe edition|expanded edition)[)\]]$/i,"")
+              .replace(/[^\p{L}\p{N}]/gu,"");
+            const hit = (sData.results || []).find(item=>canon(album.title) && canon(album.artist) &&
+              canon(item?.collectionName) === canon(album.title) && canon(item?.artistName) === canon(album.artist));
             if (hit && hit.collectionId) {
               appleAlbumId = String(hit.collectionId);
               if (ALBUMS[album.id]) {
@@ -5202,6 +5250,7 @@
     }
 
     function persistCrate() {
+      window.egResearch?.scan();
       saveLocalShelfFor(state.username);
       if (state.username) {
         pushCloudShelf(state.username);
@@ -5350,6 +5399,7 @@
       state.manualLookupNotice = "";
       state.scanError = null;
       render();
+      const matrixHits = window.egEditions?.lookup(q, {artist, genre, year, label, country}) || [];
       const fallbackTerm = [q, artist, genre, year, label].filter(Boolean).join(" ");
       try {
         let results = [];
@@ -5377,7 +5427,7 @@
           }
         }
         // Fallback to iTunes public search if Discogs search returned nothing (e.g., local preview)
-        if (results.length === 0 && fallbackTerm) {
+        if (!matrixHits.length && results.length === 0 && fallbackTerm) {
           const itRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(fallbackTerm)}&entity=album&limit=8`);
           if (itRes.ok) {
             const itData = await itRes.json();
@@ -5398,6 +5448,7 @@
             }));
           }
         }
+        if (matrixHits.length) results = matrixHits.concat(results.filter(row => !matrixHits.some(m => row.releaseId && m.releaseId === row.releaseId)));
         state.manualLookupResults = results;
         if (results.length === 0) {
           state.manualLookupNotice = isBarcode
@@ -5406,6 +5457,7 @@
           showToast(isBarcode ? "No matching barcode" : "No matching records");
         }
       } catch {
+        if (matrixHits.length) { state.manualLookupResults = matrixHits; return; }
         state.manualLookupNotice = "Couldn’t reach the catalog. Check your connection and try again.";
         showToast("Search unavailable");
       } finally {
@@ -5486,10 +5538,21 @@
       </div>`;
     }
 
+    // A corrected album keeps its local ID, which can still contain its old release number.
+    function availableEditionId(key, release) {
+      if (!release) return key;
+      let id = key, n = 0;
+      while (ALBUMS[id]?.editionChecked && String(ALBUMS[id].editionChecked) !== String(release)) {
+        id = key + "-edition-" + (++n);
+      }
+      return id;
+    }
+
     function selectLookupAlbum(candidate, fromScan) {
       // A CSV entry may have a local ID. Reuse its shelf record and preserve
       // the collector's details when a search or a scan finds the same release.
       const release = shelfIdentity(candidate).release;
+      candidate.id = availableEditionId(candidate.id, release);
       const savedId = state.crateIds.find(key => key === candidate.id ||
         (release && discogsReleaseNumber(ALBUMS[key]?.discogs?.releaseId || ALBUMS[key]?.discogsReleaseId) === release));
       const saved = savedId && ALBUMS[savedId];
@@ -5508,7 +5571,7 @@
     // or attaching an unrelated scan photo.
     function albumFromSearchHit(hit, photo = "") {
       const relId = discogsReleaseNumber(hit.releaseId);
-      const id = relId ? `discogs-${relId}` : (hit.id || `scan-${Date.now()}`);
+      const id = relId ? availableEditionId(`discogs-${relId}`, relId) : (hit.id || `scan-${Date.now()}`);
       return {
         id,
         title: hit.title || "Untitled",
@@ -5539,8 +5602,8 @@
         pressing: {
           editionName: `${hit.year && hit.year !== "Unknown" ? hit.year + " " : ""}${hit.label || "Vinyl"} (${hit.format || "LP"})`,
           country: hit.country || "—",
-          runoutMatrix: hit.catno || (relId ? `r${relId}` : "—"),
-          plants: hit.label || "—",
+          runoutSample: "Unknown",
+          plants: "Unknown",
           hallmarks: hit.format || "Vinyl, LP",
           marketRange: "Tap Marketplace on Discogs below for live pricing",
           versionsCount: hit.masterId ? `Master #${hit.masterId} on Discogs` : (relId ? `Release #${relId} on Discogs` : "Catalog Match")
@@ -5717,6 +5780,8 @@
                 released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
                 notes: d.notes || "",
                 identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+                matrixValues: (d.identifiers || []).filter(i => i.value && /matrix|runout/i.test(i.type)).slice(0,600).map(i => String(i.value).slice(0,500)),
+                plants: (d.companies || []).filter(c => /^Pressed By$/i.test(c.entity_type_name)).map(c => c.name).join(" · "),
                 lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
                 numForSale: d.num_for_sale || 0,
                 communityRating: d.community && d.community.rating ? d.community.rating.average : null
@@ -5814,7 +5879,10 @@
           updated.pressing = {
             ...(updated.pressing || {}),
             country: relData.country || (updated.pressing && updated.pressing.country) || "—",
-            runoutSample: (relData.identifiers && relData.identifiers.find(x => /matrix|runout/i.test(x))) || (updated.pressing && updated.pressing.runoutSample) || updated.catalogNo,
+            runoutSample: relData.matrixValues?.[0] || (relData.identifiers && relData.identifiers.find(x => /matrix|runout/i.test(x))) || updated.pressing?.runoutSample || "Unknown",
+            matrixValues: relData.matrixValues?.length ? relData.matrixValues : updated.pressing?.matrixValues,
+            plants: relData.plants || updated.pressing?.plants || "Unknown",
+            plantSource: relData.plants ? "Discogs" : updated.pressing?.plantSource,
             hallmarks: (relData.identifiers && relData.identifiers.length) ? relData.identifiers : (updated.pressing && updated.pressing.hallmarks),
             marketRange: relData.lowestPrice
               ? `From ${relData.lowestPrice} (${relData.numForSale || 0} for sale on Discogs)`
@@ -6172,6 +6240,10 @@
         state.soundStatusText = "";
         state.soundError = "";
         persistCrate();
+        if (window.openListening) {
+          window.openListening(ALBUMS[state.selectedAlbumId] || identified, data.recognizedTrack || "");
+          return;
+        }
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
@@ -6731,8 +6803,8 @@
         },
         pressing: {
           editionName: `${year !== "Unknown" ? year + " " : ""}${labelName} (${formats})`,
-          runoutMatrix: catno,
-          plants: labelName,
+          runoutSample: "Unknown",
+          plants: "Unknown",
           hallmarks: formats,
           marketRange: "Tap Marketplace on Discogs below for live pricing",
           versionsCount: masterId ? `Master #${masterId} on Discogs` : `Release #${relId} on Discogs`
@@ -6815,11 +6887,14 @@
         render();
         return;
       }
+      if (state.discogsImportBusy) return;
       state.discogsImportBusy = true;
       state.discogsBusyText = `Importing @${targetUser} from Discogs…`;
       render();
 
       try {
+        const preview = await window.egCopies?.prepare(targetUser);
+        if (preview === null) return;
         // Map curated releaseIds so imported copies link directly to curated story pages
         const curatedByReleaseId = {};
         ALBUM_ORDER.forEach(aid => {
@@ -6869,9 +6944,9 @@
           render();
 
           const useOwnAuth = state.discogsUsername && state.discogsUsername.toLowerCase() === targetUser.toLowerCase();
-          let data = null;
+          let data = preview?.pages[page - 1] || null;
           let lastErr = null;
-          for (let attempt = 0; attempt < 4; attempt++) {
+          for (let attempt = 0; !data && attempt < 4; attempt++) {
             try {
               data = await callDiscogsApi({
                 action: "import",
@@ -6907,7 +6982,7 @@
           releases.forEach(item => {
             const bi = item.basic_information || {};
             const relId = String(bi.id || item.id || "").trim();
-            if (!relId) return;
+            if (!discogsReleaseNumber(relId)) return;
             const masterId = bi.master_id ? String(bi.master_id).trim() : "";
             const discogsArtist = Array.isArray(bi.artists) && bi.artists.length
               ? bi.artists.map(a => String(a.name || "").replace(/\s*\(\d+\)$/, "")).filter(Boolean).join(", ")
@@ -6928,6 +7003,13 @@
               });
             } else {
               const built = buildAlbumFromDiscogsItem(item);
+              // An edition correction can retain an old Discogs-derived local key.
+              if (ALBUMS[built.id] && discogsReleaseNumber(ALBUMS[built.id].discogs?.releaseId) !== relId) {
+                const base = built.id + "-edition";
+                built.id = base;
+                let suffix = 1;
+                while (ALBUMS[built.id] && discogsReleaseNumber(ALBUMS[built.id].discogs?.releaseId) !== relId) built.id = base + "-" + suffix++;
+              }
               albumId = built.id;
               if (!state.importedAlbums[albumId] || !state.importedAlbums[albumId].storyLoaded) {
                 state.importedAlbums[albumId] = built;
@@ -6940,6 +7022,7 @@
 
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
+              preview?.link(albumId, item);
             }
             if (seenInRun.has(albumId)) {
               duplicateCopies += 1;
@@ -6967,7 +7050,7 @@
           }
 
           page += 1;
-          if (page <= totalPages && page <= maxPages) {
+          if (!preview && page <= totalPages && page <= maxPages) {
             const remaining = data.rateLimit && data.rateLimit.remaining !== null && data.rateLimit.remaining !== undefined
               ? Number(data.rateLimit.remaining)
               : null;
@@ -6986,6 +7069,7 @@
         state.discogsCollectionIds = Array.from(new Set(state.discogsCollectionIds));
 
         state.showDiscogsConnect = false;
+        preview?.finish();
         persistCrate();
         if (typeof Image !== "undefined" && state.crateIds.length > 0) {
           scheduleMissingBackCoversBackfill(newlyAddedIds);
@@ -7109,6 +7193,11 @@
 
       const idx = state.discogsCollectionIds.indexOf(albumId);
       const isAdding = idx === -1;
+      if (!isAdding && window.egCopies?.mayUnlink(albumId) === false) return;
+      if (isAdding && album.pressingUnconfirmed && window.egCopies) {
+        window.egCopies.reviewEdition(album);
+        return;
+      }
 
       if (isAdding) {
         const existingSyncedId = isReleaseIdSyncedToDiscogs(album.discogs.releaseId);
@@ -7164,10 +7253,12 @@
             });
             delete state.discogsInstanceMap[albumId];
             state.discogsCollectionIds.splice(idx, 1);
+            window.egCopies?.unlinked(albumId);
             persistCrate();
             showToast(`Removed "${album.title}" from Discogs Collection`);
           } else {
             state.discogsCollectionIds.splice(idx, 1);
+            window.egCopies?.unlinked(albumId);
             persistCrate();
             showToast("Unmarked locally (open Discogs to delete older copies)");
           }
@@ -7227,7 +7318,7 @@
         }
         const album = ALBUMS[id];
         const relId = discogsReleaseNumber(album?.discogs?.releaseId);
-        if (!album || !relId) continue;
+        if (!album || !relId || album.pressingUnconfirmed) continue;
         album.discogs.releaseId = relId;
         if (state.discogsCollectionIds.includes(id) || syncedReleaseIds.has(relId)) {
           if (!state.discogsCollectionIds.includes(id)) {
@@ -7578,7 +7669,7 @@
 
         if (!albumId) {
           const slugBase = `${artist}-${title || releaseId}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "record";
-          albumId = releaseId ? `discogs-${releaseId}` : `csv-${slugBase}-${localHashPassword(artist, title || String(r))}`;
+          albumId = releaseId ? availableEditionId(`discogs-${releaseId}`, releaseId) : `csv-${slugBase}-${localHashPassword(artist, title || String(r))}`;
           const finalTitle = title || `Discogs Release #${releaseId}`;
           const built = normalizeAlbum({
             id: albumId,
@@ -7672,6 +7763,7 @@
               reader.onerror = () => reject(new Error("Could not read CSV file"));
               reader.readAsText(file);
             });
+        if (window.egCopies) await window.egCopies.checkpoint();
         return importShelfFromCsvText(text);
       } catch (err) {
         showToast(err.message || "Could not read CSV file");
@@ -7701,15 +7793,20 @@
         }
         showToast(`Added "${ALBUMS[albumId].title}" to your Shelf`);
       } else {
+        if (window.egCopies?.canRemove([albumId]) === false) return;
+        window.egCopies?.remember([albumId]);
         state.crateIds.splice(idx, 1);
         state.selectedCrateIds = state.selectedCrateIds.filter(id => id !== albumId);
         delete state.albumCrateMap[albumId];
         showToast("Removed from your Shelf");
       }
       persistCrate();
+      if (idx < 0) {
+        window.egResearch?.enqueue(ALBUMS[albumId]);
+        window.egCopies?.added(albumId);
+      }
       render();
     }
-
 
     function resolveAutoCrateNameForAlbum(album) {
       if (!album) return "General Vinyl";
@@ -7851,6 +7948,8 @@
     function bulkRemoveShelfAlbums(albumIds) {
       const ids = (Array.isArray(albumIds) ? albumIds : []).filter(id => state.crateIds.includes(id));
       if (ids.length === 0) return 0;
+      if (window.egCopies?.canRemove(ids) === false) return 0;
+      window.egCopies?.remember(ids);
       const rmSet = new Set(ids);
       state.crateIds = state.crateIds.filter(id => !rmSet.has(id));
       state.selectedCrateIds = state.selectedCrateIds.filter(id => !rmSet.has(id));
@@ -7966,7 +8065,7 @@
       const userPosts = filterFeedForUser(Array.isArray(state.sharedFeed) ? state.sharedFeed : []);
       const seen = new Set(userPosts.map(p => p.id));
       const seeded = filterFeedForUser(getSeededSocialFeed()).filter(p => !seen.has(p.id));
-      return [...userPosts, ...seeded].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return [...userPosts, ...seeded].filter(post=>!window.egSafety?.blocked(post.username)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     }
 
     function getSocialDirectoryUsers() {
@@ -8021,7 +8120,7 @@
         }
       });
 
-      let list = Array.from(map.values());
+      let list = Array.from(map.values()).filter(u=>!window.egSafety?.blocked(u.username));
       const q = (state.socialSearchQuery || "").trim().toLowerCase();
       if (q) {
         list = list.filter(u => {
@@ -8058,6 +8157,7 @@
     async function openPublicUserProfile(rawHandle, fromOwners = null) {
       const handle = String(rawHandle || "").trim().toLowerCase().replace(/^@/, "");
       if (!handle) return;
+      if (window.egSafety?.blocked(handle)) { showToast("Blocked in Friends. Manage this in Connections."); return; }
 
       // Try live public profile from Netlify Blobs when available
       if (canCallCloudApi() && !COMMUNITY_COLLECTORS.some(c => c.username === handle)) {
@@ -8814,9 +8914,9 @@
       const coverRaw = String(rawAlb.cover || rawAlb.img || "").trim();
       const cover = (/^https?:\/\//i.test(coverRaw) || coverRaw.startsWith("data:image/")) ? coverRaw : VINYL_FALLBACK_SVG;
 
-      const finalId = rawId && !CLASSIC_ALBUM_IDS.includes(rawId)
+      const finalId = availableEditionId(rawId && !CLASSIC_ALBUM_IDS.includes(rawId)
         ? rawId
-        : (relId ? `discogs-${relId}` : `shared-${localHashPassword(artist, title)}`);
+        : (relId ? `discogs-${relId}` : `shared-${localHashPassword(artist, title)}`), relId);
 
       // If recipient already has a loaded version of this album on their shelf, preserve its loaded story if richer
       const existing = ALBUMS[finalId];
@@ -9159,7 +9259,7 @@
       const recentWindowMs = 7 * 24 * 60 * 60 * 1000;
       const clearedCutoff = Math.max(0, Number(state.feedClearedAt) || 0);
       const spins = (Array.isArray(state.recentSpins) ? state.recentSpins : [])
-        .filter(s => s && s.albumTitle && followedSet.has(String(s.username || "").trim().toLowerCase()))
+        .filter(s => s && s.albumTitle && !window.egSafety?.blocked(s.username) && followedSet.has(String(s.username || "").trim().toLowerCase()))
         .filter(s => Number(s.spunAt) > 0 && Number(s.spunAt) <= nowMs && nowMs - Number(s.spunAt) <= recentWindowMs)
         .filter(s => clearedCutoff <= 0 || Number(s.spunAt || 0) > clearedCutoff);
 
@@ -9251,7 +9351,7 @@
       const me = getMyTransferHandle();
       if (!me) return 0;
       return (Array.isArray(state.transfers) ? state.transfers : []).filter(tr => {
-        if (!tr) return false;
+        if (!tr || window.egSafety?.visibleTransfer(tr) === false) return false;
         if (tr.status === "pending") {
           const expectedResponder = tr.type === "offer" ? tr.toUser : tr.fromUser;
           return expectedResponder === me;
@@ -9283,6 +9383,7 @@
     function openTransferModal({ type = "offer", albumId = "", targetUser = "" } = {}) {
       const alb = albumId ? ALBUMS[albumId] : null;
       if (!alb) return;
+      if (type === "offer" && window.egCopies?.canCorrect(albumId) === false) return;
       const me = getMyTransferHandle();
       if (!me) {
         showToast("Sign in to transfer records with collectors");
@@ -9417,6 +9518,7 @@
       const existing = (state.transfers || []).find(t => t && t.id === transferId);
       if (!existing) return;
 
+      if (decision === "accept" && existing.fromUser === me && window.egCopies?.canCorrect(existing.albumId) === false) return;
       let updatedTicket = null;
       if (canCallCloudApi()) {
         try {
@@ -9663,6 +9765,7 @@
 
     function setProfilePublic(isPublic) {
       state.profilePublic = Boolean(isPublic);
+      if (!isPublic) state.allowQuestionsFor = "";
       persistCrate();
       showToast(state.profilePublic ? "Profile is now public" : "Profile set to private");
       render();
@@ -10762,6 +10865,7 @@
             </button>
           </div>
 
+          ${window.egEditions?.queue() || ""}
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
           <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
           <input id="file-audio-upload-input" type="file" accept="application/octet-stream,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
@@ -10851,13 +10955,13 @@
               <form id="manual-lookup-form" class="space-y-2.5" autocomplete="off">
                 <!-- Keyword / Album Title / Catalog # -->
                 <div class="relative">
-                  <label for="manual-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Album, Keyword, Catalog # or Barcode</label>
-                  <input id="manual-lookup-input" data-ac-input="query" type="text" autocomplete="off" value="${escapeHtml(state.manualLookupQuery)}" placeholder="e.g. Kind of Blue, CL 1355, Blue Train..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <label for="manual-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">Artist, album, catalog #, runout or barcode</label>
+                  <input id="manual-lookup-input" data-ac-input="query" type="search" enterkeyhint="search" autocomplete="off" value="${escapeHtml(state.manualLookupQuery)}" placeholder="e.g. Kind of Blue, CL 1355, Blue Train..." class="w-full px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   <div id="ac-dropdown-query" role="listbox" aria-label="Album suggestions" class="ac-dropdown hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-xl border overflow-hidden max-h-48 overflow-y-auto"></div>
                 </div>
 
                 <details id="lookup-filters" class="space-y-2.5" ${!state.manualLookupBusy &&
-                  (!state.manualLookupResults.length && !state.manualLookupNotice || document.getElementById("lookup-filters")?.open) ? "open" : ""}>
+                  document.getElementById("lookup-filters")?.open ? "open" : ""}>
                 <summary>Filters</summary>
                 <!-- Artist & Year Row -->
                 <div class="grid grid-cols-3 gap-2">
@@ -10913,7 +11017,8 @@
                 </div>
               </form>
 
-              <!-- Direct UPC / EAN Barcode Lookup -->
+              <details class="eg-more" id="eg-upc" ${document.getElementById("eg-upc")?.open?"open":""}><summary>Exact barcode lookup</summary>
+<!-- Direct UPC / EAN Barcode Lookup -->
               <div class="pt-2.5 border-t border-zinc-800/80 space-y-1.5">
                 <label for="barcode-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">UPC / EAN Barcode Lookup</label>
                 <form id="barcode-lookup-form" class="flex gap-2">
@@ -10922,18 +11027,20 @@
                 </form>
               </div>
 
-              ${state.manualLookupNotice ? `
+
+</details>
+${state.manualLookupNotice ? `
                 <p id="manual-lookup-notice" role="status" class="text-xs text-zinc-300 leading-relaxed break-words">${escapeStoryText(state.manualLookupNotice)}</p>
               ` : state.manualLookupResults.length > 0 ? `
                 <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
                   <p class="text-[10.5px] font-medium text-zinc-400">${state.manualLookupResults.length} ${state.manualLookupResults.length === 1 ? "match" : "matches"} · Tap to view record</p>
-                  <div id="lookup-result-list" class="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
+                  <div id="lookup-result-list" class="space-y-1.5 pr-0.5">
                     ${state.manualLookupResults.map((hit, idx) => `
                     <div class="flex items-center gap-1.5">
                       <button type="button" data-search-hit-idx="${idx}" ${state.lastSearchHit === hit ? 'data-last-result' : ''} class="manual-hit-btn min-w-0 flex-1 flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-left transition">
                         <img src="${escapeHtml(hit.cover || VINYL_FALLBACK_SVG)}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-800" />
                         <div class="min-w-0 flex-1">
-                          <p class="text-xs font-semibold text-white truncate">${searchMatchHtml(hit.title, state.manualLookupQuery)}</p>
+                          <p class="text-xs font-semibold text-white truncate">${hit.shelfMatrix ? "Runout · " : ""}${searchMatchHtml(hit.title, state.manualLookupQuery)}</p>
                           <p class="text-[10.5px] text-zinc-300 truncate">${searchMatchHtml(hit.artist, [state.manualLookupQuery,state.searchArtist].join(" "))}</p>
                           <p class="text-[10px] text-zinc-400 truncate">${searchMatchHtml([hit.year && hit.year !== 'Unknown' ? hit.year : '', hit.label, hit.catno, hit.country].filter(Boolean).join(' · '), [state.manualLookupQuery,state.searchYear,state.searchLabel,state.searchCountry].join(" "))}</p>
                           ${renderShelfMatch(lookupShelf(hit))}
@@ -10949,7 +11056,7 @@
                 <p class="text-[11px] text-zinc-400 leading-relaxed pt-1">Mix any combination — e.g. Genre <span class="text-zinc-200">Jazz</span> + Year <span class="text-zinc-200">1959</span> + Label <span class="text-zinc-200">Blue Note</span> — to discover vinyl pressings and open their full story.</p>
               `}
             </div>
-            ${renderLookupChatCard()}
+            <details class="eg-more" id="eg-finder" ${document.getElementById("eg-finder")?.open?"open":""}><summary>Find a record by describing it</summary>${renderLookupChatCard()}</details>
           ` : `
             <!-- Live Camera Viewfinder -->
             <div id="live-vf-stage" class="scan-empty-vf relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
@@ -11502,7 +11609,7 @@
       const fromLookup = state.lastIdentifiedAlbumId === album.id;
       const shelfMatch = fromLookup ? buildShelfLookup()(rawSelected, state.lastLookupWasScan) : null;
       const scanMatch = fromLookup && inCrate && state.lastScanMatch;
-      const verified = state.pressingVerified[album.id];
+      const verified = !scanGuess(rawSelected) && (state.pressingVerified[album.id] || (rawSelected.editionChecked && rawSelected.editionChecked === shelfIdentity(rawSelected).release));
       const svc = getServiceConfig();
       const isLoadingStory = state.storyLoadingId === album.id;
 
@@ -11620,7 +11727,8 @@
                 <span class="text-[11px] text-zinc-500">${album.runtime || ''}</span>
               </div>
               <div class="divide-y divide-zinc-800/70">
-                ${album.tracks.length ? album.tracks.map(t => `
+                ${album.tracks.length ? album.tracks.map((t,i) => `
+                  <div class="eg-track-row">
                   <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" class="group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span class="font-mono text-[11px] text-amber-400/90 w-6 shrink-0">${t.side}</span>
@@ -11631,6 +11739,9 @@
                       <i data-lucide="play-circle" class="w-3.5 h-3.5 ${svc.iconClass} opacity-80 group-hover:opacity-100"></i>
                     </div>
                   </a>
+                  <button type="button" data-eg-track="${i}" aria-label="Listen to the story of ${escapeHtml(t.title)}">Story</button>
+                  <button type="button" data-eg-save="${i}" aria-label="Save ${escapeHtml(t.title)}" aria-pressed="${!!window.egSongs?.has(rawSelected,t.title)}">${window.egSongs?.has(rawSelected,t.title)?"✓":"+"}</button>
+                  </div>
                 `).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
               </div>
               <a id="open-full-album-stream-btn" href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border ${svc.pillClass} text-xs font-semibold transition">
@@ -11661,6 +11772,8 @@
       } else if (state.storySection === "pressing") {
         sectionHtml = `
           <div class="space-y-4">
+            ${window.egEditions?.guide(rawSelected) || ""}
+            ${window.egRefine?.ask(rawSelected) || ""}
             <!-- Value of the Issue: Pressing Overview, Collector Range, Live Prices & Best Pressings -->
             <div id="story-issue-value-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-amber-400/35 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -11669,7 +11782,7 @@
                   <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">Issue Value &amp; Pressing</p>
                 </div>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${verified ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}">
-                  ${verified ? 'Verified Pressing' : 'Pressing Snapshot'}
+                  ${verified ? 'Confirmed by you' : 'Pressing Snapshot'}
                 </span>
               </div>
               ${album.pressing && album.pressing.marketRange ? `
@@ -11702,7 +11815,7 @@
                 ${album.pressing && (album.pressing.runoutSample || album.pressing.matrixRunout) ? `
                   <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
                     <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Matrix / Runout</p>
-                    <p class="text-[11px] text-amber-200 font-mono mt-0.5 break-all">${album.pressing.runoutSample || album.pressing.matrixRunout}</p>
+                    <p class="text-[11px] text-amber-200 font-mono mt-0.5 break-all">${escapeHtml(album.pressing.runoutSample || album.pressing.matrixRunout)}</p>
                   </div>
                 ` : ''}
               </div>
@@ -11740,8 +11853,8 @@
             ${!verified ? `
               <div class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                  <p class="text-xs font-semibold text-amber-300">Matched Master Release</p>
-                  <p class="text-[11px] text-zinc-300 mt-0.5">Scan the center label or deadwax to lock in your exact pressing.</p>
+                  <p class="text-xs font-semibold text-amber-300">Verify your pressing</p>
+                  <p class="text-[11px] text-zinc-300 mt-0.5">Scan the label or deadwax for clues, then compare the listed editions.</p>
                 </div>
                 <button type="button" id="pinpoint-pressing-btn" class="shrink-0 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold transition">
                   Pinpoint
@@ -11751,7 +11864,7 @@
               <div class="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 flex items-center gap-2.5">
                 <i data-lucide="badge-check" class="w-5 h-5 text-emerald-400 shrink-0"></i>
                 <div>
-                  <p class="text-xs font-semibold text-emerald-300">Exact Pressing Verified via Vision OCR</p>
+                  <p class="text-xs font-semibold text-emerald-300">Edition confirmed by you</p>
                   <p class="text-[11px] text-zinc-300">${album.pressing.editionName}</p>
                 </div>
               </div>
@@ -11791,13 +11904,13 @@
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <div class="flex items-center justify-between mb-2">
                 <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">${t("deadwaxRunout")}</p>
-                <button type="button" id="copy-runout-btn" class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-400 hover:text-amber-300">
+                <button type="button" id="copy-runout-btn" ${!album.pressing.runoutSample || album.pressing.runoutSample === "Unknown" ? "hidden disabled" : ""} class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-400 hover:text-amber-300">
                   <i data-lucide="copy" class="w-3 h-3"></i>
                   <span>${t("copy")}</span>
                 </button>
               </div>
               <div class="p-2.5 rounded-xl bg-black/70 border border-zinc-800 font-mono text-xs text-amber-200 break-all">
-                ${album.pressing.runoutSample}
+                ${escapeHtml(album.pressing.runoutSample || "Unknown")}
               </div>
               <div class="mt-3 space-y-2 text-xs">
                 <div class="flex justify-between gap-3">
@@ -11822,7 +11935,7 @@
                 ${album.pressing.hallmarks.map(h => `
                   <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0"></span>
-                    <span class="leading-relaxed">${h}</span>
+                    <span class="leading-relaxed">${escapeHtml(h)}</span>
                   </li>
                 `).join('')}
               </ul>
@@ -11965,6 +12078,7 @@
                   </p>
                   <p class="sa-rec-format">${escapeHtml([album.pressing?.country, album.genre].filter(v => v && v !== "—").join(" · "))}</p>
                   <div class="sa-rec-actions">
+                    ${inCrate ? '<button data-eg-listen type="button"><i data-lucide="headphones"></i>Listen</button>' : ""}
                     ${scanMatch ? `
                       ${comparePressingsButton()}
                     ` : `
@@ -11974,6 +12088,7 @@
                       </button>
                     `}
                     ${wantButton(recordWantSource(rawSelected), "current", true)}
+                    ${!inCrate ? '<button data-eg-listen type="button"><i data-lucide="headphones"></i>Listen</button>' : ""}
                   </div>
                 </div>
               </div>
@@ -11985,6 +12100,7 @@
           <div class="sa-view sa-rec-tools">
             <div class="sa-rec-status">
               ${renderShelfMatch(shelfMatch, true)}
+              ${inCrate && window.egCopies ? window.egCopies.button(rawSelected.id) : ""}
               ${inCrate && !scanMatch ? `
                 <label>Crate
                   <select id="story-move-crate-select" aria-label="Assign to crate" class="crate-select">
@@ -12605,7 +12721,7 @@
             String(a.format || "").toLowerCase().includes(q) ||
             crateName.includes(q) ||
             relId.includes(q) ||
-            matrix.includes(q)
+            (window.egEditions ? window.egEditions.matches(a,q) : matrix.includes(q))
           );
         });
 
@@ -12724,7 +12840,8 @@
               </div>
             </div>
             <div class="sa-record-organize">
-              ${!inDiscogs ? `
+              ${window.egCopies?.button(album.id) || ""}
+              ${!inDiscogs && !window.egCopies ? `
                 <button type="button" data-sync-discogs-album="${album.id}" ${syncingThis || state.discogsBusy ? 'disabled' : ''} class="sync-item-discogs-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-[10.5px] font-semibold text-amber-300 transition ${syncingThis ? 'opacity-70 cursor-wait' : ''}">
                   <i data-lucide="${syncingThis ? 'loader-2' : 'upload-cloud'}" class="w-3 h-3 ${syncingThis ? 'animate-spin' : ''}"></i>
                   <span>${syncingThis ? 'Syncing…' : 'Sync to Discogs'}</span>
@@ -13075,7 +13192,7 @@
                     <span class="text-[10.5px] text-zinc-400">${g.items.length} ${g.items.length === 1 ? 'record' : 'records'}</span>
                   </div>
                   <div class="sa-record-list">
-                    ${g.items.map(album => renderShelfAlbumCard(album)).join('')}
+                    ${window.egCopies ? window.egCopies.list(g.items) : g.items.map(album => renderShelfAlbumCard(album)).join('')}
                   </div>
                 </div>
               `).join('')}
@@ -13084,7 +13201,7 @@
         }
         return `
           <div class="sa-record-list">
-            ${savedAlbums.map(album => renderShelfAlbumCard(album)).join('')}
+            ${window.egCopies ? window.egCopies.list(savedAlbums) : savedAlbums.map(album => renderShelfAlbumCard(album)).join('')}
           </div>
         `;
       };
@@ -13094,6 +13211,7 @@
       return `
         <div class="sa-view sa-library">
           ${sideAPoster(t("myCrate"), { count: state.crateIds.length, side: 'B', code: '002' })}
+          ${window.egCopies?.shelf() || ""}
           <div class="sa-library-bar">
             ${shelfTabs()}
             <!-- Search Input (Searches Author, Album, Label, Genre, Year, Crate, Catalog #, Country) -->
@@ -13476,6 +13594,7 @@
     }
 
     function resetFriendShelfFilters() {
+      window.egCuts?.reset();
       state.friendShelfQuery = "";
       state.friendShelfSortBy = "added";
       state.friendShelfSortDir = "asc";
@@ -13533,7 +13652,7 @@
             String(a.format || "").toLowerCase().includes(q) ||
             crateName.toLowerCase().includes(q) ||
             relId.includes(q) ||
-            matrix.includes(q)
+            (window.egEditions ? window.egEditions.matches(a,q) : matrix.includes(q))
           );
         });
 
@@ -13625,7 +13744,9 @@
               ` : ''}
             </div>
           </button>
-          ${wantButton(a,"album:"+a.id)}
+          ${window.egCuts?.later(a, viewing.username) || ""}
+          <details class="eg-friend-more"><summary aria-label="More record actions">•••</summary>
+          <div>${wantButton(a,"album:"+a.id)}
           <button type="button" data-share-crate-album="${a.id}" aria-label="Share direct link to ${a.title}" title="Share album link" class="share-crate-btn p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
             <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
           </button>
@@ -13634,7 +13755,7 @@
           </button>
           <button type="button" data-social-save-album="${a.id}" class="social-save-album-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'}">
             ${onMyShelf ? 'Saved' : '+ Shelf'}
-          </button>
+          </button></div></details>
         </div>
       `;
     }
@@ -13782,7 +13903,8 @@
         state.friendShelfCrateFilter = "all";
       }
 
-      const filteredAlbums = getFilteredAndSortedFriendShelfAlbums(viewing);
+      const comparison = window.egCuts?.compare(viewing,allIds);
+      const filteredAlbums = getFilteredAndSortedFriendShelfAlbums(viewing).filter(a => !comparison || comparison.keep(a));
       const hasActiveFilters = Boolean(
         (state.friendShelfQuery && state.friendShelfQuery.trim()) ||
         state.friendShelfCrateFilter !== "all" ||
@@ -13847,6 +13969,7 @@
             <button type="button" id="close-public-profile-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0">${t("close")}</button>
           </div>
 
+          ${window.egSafety?.actions(viewing.username) || ""}
           ${allIds.length > 0 ? `
             <div class="grid grid-cols-2 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-[11px] font-semibold">
               <button type="button" id="friend-shelf-view-list-btn" data-friend-shelf-view="list" class="friend-shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition ${!isFriendCrateView ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
@@ -13862,6 +13985,7 @@
 
           ${isFriendCrateView && filteredAlbums.length > 0 ? listHtml : ''}
 
+          ${comparison?.html || ""}
           <!-- Friend Shelf Search, Sort, Filter & Group Controls -->
           <div id="friend-shelf-controls" class="space-y-2">
             <div class="relative">
@@ -13996,7 +14120,7 @@
                 Collectors (${users.length})
               </button>
               <button type="button" data-social-section="transfers" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition flex items-center justify-center gap-1 ${isTransfers ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                <span>Transfers</span>
+                <span aria-label="Transfer inbox">Inbox</span>
                 ${transferActionCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-amber-400 text-zinc-950 text-[9.5px] font-bold">${transferActionCount}</span>` : ''}
               </button>
             </div>
@@ -14060,8 +14184,8 @@
                   <span>${t("latestBtn")}</span>
                 </button>
                 <button type="button" id="social-clear-feed-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  <span>${t("clearFeed")}</span>
+                  <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+                  <span>Mark read</span>
                 </button>
               </div>
             ` : ''}
@@ -14086,7 +14210,7 @@
                         ${renderUserAvatarHtml(post.avatarUrl || "", post.nickname || post.username || "c", "w-7 h-7", "text-xs")}
                         <div class="min-w-0">
                           <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate">${post.nickname && post.nickname !== post.username ? `${post.nickname} <span class="text-zinc-400 font-normal">@${post.username}</span>` : `@${post.username}`}</p>
-                          <p class="text-[10px] text-zinc-500">${formatRelativeTime(post.createdAt)}${post.updatedAt ? ' · edited' : ''}</p>
+                          <p class="text-[10px] text-zinc-500">${window.egSafety?.unread(post) ? '<b class="eg-fresh">New</b> ' : ""}${formatRelativeTime(post.createdAt)}${post.updatedAt ? ' · edited' : ''}</p>
                         </div>
                       </button>
                       <div class="flex items-center gap-1.5 shrink-0">
@@ -14102,6 +14226,7 @@
                       </div>
                     </div>
 
+                    ${!isOwnPost ? window.egSafety?.actions(post.username,post.id) || "" : ""}
                     ${isEditing ? `
                       <form class="edit-post-form space-y-2" data-edit-post-form="${post.id}">
                         <textarea maxlength="280" rows="2" class="edit-post-note-input w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-amber-400/60 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 resize-none" placeholder="Update your note...">${escapeStoryText(state.editingPostNote || "")}</textarea>
@@ -14127,6 +14252,7 @@
                         </div>
                       </button>
                       ${canOpen ? `
+                        ${window.egCuts?.later(ALBUMS[post.albumId], post.username) || ""}
                         <button type="button" data-social-save-album="${post.albumId}" class="social-save-album-btn px-2.5 py-1.5 rounded-lg text-[10.5px] font-semibold shrink-0 transition ${onShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-zinc-200'}">
                           ${onShelf ? 'On Shelf' : '+ Shelf'}
                         </button>
@@ -14149,7 +14275,7 @@
             <div id="social-transfers-panel" class="sa-community-grid">
               ${(() => {
                 const me = getMyTransferHandle();
-                const list = Array.isArray(state.transfers) ? state.transfers : [];
+                const list = (Array.isArray(state.transfers) ? state.transfers : []).filter(tr=>window.egSafety?.visibleTransfer(tr)!==false);
                 if (!me) {
                   return `
                     <div class="sa-community-empty">
@@ -14240,6 +14366,7 @@
           ` : `
             <!-- Find Users & Collectors Directory -->
             <div class="space-y-3">
+              ${window.egSafety?.bar() || ""}
               <form id="social-user-search-form" class="flex gap-2">
                 <div class="relative flex-1">
                   <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
@@ -14358,7 +14485,7 @@
                   <p class="text-[11px] text-zinc-400 mt-0.5 leading-snug">
                     ${state.profilePublic
                       ? 'Anyone with your profile link can view your shelf, crates & vinyl ratings.'
-                      : 'Only visible on your own signed-in devices.'}
+                      : 'Hidden from Friends and the public profile link. Posts and shared links stay separate.'}
                   </p>
                 </div>
                 <button type="button" id="toggle-profile-public-btn" role="switch" aria-checked="${state.profilePublic ? 'true' : 'false'}" aria-label="Make profile public" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${state.profilePublic ? 'bg-emerald-500' : 'bg-zinc-700'}">
@@ -14366,6 +14493,7 @@
                 </button>
               </div>
 
+              ${window.egSafety?.bar(true) || ""}
               ${state.profilePublic ? `
                 <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2">
                   ${state.username ? `
@@ -14451,6 +14579,7 @@
               `}
             </div>
 
+            ${window.egCopies?.settings() || ""}
             <!-- 3. Connected Streaming App -->
             <div id="settings-streaming-card" class="sa-settings-row">
               <div class="flex items-center gap-2 mb-3">
@@ -14614,9 +14743,9 @@
               </div>
             </div>
 
-            ${renderSettingsAiChatCard()}
+            <details class="eg-more" id="eg-ai" ${document.getElementById("eg-ai")?.open?"open":""}><summary>Advanced · Record Chat &amp; AI keys</summary>${renderSettingsAiChatCard()}</details>
 
-            ${renderSettingsTipsCard()}
+            <details class="eg-more" id="eg-help" ${document.getElementById("eg-help")?.open?"open":""}><summary>Using Lookup</summary>${renderSettingsTipsCard()}</details>
 
             <!-- Send Feedback (Bug Reports & Suggestions) -->
             <div id="settings-send-feedback-card" class="sa-settings-row space-y-3">
@@ -14657,7 +14786,8 @@
               const shaShort = shaFull.slice(0, 7);
               const commitUrl = getCommitGithubUrl();
               return `
-                <div id="settings-about-card" class="sa-settings-row space-y-3">
+                <details class="eg-more" id="eg-build" ${document.getElementById("eg-build")?.open?"open":""}><summary>Build, credits &amp; release notes</summary>
+<div id="settings-about-card" class="sa-settings-row space-y-3">
                   <div class="flex items-center justify-between gap-2">
                     <div>
                       <p class="text-xs font-bold text-white">Endgroove</p>
@@ -14740,6 +14870,8 @@
                     </form>
                   </div>
                 </div>
+</details>
+
               `;
             })()}
           </section>
@@ -15030,6 +15162,8 @@
       const openChatSettings = () => {
         state.activeTab = "settings";
         render();
+        const settingsFold = document.getElementById("eg-ai");
+        if(settingsFold)settingsFold.open=true;
         const el = document.getElementById("settings-ai-chat-card");
         if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "center" });
       };
@@ -15503,48 +15637,7 @@
       }
 
       const socialClearFeedBtn = document.getElementById("social-clear-feed-btn");
-      if (socialClearFeedBtn) {
-        socialClearFeedBtn.addEventListener("click", async () => {
-          const ok = (typeof confirm === "function")
-            ? confirm("Clear your feed? Your own posts will be removed from the shared feed and the view will reset.")
-            : true;
-          if (!ok) return;
-          const myHandle = String(state.username || "").trim().toLowerCase();
-          if (myHandle && canCallCloudApi()) {
-            try {
-              const headers = { "Content-Type": "application/json" };
-              if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
-              const res = await fetch("/.netlify/functions/social", {
-                method: "POST",
-                headers,
-                body: JSON.stringify({ action: "clear", username: myHandle })
-              });
-              if (res.ok) {
-                const data = await res.json().catch(() => ({}));
-                state.feedClearedAt = Date.now();
-                state.sharedFeed = [];
-                state.recentSpins = [];
-                saveLocalRecentSpins();
-                saveFeedClearedAtFor();
-                saveLocalShelfFor(state.username);
-                if (state.username) await pushCloudShelf(state.username);
-                showToast(data.removedCount ? `Cleared ${data.removedCount} post${data.removedCount === 1 ? '' : 's'}` : "Feed cleared");
-                render();
-                return;
-              }
-            } catch (err) {}
-          }
-          state.feedClearedAt = Date.now();
-          state.sharedFeed = [];
-          state.recentSpins = [];
-          saveLocalRecentSpins();
-          saveFeedClearedAtFor();
-          saveLocalShelfFor(state.username);
-          if (state.username) await pushCloudShelf(state.username);
-          showToast("Feed cleared");
-          render();
-        });
-      }
+      if (socialClearFeedBtn) socialClearFeedBtn.addEventListener("click", () => window.egSafety?.markRead());
 
       document.querySelectorAll(".edit-post-btn").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -17158,6 +17251,8 @@
         viewHtml = renderScanView();
       } else if (state.activeTab === "story") {
         viewHtml = renderStoryView();
+      } else if (state.activeTab === "listen") {
+        viewHtml = window.renderListening?.() || "";
       } else if (state.activeTab === "crate") {
         viewHtml = renderCrateView();
       } else if (state.activeTab === "social") {
@@ -17167,7 +17262,14 @@
       }
       // Rebuild the switch alongside the view so bindShopping never stacks listeners.
       const storeHost = document.getElementById("sa-store");
-      if (storeHost) storeHost.innerHTML = storeSwitch();
+      if (storeHost) storeHost.innerHTML = state.activeTab === "scan" || shopping().store && state.activeTab !== "listen" ? storeSwitch() : "";
+      const avatar = document.getElementById("eg-account");
+      if (avatar) {
+        const url = String(state.avatarUrl || "");
+        avatar.innerHTML = /^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(url) ?
+          `<img alt="" src="${escapeHtml(url)}">` : '<i data-lucide="circle-user-round"></i>';
+        avatar.onclick = () => { stopLiveCamera(true); state.activeTab="settings"; render(); };
+      }
       if (viewport.dataset && viewport.dataset.view !== state.activeTab) {
         viewport.dataset.view = state.activeTab;
         viewport.scrollTop = 0;
@@ -17188,6 +17290,11 @@
       window.egNavigation?.afterRender();
       window.egSocial?.afterRender();
       window.egAlbum?.afterRender();
+      window.egSafety?.afterRender();
+      window.bindListening?.();
+      window.egCuts?.afterRender();
+      window.egEditions?.afterRender();
+      window.egRefine?.afterRender();
     }
 
     // Hidden Shelf CSV Import file input listener (mounted once outside dynamic viewport)
@@ -17322,5 +17429,17 @@
   <script src="side-a/discovery.js"></script>
   <script src="side-a/social.js"></script>
   <script src="side-a/album.js"></script>
+  <script src="side-a/refine.js"></script>
+  <script src="side-a/liner-extras.js"></script>
+  <script src="side-a/history.js"></script>
+  <script src="side-a/notebook.js"></script>
+  <script src="side-a/research.js"></script>
+  <script src="side-a/cuts.js"></script>
+  <script src="side-a/editions.js"></script>
+  <script src="side-a/copies.js"></script>
+  <script src="side-a/store.js"></script>
+  <script src="side-a/safety.js"></script>
+  <script src="side-a/listen.js"></script>
+  <script>window.egCuts?.start();</script>
 </body>
 </html>
