@@ -2,7 +2,7 @@
 const agent = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 const wiki = "https://en.wikipedia.org/w/api.php?";
 const clean = s => String(s || "").replace(/\s+/g, " ").trim();
-const personName = name => clean(name).replace(/\s*\(\d+\)$/, "");
+const personName = name => clean(name).replace(/\*+$/, "").replace(/\s*\(\d+\)$/, "").trim();
 const key = s => clean(s).toLowerCase().normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]/gu,"");
 const list = a => Array.isArray(a) ? a : [];
 
@@ -88,7 +88,11 @@ export function sourceMatch(page,subject,artist,kind) {
   const title=clean(page.title).replace(/\s+\([^()]+\)$/,"");
   if(!key(subject) || key(title)!==key(subject))return false;
   const lead=page.extract.slice(0,1100);
-  if (kind==="artist") return /\b(musician|band|singer|artist|jazz|producer|composer|songwriter|music|drummer|pianist|engineer|guitarist|vocalist|bassist|orchestra|rapper|duo|group|vocal)\b/i.test(lead.slice(0,400));
+  if (kind==="artist") {
+    // A band's name can also be the title of an album by its leader.
+    if(/\b(?:is|was)\s+(?:(?:an?|the|debut|studio|live|jazz|compilation|second|first)\s+)*(?:album|song|single|EP|soundtrack)\b/i.test(lead.slice(0,220)))return false;
+    return /\b(musician|band|singer|artist|jazz|producer|composer|songwriter|music|drummer|pianist|engineer|guitarist|vocalist|bassist|orchestra|rapper|duo|group|vocal)\b/i.test(lead.slice(0,400));
+  }
   const type=kind==="track"?/\b(song|single|composition|instrumental|standard|track|ballad)\b/i:/\b(album|EP|soundtrack)\b/i;
   const leadType=lead.match(/\b(song|single|composition|instrumental|ballad|album|EP|soundtrack)\b/i)?.[1];
   if (leadType && !type.test(leadType) && /^(song|single|album|EP)$/i.test(leadType))return false;
@@ -432,13 +436,31 @@ async function songsFor(rows,artist,album){
   return output;
 }
 
+// Some jazz records are catalogued under an ensemble on the sleeve and a
+// musician in reference works. Require an exact name and a performing credit
+// on the verified pressing. Never change the release or its track credits.
+function ensembleMusician(artist,data){
+  const match=artist.match(/^(?:The )?(.+?) (?:Duo|Trio|Quartet|Quintet|Sextet|Septet|Octet|Orchestra)$/i);
+  if(!match||!match[1].includes(" "))return "";
+  const credit=list(data?.people).find(p=>key(p.name)===key(match[1])&&
+    /\b(?:piano|saxophone|trumpet|bass|guitar|drums|vibraphone|trombone|flute|clarinet|organ|violin|vocals|leader|conductor)\b/i.test(p.role));
+  return credit?.name||"";
+}
+
 export async function researchEdition(q){
   const artist=personName(q.artist),title=q.title;
   let [data,bio]=await Promise.all([
     release(q.release,title,artist).then(async row=>row?.tracks?.length?row:(await digitalListing(artist,title))||row),
     article(artist,"","artist")
   ]);
-  const album=await article(title,artist,"album",data?.tracks||[]);
+  let album=await article(title,artist,"album",data?.tracks||[]);
+  const musician=ensembleMusician(artist,data);
+  if(musician&&(!album||!bio)){
+    [album,bio]=await Promise.all([
+      album||article(title,musician,"album",data.tracks),
+      bio||article(musician,"","artist")
+    ]);
+  }
   if(!data?.tracks?.length&&album?.program?.length)data={...data,tracks:album.program,articleListing:true,releaseUrl:album.url};
   const rows=data?.tracks||[];
   const [profile,scene,tracks]=await Promise.all([
