@@ -1,0 +1,86 @@
+/* Keep the five actions in one dock. Its position changes, not the tab order. */
+body.side-a nav.glass-bar {
+  --slot:0; --shell-pad:5px;
+  position:absolute; z-index:30; left:51%; top:calc(env(safe-area-inset-top,0px) + var(--mast-height)/2);
+  transform:translate(-50%, -50%); display:flex; gap:0; align-items:stretch;
+  width:min(52vw,670px); height:56px; padding:var(--shell-pad);
+  border-radius:55px; border:none; isolation:isolate;
+  background:var(--ink)!important; color:var(--paper);
+  box-shadow:0 5px 17px #071c1633, inset 0 0 0 1px #fff8da42, inset 0 1px 3px #faf6d326;
+  transition:width .24s ease, height .24s ease;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  body.side-a nav.glass-bar {
+    background:linear-gradient(165deg,rgba(8,44,33,.84),rgba(7,39,29,.76))!important;
+    -webkit-backdrop-filter:blur(13px) saturate(1.55);
+    backdrop-filter:blur(13px) saturate(1.55);
+  }
+}
+.glass-bar::before {
+  content:""; pointer-events:none; position:absolute; inset:var(--shell-pad) auto var(--shell-pad) var(--shell-pad);
+  width:calc((100% - var(--shell-pad) * 2)/5); border-radius:40px;
+  background:var(--orange); transform:translateX(calc(100% * var(--slot)));
+  transition:transform .29s cubic-bezier(.22,.82,.23,1.05);
+}
+.glass-bar.eg-moving::before {animation:eg-stretch .3s ease}
+@keyframes eg-stretch { 45% {scale:1.13 .94} }
+body.side-a nav.glass-bar .tab-btn {
+  position:relative; display:flex; flex:1 1 0; min-height:44px; min-width:0;
+  align-items:center; justify-content:center; gap:3px; padding:0 2px;
+  color:var(--paper)!important; border-radius:40px; transition:color .22s;
+}
+body.side-a nav.glass-bar .tab-btn[aria-current=page] {color:var(--ink)!important}
+.glass-bar .tab-btn:focus-visible {outline-color:var(--paper);outline-offset:-2px}
+.glass-bar .tab-btn>span {
+  display:block; max-width:100%; font-size:clamp(.76rem,1.31vw,1.06rem);
+  line-height:1.2; letter-spacing:-.03em; font-weight:700; transition:opacity .15s, max-height .2s;
+}
+.glass-bar .tab-btn svg {width:22px;height:22px;display:block;flex-shrink:0}
+.glass-bar .tab-btn>div {display:block;position:relative}
+body.side-a .glass-bar #crate-badge {
+  display:grid; place-items:center; position:absolute; top:-6px; right:-14px;
+  color:var(--ink)!important; background:var(--paper)!important;
+  min-width:17px; height:17px; padding:0 3px; font:10px/1 var(--mono); box-shadow:0 0 0 1px var(--ink);
+}
+body.side-a .glass-bar #crate-badge.hidden {display:none}
+body.side-a nav.glass-bar.eg-compact {width:min(80%,354px); height:54px}
+.glass-bar.eg-compact .tab-btn>span {opacity:0;max-height:0;overflow:hidden}
+body.side-a nav.glass-bar.eg-compact .tab-btn {gap:0}
+@media(min-width:971px) {
+  body.side-a nav.glass-bar:not(.eg-compact) .tab-btn {flex-direction:row-reverse;gap:5px}
+  /* Keep the forest ink from turning brown over the solid orange masthead. */
+  body.side-a nav.glass-bar {background:linear-gradient(150deg,#103b2bf7,#082c21f2)!important}
+  .glass-bar:not(.eg-compact) .tab-btn svg {display:none}
+  .glass-bar:not(.eg-compact) .tab-btn>span {flex-shrink:1}
+  body.side-a .glass-bar:not(.eg-compact) #crate-badge {position:static;box-shadow:none}
+}
+@media(hover:hover) {
+  .glass-bar .tab-btn:not([aria-current=page]):hover {background:#ffffff18}
+}
+@media(max-width:970px) {
+  body.side-a {--eg-dock-gap:calc(96px + env(safe-area-inset-bottom,0px))}
+  body.side-a nav.glass-bar {
+    width:min(calc(100% - 24px),506px); height:66px; left:50%; top:auto;
+    transform:translateX(-50%); bottom:calc(11px + env(safe-area-inset-bottom,0px));
+  }
+  body.side-a nav.glass-bar .tab-btn {flex-direction:column}
+  .glass-bar .tab-btn>span {font-size:clamp(10px,2.85vw,13px);max-height:20px;letter-spacing:-.04em}
+  body.side-a #app-viewport {padding-bottom:var(--eg-dock-gap); scroll-padding-bottom:var(--eg-dock-gap)}
+  body.side-a #toast {bottom:var(--eg-dock-gap)}
+}
+@media(max-width:365px) {
+  body.side-a nav.glass-bar {width:calc(100% - 12px);--shell-pad:4px}
+  .glass-bar .tab-btn>span {font-size:9.5px}
+}
+@media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  body.side-a nav.glass-bar {background:var(--ink)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+.eg-return-row {animation:eg-return 1.5s ease-out both}
+@keyframes eg-return {
+  0%,25% {box-shadow:inset 0 0 0 2px var(--orange),inset 0 0 0 100vmax #f5752738}
+  100% {box-shadow:inset 0 0 0 0 transparent,inset 0 0 0 100vmax transparent}
+}
+@media(prefers-reduced-motion:reduce) {
+  .glass-bar::before,.glass-bar.eg-moving::before,.eg-return-row {transition:none;animation:none!important}
+  .eg-return-row {outline:2px solid var(--orange);outline-offset:-2px}
+}

@@ -109,19 +109,7 @@ body.side-a .sa-orange{
 #sa-store button span:before{content:"";background:var(--ink);height:16px;width:16px;border-radius:50%;transition:transform .2s}
 #sa-store button[aria-pressed=true] span {background:var(--ink)}
 #sa-store button[aria-pressed=true] span:before {background:var(--paper);transform:translateX(20px)}
-body.side-a nav.glass-bar {
-  position:absolute;left:51%;transform:translateX(-50%);top:env(safe-area-inset-top);height:var(--mast-height);
-  display:flex;align-items:center;gap:clamp(20px,2.6vw,46px);padding:0;
-  backdrop-filter:none;-webkit-backdrop-filter:none;border:0;background:transparent!important
-}
-body.side-a .glass-bar .tab-btn {color:var(--ink)!important;position:relative;display:flex;flex:none;align-items:center;justify-content:center;min-height:44px;padding:0}
-.glass-bar .tab-btn>span {font-size:clamp(1rem,1.19vw,1.28rem);letter-spacing:-.03em}
-.glass-bar .tab-btn>:is(svg,div){display:none}
-.glass-bar .tab-btn[aria-current=page]:after {content:"";position:absolute;inset:auto 0 3px;height:3px;background:currentColor}
-.glass-bar .tab-btn:hover {opacity:.78}
 @media(min-width:971px) and (max-width:1199px){
-  body.side-a nav.glass-bar{gap:15px}
-  .glass-bar .tab-btn>span{font-size:min(1rem,1.53vw)}
   .sa-brand{font-size:2.45vw}
   #sa-store button{font-size:min(1rem,1.56vw)}
 }
@@ -132,14 +120,6 @@ body.side-a .glass-bar .tab-btn {color:var(--ink)!important;position:relative;di
   #sa-store button span{width:40px;height:23px;padding:2px}
   #sa-store button span:before{height:15px;width:15px}
   #sa-store button[aria-pressed=true] span:before{transform:translateX(17px)}
-  body.side-a nav.glass-bar{position:relative;left:auto;top:auto;transform:none;flex:none;gap:0;width:100%;height:auto;background:var(--page)!important;border-top:1.5px solid var(--fg)!important;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
-  body.side-a .glass-bar .tab-btn{color:var(--fg)!important;flex:1;min-width:0;gap:4px}
-  .glass-bar .tab-btn>:is(svg,div){display:block}
-  .glass-bar .tab-btn svg{width:46px;height:28px;padding:3px 12px;border-radius:20px}
-  .glass-bar .tab-btn>span{font-size:clamp(10px,3.02vw,13.5px);line-height:1.2;max-width:100%;letter-spacing:-.025em}
-  .glass-bar .tab-btn[aria-current=page]:after{display:none}
-  .glass-bar .tab-btn[aria-current=page] svg{background:var(--primary);color:var(--on-primary)}
-  body #crate-badge {right:-5px;top:-3px;font:10px/1 var(--mono);min-width:16px;height:16px;background:var(--orange)!important;color:var(--ink)!important}
   body input:not([type=checkbox],[type=radio],[type=file],[type=range]),body textarea,body select{font-size:max(1rem,16px)}
 }
 
@@ -186,13 +166,6 @@ body .sa-compact h1{font-size:min(6.15vw,88px)}
   .sa-type p{font-size:.9rem;line-height:1.25;margin-top:.65rem}
 }
 @media(prefers-reduced-motion:reduce){.side-a *{transition-duration:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
-@media(min-width:971px) {
-  .glass-bar .tab-btn[data-tab=crate] {flex-direction:row-reverse!important;gap:4px}
-  .glass-bar .tab-btn[data-tab=crate]>div {display:block}
-  .glass-bar .tab-btn[data-tab=crate] svg{display:none}
-  body.side-a #crate-badge {position:static;background:var(--ink)!important;color:var(--paper)!important;font:11px/1 var(--mono);padding-inline:5px;height:19px}
-  .glass-bar .tab-btn>span{max-width:10vw}
-}
 @media(min-width:1441px){
   .sa-poster::before{content:"";position:absolute;z-index:-2;inset:0 calc(50% - 50vw);background:var(--orange)}
   .sa-poster-print{right:calc(50% - 50vw)}

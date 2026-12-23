@@ -1,0 +1,61 @@
+/* Keep artwork slots square while native lazy loading fetches each cover. */
+.side-a :is(.sa-jacket, .sa-thumb, .sa-record-cover, .manual-hit-btn, .crate-sleeve-card, [data-friend-album-card]) img {
+  aspect-ratio: 1;
+  background-color: var(--subtle);
+}
+.side-a mark.sa-hit {
+  background: #ffb371;
+  color: var(--ink);
+  padding: 0;
+  border-radius: .12em;
+}
+.side-a #barcode-lookup-form input { flex: 1 1 0; min-width: 0; }
+.side-a #barcode-lookup-form button { flex-shrink: 0; }
+.side-a #lookup-filters summary {
+  width: fit-content;
+  font-weight: 700;
+  padding: .5rem 0;
+  cursor: pointer;
+}
+.side-a .sa-filter-actions, .side-a .sa-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.side-a .sa-filter-actions > button { margin-left: auto; }
+.side-a #lookup-filters[open] + .sa-filter-actions .sa-filter-chips,
+.side-a .sa-filter-chips:empty { display: none; }
+.side-a #shelf-chips:not(:empty) { margin-bottom: .8rem; }
+.side-a .sa-filter-chips { min-width: 0; max-width: 100%; }
+.side-a .sa-filter-chips button {
+  max-width: 100%;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: .58rem;
+  border-radius: 2rem;
+  padding: .35rem .8rem;
+  background: var(--fg);
+  color: var(--page);
+  font: 700 .85rem/1.25 var(--sans);
+}
+.side-a .sa-filter-chips button span { overflow-wrap: anywhere; }
+.side-a .sa-filter-chips button b { font-size: 1.2rem; line-height: 1; }
+.side-a .sa-filter-chips button:is(:focus-visible,:hover),
+.side-a #store-comparison .sa-rec-limit { background: var(--orange); color: var(--ink); }
+.side-a #store-comparison .sa-rec-limit { font: 700 .95rem/1.35 var(--sans); border-radius: .25rem; }
+.sa-roll {
+  display: inline-block;
+  font-family: var(--mono);
+  letter-spacing: -.035em;
+  vertical-align: baseline;
+  line-height: 1.15;
+}
+.sa-roll > span { display: inline-block; vertical-align: top; overflow: hidden; }
+.sa-roll > span > span { display: block; position: relative; }
+.sa-roll > span > span::before { content: attr(data-from); position: absolute; bottom: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .sa-roll > span > span { animation: sa-count-up .28s cubic-bezier(.22,.8,.22,1); }
+  @keyframes sa-count-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+}
