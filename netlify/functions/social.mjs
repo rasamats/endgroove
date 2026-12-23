@@ -33,6 +33,76 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       return Response.json({ ok: true, users: users.slice(0, 60) });
     }
 
+    if (action === "connections") {
+      const rawUser = url.searchParams.get("user") || "";
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+
+      const rawDir = (await shelfStore.get(DIRECTORY_KEY, { type: "json" })) || {};
+      const rawGraph = (await shelfStore.get("_follow_graph", { type: "json" })) || {};
+      const graph = { ...rawGraph };
+
+      // Backfill any public directory users missing from _follow_graph
+      for (const entry of Object.values(rawDir)) {
+        const u = entry && entry.username ? String(entry.username).toLowerCase() : "";
+        if (u && !Array.isArray(graph[u])) {
+          const sh = await shelfStore.get(u, { type: "json" });
+          graph[u] = sh && Array.isArray(sh.following)
+            ? sh.following.map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28)).filter(Boolean)
+            : [];
+        }
+      }
+
+      if (!Array.isArray(graph[user])) {
+        const selfShelf = await shelfStore.get(user, { type: "json" });
+        graph[user] = selfShelf && Array.isArray(selfShelf.following)
+          ? selfShelf.following.map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28)).filter(Boolean)
+          : [];
+      }
+
+      const toSummary = (handle) => {
+        const d = rawDir[handle];
+        if (d && d.profilePublic) {
+          return {
+            username: d.username || handle,
+            nickname: d.nickname || d.username || handle,
+            avatarUrl: d.avatarUrl || "",
+            recordCount: d.recordCount || 0,
+            crateNames: Array.isArray(d.crateNames) ? d.crateNames : [],
+            profilePublic: true
+          };
+        }
+        return {
+          username: handle,
+          nickname: handle,
+          avatarUrl: "",
+          recordCount: 0,
+          crateNames: [],
+          profilePublic: false
+        };
+      };
+
+      const followingHandles = Array.from(new Set(graph[user].filter(h => h && h !== user)));
+      const followerHandles = [];
+      for (const [other, list] of Object.entries(graph)) {
+        if (other === user || !Array.isArray(list)) continue;
+        if (list.some(h => String(h || "").toLowerCase() === user)) {
+          followerHandles.push(other);
+        }
+      }
+
+      const followers = Array.from(new Set(followerHandles)).map(toSummary);
+      const following = followingHandles.map(toSummary);
+      return Response.json({
+        ok: true,
+        user,
+        followers,
+        following,
+        followerCount: followers.length,
+        followingCount: following.length
+      });
+    }
+
     if (action === "profile") {
       const rawUser = url.searchParams.get("user") || "";
       const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);

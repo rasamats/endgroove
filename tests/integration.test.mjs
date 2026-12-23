@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.32", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.32-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.33", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.33-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.32"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.33"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.32"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "32"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.33"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "33"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8383,4 +8383,49 @@ test("133. startDemoLookup switches scanMode to search, sets manualLookupQuery, 
   assert.ok(fn.includes('await searchCatalogManual("Miles Davis Kind of Blue");'));
   assert.ok(!fn.includes("runTextSearch"));
   assert.ok(!fn.includes("scanSubMode"));
+});
+
+// 134. Community Followers & Following lists
+test("134. shelf.mjs tracks _follow_graph, social.mjs returns followers & following via connections, and Community UI shows both", async () => {
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? structuredClone(mem.get(k)) : null; },
+    async setJSON(k, v) { mem.set(k, structuredClone(v)); }
+  };
+
+  await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=alice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Alice", profilePublic: true, following: ["bob"], crateIds: [] })
+  }), { store: mockStore });
+
+  await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=bob", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Bob", profilePublic: true, following: [], crateIds: [] })
+  }), { store: mockStore });
+
+  const bobRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=connections&user=bob"),
+    { shelfStore: mockStore, feedStore: mockStore }
+  );
+  const bobData = await bobRes.json();
+  assert.equal(bobData.ok, true);
+  assert.equal(bobData.followerCount, 1);
+  assert.equal(bobData.followers[0].username, "alice");
+  assert.equal(bobData.followingCount, 0);
+
+  const aliceRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=connections&user=alice"),
+    { shelfStore: mockStore, feedStore: mockStore }
+  );
+  const aliceData = await aliceRes.json();
+  assert.equal(aliceData.followingCount, 1);
+  assert.equal(aliceData.following[0].username, "bob");
+
+  assert.ok(INDEX_HTML.includes('id="social-followers-filter-btn"'));
+  assert.ok(INDEX_HTML.includes("async function refreshSocialConnections()"));
 });

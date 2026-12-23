@@ -85,6 +85,18 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       await store.setJSON(DIRECTORY_KEY, dir);
     } catch {}
 
+    // Keep lightweight follow graph in sync so Community can list followers & following
+    try {
+      const graph = (await store.get("_follow_graph", { type: "json" })) || {};
+      const cleanFollowing = Array.from(new Set(
+        (payload.following || [])
+          .map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28))
+          .filter(h => h && h !== user)
+      ));
+      graph[user] = cleanFollowing;
+      await store.setJSON("_follow_graph", graph);
+    } catch {}
+
     return Response.json({ ok: true, ...payload });
   }
 
