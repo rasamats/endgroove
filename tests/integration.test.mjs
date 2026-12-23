@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.26", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.26-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.27", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.27-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.26"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.27"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.26"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "26"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.27"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "27"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8197,4 +8197,74 @@ test("126. Story generation uses explicit language name, preserves actual Wikipe
   assert.ok(INDEX_HTML.includes("updated.storyLang = gen.storyLang || lang;"));
   assert.ok(INDEX_HTML.includes('updated.storyLang = (wiki && wiki.lang) ? wiki.lang : "en";'));
   assert.ok(INDEX_HTML.includes("if (curAlb && (curAlb.isDiscogsImport || (curAlb.storyLang && curAlb.storyLang !== nextLang)))"));
+});
+
+// 127. Auth-gated cloud persistence for Discogs credentials & localStorage quota fix
+test("127. auth.mjs persists Discogs credentials behind Bearer auth and index.html syncs/restores them safely", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mockStoreData = new Map();
+  const mockStore = {
+    async get(k) { return mockStoreData.has(k) ? structuredClone(mockStoreData.get(k)) : null; },
+    async setJSON(k, v) { mockStoreData.set(k, structuredClone(v)); },
+    async delete(k) { mockStoreData.delete(k); }
+  };
+
+  // Unauthenticated request rejected with 401
+  const unauthRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "getdiscogscreds" })
+  }), { store: mockStore });
+  assert.equal(unauthRes.status, 401);
+
+  // Sign up user
+  const suRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "discogs-sync@example.com", password: "Password123!", name: "CrateDigger" })
+  }), { store: mockStore });
+  const suData = await suRes.json();
+  assert.equal(suRes.status, 201);
+  assert.ok(suData.token);
+
+  // Save Discogs credentials
+  const saveRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({
+      action: "savediscogscreds",
+      discogsUsername: "vinylfan",
+      discogsToken: "pat_secret_123"
+    })
+  }), { store: mockStore });
+  assert.equal(saveRes.status, 200);
+
+  // Retrieve Discogs credentials
+  const getRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({ action: "getdiscogscreds" })
+  }), { store: mockStore });
+  const getData = await getRes.json();
+  assert.equal(getRes.status, 200);
+  assert.equal(getData.credentials.username, "vinylfan");
+  assert.equal(getData.credentials.token, "pat_secret_123");
+
+  // Delete account also removes saved Discogs credentials
+  const delRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({ action: "deleteaccount" })
+  }), { store: mockStore });
+  assert.equal(delRes.status, 200);
+  assert.equal(mockStoreData.has(`discogs:${suData.user.id}`), false);
+
+  // Client cleanup ordering & helpers
+  const saveIdx = INDEX_HTML.indexOf("function saveDiscogsAuthLocal()");
+  const rmIdx = INDEX_HTML.indexOf('localStorage.removeItem("endgroove_imported_albums_v1");', saveIdx);
+  const setIdx = INDEX_HTML.indexOf('localStorage.setItem("endgroove_discogs_token_v1"', saveIdx);
+  assert.ok(rmIdx > saveIdx && rmIdx < setIdx, "Legacy duplicate key must be cleared before writing Discogs credentials");
+  assert.ok(INDEX_HTML.includes("async function syncDiscogsCredsToCloud()"));
+  assert.ok(INDEX_HTML.includes("async function restoreDiscogsCredsFromCloud()"));
+  assert.ok(INDEX_HTML.includes("async function clearDiscogsCredsFromCloud()"));
 });

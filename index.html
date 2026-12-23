@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.26";
+    const APP_VERSION = "0.1.27";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1712,6 +1712,8 @@
 
     function saveDiscogsAuthLocal() {
       try {
+        // Free legacy duplicate storage BEFORE writing credential keys so quota pressure doesn't block saving credentials
+        localStorage.removeItem("endgroove_imported_albums_v1");
         if (state.discogsToken) localStorage.setItem("endgroove_discogs_token_v1", state.discogsToken);
         else localStorage.removeItem("endgroove_discogs_token_v1");
         if (state.discogsOAuthToken) localStorage.setItem("endgroove_discogs_oauth_token_v1", state.discogsOAuthToken);
@@ -1721,10 +1723,74 @@
         if (state.discogsUsername) localStorage.setItem("endgroove_discogs_user_v1", state.discogsUsername);
         else localStorage.removeItem("endgroove_discogs_user_v1");
         localStorage.setItem("endgroove_discogs_instances_v1", JSON.stringify(state.discogsInstanceMap || {}));
-        // Avoid duplicating the full importedAlbums map under a second localStorage key (which doubled storage usage and hit 5MB Safari quota on large collections)
-        localStorage.removeItem("endgroove_imported_albums_v1");
       } catch (e) {
-        // Ignore storage errors
+        try {
+          showToast("Storage full — Discogs credentials couldn't be saved locally");
+        } catch (_) {}
+      }
+    }
+
+    async function syncDiscogsCredsToCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi() || !isDiscogsConnected()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({
+            action: "savediscogscreds",
+            token: state.authToken,
+            discogsUsername: state.discogsUsername || "",
+            discogsToken: state.discogsToken || "",
+            discogsOAuthToken: state.discogsOAuthToken || "",
+            discogsOAuthSecret: state.discogsOAuthSecret || ""
+          })
+        });
+        return Boolean(res && res.ok);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function restoreDiscogsCredsFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "getdiscogscreds", token: state.authToken })
+        });
+        if (!res || !res.ok) return false;
+        const data = await res.json().catch(() => null);
+        const creds = data && data.credentials;
+        if (!creds || typeof creds !== "object") return false;
+        const hasCloudCred = Boolean(creds.username && ((creds.oauthToken && creds.oauthSecret) || creds.token));
+        if (!hasCloudCred) return false;
+        if (!isDiscogsConnected()) {
+          state.discogsUsername = String(creds.username || "").trim();
+          state.discogsToken = String(creds.token || "").trim();
+          state.discogsOAuthToken = String(creds.oauthToken || "").trim();
+          state.discogsOAuthSecret = String(creds.oauthSecret || "").trim();
+          saveDiscogsAuthLocal();
+          render();
+          return true;
+        }
+        return false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function clearDiscogsCredsFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "cleardiscogscreds", token: state.authToken })
+        });
+        return Boolean(res && res.ok);
+      } catch (e) {
+        return false;
       }
     }
 
@@ -1737,9 +1803,9 @@
             state.discogsOAuthToken = String(decoded.accessToken).trim();
             state.discogsOAuthSecret = String(decoded.accessSecret).trim();
             state.discogsUsername = String(decoded.username).trim();
-            state.discogsToken = "";
             state.showDiscogsConnect = false;
             saveDiscogsAuthLocal();
+            syncDiscogsCredsToCloud();
             state.activeTab = "crate";
             setTimeout(() => showToast(`Signed in to Discogs as @${state.discogsUsername}`), 250);
           }
@@ -2883,6 +2949,11 @@
       state.username = handle;
       state.showAuthModal = false;
       state.authError = "";
+      if (isDiscogsConnected()) {
+        syncDiscogsCredsToCloud();
+      } else {
+        restoreDiscogsCredsFromCloud();
+      }
       state.authProviderNotice = null;
       state.authPasswordDraft = "";
       state.selectedCrateIds = [];
@@ -5939,6 +6010,7 @@
         state.discogsTokenDraft = "";
         state.showDiscogsConnect = false;
         saveDiscogsAuthLocal();
+        syncDiscogsCredsToCloud();
         showToast(`Connected Discogs account @${info.username}`);
         return true;
       } catch (err) {
@@ -5958,6 +6030,7 @@
       state.discogsUsername = "";
       state.discogsTokenDraft = "";
       saveDiscogsAuthLocal();
+      clearDiscogsCredsFromCloud();
       showToast("Signed out of Discogs");
       render();
     }

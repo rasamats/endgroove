@@ -838,8 +838,10 @@ export async function handleAuthRequest(
       const store = await getUserStore(injectedStore, req.url, storeFactory);
       if (typeof store.delete === "function") {
         await store.delete(verified.sub);
+        await store.delete(`discogs:${verified.sub}`);
       } else {
         await store.setJSON(verified.sub, null);
+        await store.setJSON(`discogs:${verified.sub}`, null);
       }
       return Response.json({ ok: true, deleted: true, accountId: verified.sub });
     }
@@ -862,6 +864,55 @@ export async function handleAuthRequest(
       return Response.json({ ok: true, deleted: true, accountId: meRes.user.id || meRes.user.email, managedBy: "netlify-identity" });
     }
     return Response.json({ error: "Sign in to delete your account." }, { status: 401 });
+  }
+
+  if (action === "savediscogscreds" || action === "getdiscogscreds" || action === "cleardiscogscreds") {
+    const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return Response.json({ error: "Sign in to sync Discogs credentials." }, { status: 401 });
+    }
+    let accountId = "";
+    const verified = verifyToken(token);
+    if (verified && verified.sub) {
+      accountId = String(verified.sub).trim();
+    } else {
+      const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
+      const idCfg = isOfflineMockOnly
+        ? { enabled: false }
+        : (identitySettings ? identitySettings : (looksLikeJwt(token) ? { enabled: true } : await resolveIdentity()));
+      if (idCfg.enabled && looksLikeJwt(token)) {
+        const meRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
+        if (meRes.ok && meRes.user) {
+          accountId = String(meRes.user.id || meRes.user.email || "").trim().toLowerCase();
+        }
+      }
+    }
+    if (!accountId) {
+      return Response.json({ error: "Invalid or expired session." }, { status: 401 });
+    }
+    const store = await getUserStore(injectedStore, req.url, storeFactory);
+    const credKey = `discogs:${accountId}`;
+    if (action === "getdiscogscreds") {
+      const stored = await store.get(credKey, { type: "json" });
+      return Response.json({ ok: true, credentials: stored || null });
+    }
+    if (action === "cleardiscogscreds") {
+      if (typeof store.delete === "function") {
+        await store.delete(credKey);
+      } else {
+        await store.setJSON(credKey, null);
+      }
+      return Response.json({ ok: true, cleared: true });
+    }
+    const creds = {
+      username: String(body.discogsUsername || "").trim().slice(0, 80),
+      token: String(body.discogsToken || "").trim().slice(0, 240),
+      oauthToken: String(body.discogsOAuthToken || "").trim().slice(0, 240),
+      oauthSecret: String(body.discogsOAuthSecret || "").trim().slice(0, 240),
+      updatedAt: Date.now()
+    };
+    await store.setJSON(credKey, creds);
+    return Response.json({ ok: true, saved: true, updatedAt: creds.updatedAt });
   }
 
   if (action === "logout") {
