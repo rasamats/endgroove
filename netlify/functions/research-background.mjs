@@ -9,7 +9,10 @@ const maxAlbums=6;
 export async function compile(db,q,{build=researchEdition,now=Date.now}={}){
   const key=bookKey(q), current=await db.getWithMetadata(key,{type:"json",consistency:"strong"});
   const previous=current?.data||{};
-  if(previous.until>now() || previous.lease>now())return "cached";
+  // Recheck older digital listings once. Keep serving the previous book
+  // during the refresh and respect active workers and provider backoff.
+  const recheck=previous.book?.data?.digital && !previous.audioChecked && !previous.misses;
+  if((previous.until>now() && !recheck) || previous.lease>now())return "cached";
   const claim=await db.setJSON(key,{...previous,lease:now()+180000},current?{onlyIfMatch:current.etag}:{onlyIfNew:true});
   if(!claim.modified)return "busy";
   const save=entry=>db.setJSON(key,entry,{onlyIfMatch:claim.etag});
@@ -32,7 +35,7 @@ export async function compile(db,q,{build=researchEdition,now=Date.now}={}){
     const drop=old&&((old.album?.highlights?.length&&!album?.highlights?.length)||
       (old.data?.tracks?.length&&!data?.tracks?.length)||(!album&&old.album));
     const book=drop?old:{...result,archive};
-    const written=await save({book,until:now()+day*(drop?1:grade==="session"?7:2)});
+    const written=await save({book,audioChecked:true,until:now()+day*(drop?1:grade==="session"?7:2)});
     return written.modified?"saved":"superseded";
   }catch(error){
     // A conditional write also avoids clearing a newer worker's claim.

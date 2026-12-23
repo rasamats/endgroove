@@ -76,7 +76,9 @@ async function digitalListing(artist,title) {
   const match=list(result?.results).find(x=>x&&key(x.artistName)===key(artist)&&key(x.collectionName)===key(title));
   if(!match?.collectionId)return null;
   const listing=await request("https://itunes.apple.com/lookup?"+new URLSearchParams({id:match.collectionId,entity:"song",limit:200}));
-  const tracks=list(listing?.results).filter(t=>t?.trackName&&t.wrapperType==="track" && t.collectionId===match.collectionId)
+  // Even entity=song may return bonus music videos with wrapperType=track.
+  const tracks=list(listing?.results).filter(t=>t?.trackName && t.wrapperType==="track" &&
+    t.kind==="song" && t.collectionId===match.collectionId)
     .map(t=>({title:t.trackName,artist:t.artistName,side:"",length:""}));
   return tracks.length?{tracks,digital:true,releaseUrl:match.collectionViewUrl,cover:clean(match.artworkUrl100).replace("100x100bb","600x600bb")}:null;
 }
