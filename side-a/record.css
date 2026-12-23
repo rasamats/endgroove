@@ -1,0 +1,296 @@
+/* Record and Store share the same sleeve, catalog line and collection controls. */
+body .sa-rec-hero { background: var(--orange); color: var(--ink); border-bottom: 1px solid var(--ink) }
+body .sa-rec-hero > .sa-view { padding-block: 1rem clamp(2rem, 4.3vw, 4rem) }
+.sa-rec-bar, .sa-rec-bar > *, .sa-rec-actions, .sa-rec-actions > button,
+.sa-rec-empty, .sa-rec-status, .sa-rec-status > strong, .sa-rec-grade,
+.sa-rec-status > label, .sa-rec-grade > label, .sa-rec-links {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.sa-rec-bar, .sa-rec-grade, .sa-rec-empty, .sa-rec-status, .sa-rec-links {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sa-rec-bar { font-weight: 700; letter-spacing: -.02em }
+.sa-rec-bar > * { min-height: 44px }
+.sa-rec-bar #back-to-scan { margin-left: -5px; gap: .25rem }
+.sa-rec-bar svg { width: 1.25rem; height: 1.25rem }
+.sa-rec-release {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 47% minmax(0, 1fr);
+  gap: 5%;
+  padding-top: clamp(1rem, 2.3vw, 2.5rem);
+}
+.sa-rec-release .sa-jacket { box-shadow: 2px 5px 12px #192c1b25 }
+#record-hero-cover { display: block }
+.sa-rec-back {
+  position: absolute;
+  bottom: .6rem;
+  left: .6rem;
+  padding: .25rem .5rem;
+  background: var(--ink);
+  color: var(--paper);
+  font: .85rem var(--mono);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #story-view .sa-rec-release .sa-vinyl { animation: sa-record-spin 14s linear infinite }
+}
+@keyframes sa-record-spin {
+  from { transform: translateY(-50%) rotate(0turn) }
+  to { transform: translateY(-50%) rotate(1turn) }
+}
+.sa-rec-info { overflow-wrap: anywhere }
+.sa-rec-catalog {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 .9em;
+  font: clamp(.84rem, 1.2vw, 1.125rem)/1.3 var(--mono);
+  text-transform: uppercase;
+  white-space: pre-wrap;
+}
+.sa-rec-catalog button { text-transform: inherit }
+.sa-rec-catalog svg, .sa-rec-by svg { display: inline; width: 1em; height: 1em; vertical-align: -.1em }
+body .sa-rec-info h1 {
+  margin: .2em 0 .18em -.04em;
+  font-size: clamp(3.35rem, 7vw, 6.5rem);
+  font-weight: 700;
+  line-height: .96;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+body .sa-rec-info h1.sa-rec-long { font-size: clamp(2.75rem, 5.55vw, 5.5rem) }
+.sa-rec-by {
+  font-size: clamp(1.45rem, 2.4vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -.045em;
+  font-weight: 700;
+}
+.sa-rec-format { margin-top: .45rem; font-size: clamp(1rem, 1.2vw, 1.25rem); letter-spacing: -.02em }
+.sa-rec-actions { gap: .75rem; margin-top: clamp(1.25rem, 2.5vw, 2.5rem) }
+#app-viewport .sa-rec-actions > button {
+  flex: 0 1 auto;
+  justify-content: center;
+  min-height: 3.45rem;
+  height: auto;
+  padding: .6rem clamp(.65rem, 1.7vw, 1.6rem);
+  border-radius: 4px !important;
+  font-size: clamp(1rem, 1.27vw, 1.2rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  color: var(--paper);
+  background: var(--ink);
+  border: 2px solid var(--ink);
+}
+#app-viewport .sa-rec-actions [data-want] {
+  color: var(--ink) !important;
+  background: transparent !important;
+}
+.sa-rec-actions svg { width: 1.35rem; height: 1.35rem; flex: none }
+body .sa-rec-empty { padding-block: 1rem; gap: 1.25rem }
+.sa-rec-empty .sa-rec-actions { margin: 0 }
+#app-viewport .sa-rec-empty #story-empty-scan { color: var(--page); background: var(--fg); border-color: var(--fg) }
+#app-viewport .sa-rec-empty #story-empty-crate { color: var(--fg); background: transparent; border-color: var(--fg) }
+.sa-rec-empty h2, .sa-rec-prices h2 { font-size: clamp(1.38rem, 2.1vw, 2rem); font-weight: 700; letter-spacing: -.045em; line-height: 1.18 }
+.sa-rec-empty p { margin-top: .4rem; color: var(--muted) }
+@media (hover: hover) {
+  .sa-rec-hero a:hover, .sa-rec-bar button:hover, .sa-rec-catalog button:hover {
+    text-decoration: underline;
+    text-underline-offset: .13em;
+    text-decoration-thickness: .06em;
+  }
+  #app-viewport .sa-rec-actions [data-want]:hover { background: var(--paper) !important }
+  #app-viewport .sa-rec-actions button:not([data-want]):hover { opacity: .86 }
+}
+
+/* The live comparison only includes prices for a matching release and currency. */
+.sa-rec-status:not(:has(> *)) { display: none }
+.sa-rec-status { padding-bottom: .9rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.sa-rec-status > strong, .sa-rec-status [data-shelf-match] {
+  font-size: clamp(1.05rem, 1.55vw, 1.45rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.18;
+}
+.sa-rec-status > span { font: .78rem/1.3 var(--mono); max-width: 45%; text-align: right; margin-left: auto }
+.sa-rec-status > strong { flex: 1 1 45% }
+.sa-rec-status > strong svg, .sa-rec-status [data-shelf-match] svg { width: 1.25rem; height: 1.25rem; flex: none }
+.sa-rec-status > p { width: 100% }
+.sa-rec-status > label, .sa-rec-grade > label { flex-wrap: wrap; font-weight: 700 }
+.sa-rec-status #record-shelf-match { margin: 0; border: 0; padding: 0; background: transparent !important }
+.sa-rec-status #record-shelf-match :is(p, summary) { font-size: .9rem }
+.sa-rec-status #story-move-crate-select, .sa-rec-grade #store-grade {
+  border: 1px solid var(--line) !important;
+  background-color: var(--page) !important;
+  color: var(--fg) !important;
+  border-radius: 4px;
+  max-width: min(13rem, 55vw);
+  min-height: 42px;
+  font-size: 1rem;
+  padding: .35rem .65rem;
+  font-weight: 400;
+}
+body .sa-rec-shop, body .sa-rec-tools { padding-top: clamp(1.35rem, 2.75vw, 2.5rem) }
+.sa-rec-shop { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 5%; align-items: start }
+.sa-rec-shop .sa-rec-status { align-self: start }
+.sa-rec-prices {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem .7rem;
+  align-items: center;
+}
+.sa-rec-prices:not(:has(#store-comparison .sa-rec-number:nth-of-type(2))) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sa-rec-prices:not(:has(#store-comparison .sa-rec-number)) .sa-rec-grade {
+  grid-area: 2 / 2;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.sa-rec-prices:not(:has(#store-comparison .sa-rec-number)) .sa-rec-grade label {
+  display: grid;
+  gap: .35rem;
+  font: .83rem/1.3 var(--mono);
+  width: 100%;
+}
+.sa-rec-grade #store-grade { font-family: var(--sans) }
+.sa-rec-prices #store-comparison { display: contents }
+.sa-rec-prices h2 { grid-area: 1 / 1 / 2 / -1; width: max-content; max-width: 100% }
+.sa-rec-limit {
+  grid-area: 1 / 2 / 2 / -1;
+  max-width: min(100%, calc(100vw - 2 * var(--gutter) - 7.6rem));
+  justify-self: end;
+  padding: .375rem .625rem;
+  background: var(--fg);
+  color: var(--page);
+  font-size: .85rem;
+  line-height: 1.25;
+  text-align: center;
+}
+.sa-rec-number { grid-row: 2; min-width: 0; margin-block: .4rem .7rem; font: .83rem/1.3 var(--mono) }
+.sa-rec-number strong {
+  display: flex;
+  align-items: baseline;
+  margin-top: .3rem;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: clamp(1.8rem, 2.5vw, 2.5rem);
+  letter-spacing: -.045em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+label.sa-rec-number strong { border-bottom: 2px solid }
+.sa-rec-number #store-price {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  appearance: textfield;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+#store-price::-webkit-inner-spin-button, #store-price::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.sa-rec-number #store-price::placeholder { color: var(--muted) }
+.sa-rec-prices #store-comparison p, .sa-rec-prices > a, .sa-rec-grade { grid-column: 1 / -1 }
+.sa-rec-prices #store-comparison p { font-size: .94rem; line-height: 1.3 }
+.sa-rec-prices #store-comparison p + p { font-weight: 700 }
+.sa-rec-grade { margin-top: .6rem; padding-top: .9rem; border-top: 1px solid var(--line) }
+.sa-rec-grade > span { font: .86rem var(--mono) }
+.sa-rec-prices > a { width: fit-content; padding-block: .6rem; font-size: .95rem; text-decoration: underline; text-underline-offset: .2em }
+.sa-rec-links { padding-top: .8rem; font-weight: 700; letter-spacing: -.02em }
+.sa-rec-links button { min-height: 44px }
+.sa-rec-links #compare-pressings-btn { text-decoration: underline; text-underline-offset: .2em }
+.sa-rec-links #store-details { padding-inline: 1rem; color: var(--page); background: var(--fg); border-radius: 4px }
+
+/* Keep all five section buttons on screen. Longer translations can wrap. */
+body .sa-view.sa-rec-tools { padding-bottom: .75rem }
+.sa-rec-status:has(> *) + .sa-rec-tagline { margin-top: 1rem }
+.sa-rec-tagline { font-size: clamp(1rem, 1.5vw, 1.35rem); line-height: 1.4; letter-spacing: -.02em; text-wrap: pretty }
+#story-user-rating > div:first-child { max-width: 100%; flex-wrap: wrap }
+#story-user-rating > div:first-child span { font: .78rem var(--mono) }
+#story-user-rating .vinyl-point-btn { min-height: 38px }
+#story-user-rating .vinyl-point-filled circle:first-child { fill: var(--ink); stroke: var(--fg) }
+#story-user-rating .vinyl-point-filled circle[fill="#f59e0b"] { fill: var(--orange) }
+#story-user-rating .vinyl-point-empty { opacity: .72 !important }
+#story-user-rating .vinyl-point-empty circle[stroke] { fill: none; stroke: var(--muted) }
+#story-user-rating .vinyl-point-empty circle:not([stroke]) { fill: var(--muted) }
+#story-user-rating > div:last-child button { min-height: 38px; padding-inline: .65rem; font-size: .83rem }
+#story-user-rating > div:last-child svg { width: 1rem; height: 1rem }
+.sa-rec-tabs { position: sticky; top: 0; z-index: 20; background: var(--page); border-bottom: 1px solid var(--line) }
+body .sa-rec-tabs .sa-view { display: flex; justify-content: space-between; padding-bottom: 0; gap: .35rem }
+.sa-rec-tabs .story-seg-btn {
+  min-width: 0;
+  min-height: 46px;
+  padding-block: .6rem;
+  font-size: clamp(.82rem, 2.35vw, 1.18rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  border-bottom: 3px solid transparent;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.sa-rec-tabs .story-seg-btn[aria-pressed=true] { border-color: currentColor; color: var(--fg) }
+body .sa-rec-content { padding-top: clamp(1rem, 1.9vw, 2rem); overflow-wrap: anywhere }
+.sa-rec-content .uppercase { font-family: var(--mono) }
+.sa-rec-content .text-xs { font-size: .91rem; line-height: 1.45 }
+.sa-rec-content #story-liner-section > div, .sa-rec-content #record-tracklist-section .eg-title { font-size: 1rem }
+.sa-rec-content #inline-discogs-token-input { min-width: 0 }
+.sa-rec-content #discogs-add-collection-btn.bg-amber-400 p { color: inherit !important }
+.sa-rec-content #open-full-album-stream-btn { color: var(--fg) !important }
+.sa-rec-content .text-amber-400\/90 { color: var(--accent) !important }
+.sa-rec-content .stream-svc-btn { min-height: 38px }
+@media (min-width: 970px) {
+  .sa-rec-pressing > div, .sa-rec-story > div, .sa-rec-personnel > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem;
+  }
+  .sa-rec-content:is(.sa-rec-pressing, .sa-rec-story, .sa-rec-personnel) > div > * { margin-block: 0 }
+  .sa-rec-personnel > div > p, .sa-rec-story > div > :has(#refresh-story-btn),
+  .sa-rec-story > div > #story-status-notice, .sa-rec-story > div > .flex { grid-column: 1 / -1 }
+  .sa-rec-tracks > div, .sa-rec-discogs > div { max-width: 54rem; margin-inline: auto }
+  .sa-rec-content .p-4 { padding: 1.5rem }
+  .sa-rec-content .text-xs { font-size: 1rem }
+}
+@media (max-width: 970px) {
+  .sa-rec-shop { grid-template-columns: minmax(0, 1fr); row-gap: 1.35rem }
+  .sa-rec-prices { grid-area: auto }
+  .sa-rec-links { border-top: 1px solid var(--line) }
+}
+@media (max-width: 720px) {
+  body .sa-rec-hero > .sa-view { padding-block: 5px 23px }
+  .sa-rec-bar { font-size: .95rem }
+  .sa-rec-release { grid-template-columns: 100%; gap: 21px; padding-top: 12px }
+  body .sa-rec-release .sa-sleeve { width: min(79vw, 372px); max-width: 100%; justify-self: center }
+  body .sa-rec-info h1 { font-size: clamp(2.5rem, 11.4vw, 4.25rem); margin: .18em 0 }
+  body .sa-rec-info h1.sa-rec-long { font-size: clamp(2.1rem, 9.7vw, 3.75rem) }
+  .sa-rec-catalog { font-size: .8rem }
+  .sa-rec-by { font-size: 1.35rem }
+  .sa-rec-format { font-size: .96rem; margin-top: .375rem }
+  .sa-rec-actions { gap: 9px; width: 100% }
+  #app-viewport .sa-rec-actions > button { flex: 1 1 auto; min-height: 50px; padding-inline: .6rem }
+  #story-user-rating > div:last-child { margin-left: 0 }
+  .sa-rec-tabs .story-seg-btn { font-size: clamp(.78rem, 3.6vw, .95rem) }
+  .sa-rec-number strong { font-size: clamp(1.45rem, 7.35vw, 2rem) }
+  .sa-rec-prices:not(:has(#store-comparison .sa-rec-number)) .sa-rec-grade > span { display: none }
+  .sa-rec-prices:not(:has(#store-comparison .sa-rec-number)) .sr-only { position: static; clip: auto; white-space: normal }
+}
+@media (max-width: 375px) {
+  .sa-rec-prices { column-gap: .4rem }
+  .sa-rec-number { font-size: .74rem }
+  .sa-rec-limit { font-size: .76rem }
+  .sa-rec-links { font-size: .88rem }
+  #app-viewport .sa-rec-actions > button { font-size: .9rem }
+  .sa-rec-tabs .story-seg-btn { font-size: .74rem }
+}
