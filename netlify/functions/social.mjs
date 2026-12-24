@@ -33,6 +33,76 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       return Response.json({ ok: true, users: users.slice(0, 60) });
     }
 
+    if (action === "connections") {
+      const rawUser = url.searchParams.get("user") || "";
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+
+      const rawDir = (await shelfStore.get(DIRECTORY_KEY, { type: "json" })) || {};
+      const rawGraph = (await shelfStore.get("_follow_graph", { type: "json" })) || {};
+      const graph = { ...rawGraph };
+
+      // Backfill any public directory users missing from _follow_graph
+      for (const entry of Object.values(rawDir)) {
+        const u = entry && entry.username ? String(entry.username).toLowerCase() : "";
+        if (u && !Array.isArray(graph[u])) {
+          const sh = await shelfStore.get(u, { type: "json" });
+          graph[u] = sh && Array.isArray(sh.following)
+            ? sh.following.map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28)).filter(Boolean)
+            : [];
+        }
+      }
+
+      if (!Array.isArray(graph[user])) {
+        const selfShelf = await shelfStore.get(user, { type: "json" });
+        graph[user] = selfShelf && Array.isArray(selfShelf.following)
+          ? selfShelf.following.map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28)).filter(Boolean)
+          : [];
+      }
+
+      const toSummary = (handle) => {
+        const d = rawDir[handle];
+        if (d && d.profilePublic) {
+          return {
+            username: d.username || handle,
+            nickname: d.nickname || d.username || handle,
+            avatarUrl: d.avatarUrl || "",
+            recordCount: d.recordCount || 0,
+            crateNames: Array.isArray(d.crateNames) ? d.crateNames : [],
+            profilePublic: true
+          };
+        }
+        return {
+          username: handle,
+          nickname: handle,
+          avatarUrl: "",
+          recordCount: 0,
+          crateNames: [],
+          profilePublic: false
+        };
+      };
+
+      const followingHandles = Array.from(new Set(graph[user].filter(h => h && h !== user)));
+      const followerHandles = [];
+      for (const [other, list] of Object.entries(graph)) {
+        if (other === user || !Array.isArray(list)) continue;
+        if (list.some(h => String(h || "").toLowerCase() === user)) {
+          followerHandles.push(other);
+        }
+      }
+
+      const followers = Array.from(new Set(followerHandles)).map(toSummary);
+      const following = followingHandles.map(toSummary);
+      return Response.json({
+        ok: true,
+        user,
+        followers,
+        following,
+        followerCount: followers.length,
+        followingCount: following.length
+      });
+    }
+
     if (action === "profile") {
       const rawUser = url.searchParams.get("user") || "";
       const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
@@ -312,6 +382,88 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const next = [spin, ...list].slice(0, 120);
       await feedStore.setJSON(SPINS_KEY, next);
       return Response.json({ ok: true, spin, spins: next });
+    }
+
+    if (String(body.action || "").toLowerCase() === "reportcontent") {
+      const reporter = String(body.reporter || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28) || "anonymous";
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const postId = String(body.postId || "").trim().slice(0, 120);
+      const reason = String(body.reason || "inappropriate").trim().slice(0, 80);
+      const details = String(body.details || "").trim().slice(0, 500);
+      if (!targetUser && !postId) {
+        return Response.json({ error: "Missing targetUsername or postId" }, { status: 400 });
+      }
+      const report = {
+        id: `rep_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+        reporter,
+        targetUsername: targetUser,
+        postId,
+        reason,
+        details,
+        status: "open",
+        createdAt: Date.now()
+      };
+      const existing = (await feedStore.get("moderation_reports", { type: "json" })) || [];
+      const next = [report, ...(Array.isArray(existing) ? existing : [])].slice(0, 500);
+      await feedStore.setJSON("moderation_reports", next);
+      return Response.json({ ok: true, reportId: report.id, status: report.status });
+    }
+
+    if (String(body.action || "").toLowerCase() === "blockuser") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user || !targetUser) {
+        return Response.json({ error: "Missing username or targetUsername" }, { status: 400 });
+      }
+      if (user === targetUser) {
+        return Response.json({ error: "You cannot block yourself" }, { status: 400 });
+      }
+      const key = `blocked:${user}`;
+      const existing = (await feedStore.get(key, { type: "json" })) || [];
+      const set = new Set((Array.isArray(existing) ? existing : []).map(x => String(x).toLowerCase()));
+      set.add(targetUser);
+      const blockedUsers = Array.from(set);
+      await feedStore.setJSON(key, blockedUsers);
+      return Response.json({ ok: true, blockedUsers });
+    }
+
+    if (String(body.action || "").toLowerCase() === "unblockuser") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      const targetUser = String(body.targetUsername || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user || !targetUser) {
+        return Response.json({ error: "Missing username or targetUsername" }, { status: 400 });
+      }
+      const key = `blocked:${user}`;
+      const existing = (await feedStore.get(key, { type: "json" })) || [];
+      const blockedUsers = (Array.isArray(existing) ? existing : [])
+        .map(x => String(x).toLowerCase())
+        .filter(x => x !== targetUser);
+      await feedStore.setJSON(key, blockedUsers);
+      return Response.json({ ok: true, blockedUsers });
+    }
+
+    if (String(body.action || "").toLowerCase() === "getblockedusers") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+      const existing = (await feedStore.get(`blocked:${user}`, { type: "json" })) || [];
+      return Response.json({ ok: true, blockedUsers: Array.isArray(existing) ? existing : [] });
+    }
+
+    if (String(body.action || "").toLowerCase() === "deleteuserdata") {
+      const user = String(body.username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user) return Response.json({ error: "Missing username" }, { status: 400 });
+      const existingFeed = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+      const nextFeed = (Array.isArray(existingFeed) ? existingFeed : []).filter(p => p && String(p.username || "").toLowerCase() !== user);
+      await feedStore.setJSON(FEED_KEY, nextFeed);
+      const existingSpins = (await feedStore.get(SPINS_KEY, { type: "json" })) || [];
+      const nextSpins = (Array.isArray(existingSpins) ? existingSpins : []).filter(s => s && String(s.username || "").toLowerCase() !== user);
+      await feedStore.setJSON(SPINS_KEY, nextSpins);
+      if (typeof feedStore.delete === "function") {
+        await feedStore.delete(`blocked:${user}`);
+      } else {
+        await feedStore.setJSON(`blocked:${user}`, []);
+      }
+      return Response.json({ ok: true, removedPosts: (Array.isArray(existingFeed) ? existingFeed.length : 0) - nextFeed.length });
     }
 
     return Response.json({ error: "Unknown social action" }, { status: 400 });

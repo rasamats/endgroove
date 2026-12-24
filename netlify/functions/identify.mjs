@@ -89,8 +89,103 @@ function parseGeminiJson(rawText) {
   }
 }
 
-async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fastMode = false, storyMode = false }) {
-  const models = getGeminiModelCandidates({ isVision });
+async function callUserProviderJson({ provider, apiKey, model = "", baseUrl = "", prompt = "", imageBase64 = "", mimeType = "image/jpeg", storyMode = false }) {
+  const cleanProvider = String(provider || "").trim().toLowerCase();
+  const cleanKey = String(apiKey || "").trim();
+  if (!cleanKey) return { ok: false, error: "Missing user AI API key", status: 400 };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), storyMode ? 18000 : 20000);
+  try {
+    if (cleanProvider === "anthropic") {
+      const targetModel = String(model || "").trim() || "claude-3-5-sonnet-latest";
+      const content = [];
+      if (imageBase64) {
+        content.push({
+          type: "image",
+          source: { type: "base64", media_type: mimeType || "image/jpeg", data: imageBase64 }
+        });
+      }
+      content.push({ type: "text", text: prompt });
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": cleanKey,
+          "anthropic-version": "2023-06-01"
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: targetModel,
+          max_tokens: storyMode ? 1800 : 1200,
+          temperature: storyMode ? 0.35 : 0.2,
+          messages: [{ role: "user", content }]
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: (data.error && data.error.message) || `Anthropic HTTP ${res.status}`, status: res.status };
+      }
+      const rawText = Array.isArray(data.content)
+        ? data.content.filter(c => c && c.type === "text" && c.text).map(c => c.text).join("\n").trim()
+        : "";
+      const info = parseGeminiJson(rawText);
+      if (!info) return { ok: false, error: "Anthropic returned invalid JSON", status: 502 };
+      return { ok: true, model: targetModel, info };
+    }
+
+    if (cleanProvider === "openai" || cleanProvider === "custom") {
+      const defaultBase = "https://api.openai.com/v1";
+      const rawBase = cleanProvider === "custom" ? String(baseUrl || "").trim() : defaultBase;
+      const cleanBase = rawBase.replace(/\/+$/, "");
+      if (!cleanBase || !/^https?:\/\//i.test(cleanBase)) {
+        return { ok: false, error: "Invalid custom AI base URL", status: 400 };
+      }
+      const endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : `${cleanBase}/chat/completions`;
+      const targetModel = String(model || "").trim() || "gpt-4o-mini";
+      const userContent = imageBase64
+        ? [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: `data:${mimeType || "image/jpeg"};base64,${imageBase64}` } }
+          ]
+        : prompt;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${cleanKey}`
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: targetModel,
+          temperature: storyMode ? 0.35 : 0.2,
+          max_tokens: storyMode ? 1800 : 1200,
+          response_format: { type: "json_object" },
+          messages: [{ role: "user", content: userContent }]
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: (data.error && data.error.message) || `${cleanProvider} HTTP ${res.status}`, status: res.status };
+      }
+      const rawText = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+      const info = parseGeminiJson(rawText);
+      if (!info) return { ok: false, error: `${cleanProvider} returned invalid JSON`, status: 502 };
+      return { ok: true, model: targetModel, info };
+    }
+
+    return { ok: false, error: `Unsupported AI provider: ${cleanProvider}`, status: 400 };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || "User AI provider request failed", status: 502 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callGeminiWithFallback({ geminiKey, parts, isVision = false, fastMode = false, storyMode = false, preferredModel = "" }) {
+  const baseModels = getGeminiModelCandidates({ isVision });
+  const pref = String(preferredModel || "").trim();
+  const models = pref ? [pref, ...baseModels.filter(m => m !== pref)] : baseModels;
   let lastError = "Gemini API request failed";
   let lastStatus = 502;
   const deadline = Date.now() + (fastMode ? 20000 : (storyMode ? 20000 : 22000));
@@ -339,6 +434,17 @@ async function fetchWikipediaExtractForLang(artist, title, wikiLang) {
   }
 }
 
+function describeLanguage(language) {
+  const raw = String(language || "en").trim();
+  const shortLang = raw.split("-")[0].toLowerCase() || "en";
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "language" });
+    const full = names.of(shortLang);
+    if (full && full.toLowerCase() !== shortLang) return `${full} (${shortLang})`;
+  } catch (e) {}
+  return shortLang;
+}
+
 async function fetchWikipediaAlbumStory(artist, title, language) {
   const shortLang = String(language || "en").split("-")[0].toLowerCase();
   if (shortLang && shortLang !== "en") {
@@ -515,7 +621,7 @@ function buildFallbackStoryAlbum({
     },
     isDiscogsImport: true,
     storyLoaded: storyParagraphs.length > 0 || tracks.length > 0,
-    storyLang: language,
+    storyLang: (wiki && wiki.lang) ? wiki.lang : "en",
     storySource: wiki ? "wikipedia+discogs" : "discogs"
   };
 }
@@ -547,7 +653,15 @@ export default async (req) => {
     releaseId: reqReleaseId,
     token,
     oauthToken,
-    oauthTokenSecret
+    oauthTokenSecret,
+    aiProvider,
+    aiApiKey,
+    aiModel,
+    aiBaseUrl,
+    provider,
+    apiKey,
+    model,
+    baseUrl
   } = body || {};
 
   const isStoryOnly = action === "story";
@@ -562,12 +676,19 @@ export default async (req) => {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
   }
 
-  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const serverGeminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const userProvider = String(aiProvider || provider || "").trim().toLowerCase();
+  const userApiKey = String(aiApiKey || apiKey || "").trim();
+  const userModel = String(aiModel || model || "").trim();
+  const userBaseUrl = String(aiBaseUrl || baseUrl || "").trim();
+  const hasUserNonGeminiKey = Boolean(userApiKey && (userProvider === "openai" || userProvider === "anthropic" || userProvider === "custom"));
+  const userGeminiKey = (userProvider === "gemini" && userApiKey) ? userApiKey : "";
+  const geminiKey = userGeminiKey || serverGeminiKey;
   const auddToken = (process.env.AUDD_API_TOKEN || "").trim();
   const authOpts = { token, oauthToken, oauthTokenSecret };
 
-  // Photo scanning requires Gemini Vision; sound scanning uses AudD and/or Gemini Audio; story mode falls back to Wikipedia + Discogs
-  if (!geminiKey && !isStoryOnly && !(isSoundScan && auddToken)) {
+  // Photo scanning requires Gemini or a user AI vision key; sound scanning uses AudD and/or Gemini Audio; story mode falls back to Wikipedia + Discogs
+  if (!geminiKey && !isStoryOnly && !(isSoundScan && auddToken) && !(hasUserNonGeminiKey && !isSoundScan)) {
     return Response.json(
       { ok: false, needsApiKey: true, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables." },
       { status: 501 }
@@ -644,7 +765,7 @@ Year: "${reqYear || ""}"
 Label: "${reqLabel || ""}"
 Catalog #: "${reqCatalogNo || ""}"
 Be concise and vivid: keep story paragraphs 2-3 sentences each, up to 6 key personnel, up to 4 similar albums, and omit filler.
-Write all descriptive prose fields in the user's language: "${language}".
+Write all descriptive prose fields in the user's language: "${describeLanguage(language)}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
 ${schemaSpec}`
     : (isSoundScan
@@ -652,13 +773,13 @@ ${schemaSpec}`
 Listen carefully to this short audio recording of music playing nearby.
 Identify the exact song ("trackTitle"), artist ("artist"), and parent vinyl album ("title") ONLY if you genuinely recognize the song from its lyrics, melody, vocals, or instrumentation.
 CRITICAL: If the audio is silence, noise, speech without recognizable music, or you cannot confidently identify the exact track and artist, DO NOT guess and DO NOT substitute a famous classic album. Return ONLY: {"notFound": true, "reason": "brief explanation"}.
-Write descriptive fields in language "${language}". Keep artist, album, and track titles canonical.
+Write descriptive fields in language "${describeLanguage(language)}". Keep artist, album, and track titles canonical.
 ${fastScanSchemaSpec}`
       : `You are Endgroove, an expert vinyl record archivist and discographer.
 Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
 Identify the exact album and pressing details ONLY if you can genuinely recognize the release from this photo.
 CRITICAL: If the photo is blurry, dark, obstructed, does not clearly show a vinyl record/sleeve/label/barcode, or you cannot confidently identify the exact artist and album title, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
-Be concise and fast. Write descriptive fields in language "${language}".
+Be concise and fast. Write descriptive fields in language "${describeLanguage(language)}".
 Keep artist name, album title, and catalog numbers in their canonical original form.
 ${fastScanSchemaSpec}`);
 
@@ -714,14 +835,40 @@ ${fastScanSchemaSpec}`);
       }
     }
 
+    if (!gemResult.ok && hasUserNonGeminiKey && !isSoundScan) {
+      gemResult = await callUserProviderJson({
+        provider: userProvider,
+        apiKey: userApiKey,
+        model: userModel,
+        baseUrl: userBaseUrl,
+        prompt,
+        imageBase64: isStoryOnly ? "" : imageBase64,
+        mimeType,
+        storyMode: isStoryOnly
+      });
+      if (gemResult.ok) {
+        recognitionSource = `${userProvider}:${gemResult.model}`;
+      }
+    }
+
     if (!gemResult.ok && geminiKey) {
       gemResult = await callGeminiWithFallback({
         geminiKey,
         parts,
         isVision: !isStoryOnly,
         fastMode: !isStoryOnly,
-        storyMode: isStoryOnly
+        storyMode: isStoryOnly,
+        preferredModel: userGeminiKey ? userModel : ""
       });
+      if (!gemResult.ok && userGeminiKey && serverGeminiKey && serverGeminiKey !== userGeminiKey) {
+        gemResult = await callGeminiWithFallback({
+          geminiKey: serverGeminiKey,
+          parts,
+          isVision: !isStoryOnly,
+          fastMode: !isStoryOnly,
+          storyMode: isStoryOnly
+        });
+      }
       if (gemResult.ok) {
         recognitionSource = isSoundScan ? `gemini-audio:${gemResult.model}` : `gemini:${gemResult.model}`;
         if (gemResult.info && gemResult.info.trackTitle) {

@@ -1,0 +1,39 @@
+name: Build iOS App
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "ios/**"
+      - "index.html"
+      - "icon-512.png"
+      - ".github/workflows/ios-ipa.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build Endgroove Prod & Dev iOS Simulator Apps
+        run: |
+          chmod +x ios/build-ios.sh
+          ./ios/build-ios.sh prod
+          ./ios/build-ios.sh dev
+          cd ios/build
+          zip -r Endgroove-ios-simulator.zip prod/DerivedData/Build/Products/Release-iphonesimulator/Endgroove.app
+          zip -r Endgroove-dev-ios-simulator.zip dev/DerivedData/Build/Products/Release-iphonesimulator/EndgrooveDev.app
+
+      - name: Upload iOS App Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: endgroove-ios-apps
+          path: |
+            ios/build/Endgroove-ios-simulator.zip
+            ios/build/Endgroove-dev-ios-simulator.zip
+          retention-days: 30

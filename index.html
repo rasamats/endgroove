@@ -601,6 +601,128 @@
         height: 200px;
       }
     }
+    /* Landscape phone layout: full-width shell, safe areas, compact bottom tab bar */
+    @media (orientation: landscape) and (max-height: 540px) {
+      body {
+        padding: 0 !important;
+      }
+      .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+      }
+      .day-status-bar {
+        display: none !important;
+      }
+      #app-viewport {
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+        padding-top: env(safe-area-inset-top);
+      }
+      .phone-shell > nav {
+        padding-top: 0.35rem;
+        padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+        padding-left: max(0.75rem, env(safe-area-inset-left));
+        padding-right: max(0.75rem, env(safe-area-inset-right));
+      }
+    }
+    /* iPad & tablet layout: full-bleed shell with left navigation rail */
+    @media (min-width: 768px) and (min-height: 541px) and (pointer: coarse) {
+      body {
+        padding: 0 !important;
+        align-items: stretch !important;
+      }
+      .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        flex-direction: row-reverse !important;
+      }
+      .day-status-bar {
+        display: none !important;
+      }
+      #app-viewport {
+        padding-top: env(safe-area-inset-top);
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      #app-viewport > * {
+        max-width: 960px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .phone-shell > nav {
+        width: calc(88px + env(safe-area-inset-left));
+        flex-direction: column !important;
+        justify-content: center !important;
+        gap: 0.75rem;
+        border-top: 0 !important;
+        border-right: 1px solid rgba(63, 63, 70, 0.75);
+        padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+      }
+      .phone-shell > nav .tab-btn {
+        flex: 0 0 auto !important;
+        width: 100%;
+        padding: 0.75rem 0.25rem !important;
+        border-radius: 0.9rem;
+      }
+      body.theme-day .phone-shell > nav {
+        border-right-color: rgba(212, 212, 216, 0.9);
+      }
+    }
+    body.is-ipad {
+      padding: 0 !important;
+      align-items: stretch !important;
+    }
+    body.is-ipad .phone-shell {
+      max-width: 100% !important;
+      width: 100% !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      flex-direction: row-reverse !important;
+    }
+    body.is-ipad .day-status-bar {
+      display: none !important;
+    }
+    body.is-ipad #app-viewport {
+      padding-top: env(safe-area-inset-top);
+      padding-right: env(safe-area-inset-right);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    body.is-ipad #app-viewport > * {
+      max-width: 960px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    body.is-ipad .phone-shell > nav {
+      width: calc(88px + env(safe-area-inset-left));
+      flex-direction: column !important;
+      justify-content: center !important;
+      gap: 0.75rem;
+      border-top: 0 !important;
+      border-right: 1px solid rgba(63, 63, 70, 0.75);
+      padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+    }
+    body.is-ipad .phone-shell > nav .tab-btn {
+      flex: 0 0 auto !important;
+      width: 100%;
+      padding: 0.75rem 0.25rem !important;
+      border-radius: 0.9rem;
+    }
+    body.theme-day.is-ipad .phone-shell > nav {
+      border-right-color: rgba(212, 212, 216, 0.9);
+    }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -681,8 +803,134 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.19";
+    const APP_VERSION = "0.1.34";
+    function detectTabletShell() {
+      try {
+        const ua = navigator.userAgent || "";
+        const isIPad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        if (isIPad && document.body && document.body.classList) {
+          document.body.classList.add("is-ipad");
+        }
+        return isIPad;
+      } catch (_) {
+        return false;
+      }
+    }
+    detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.34",
+        date: "2026-12-23",
+        notes: [
+          "Prepared iOS app for TestFlight & App Store Connect: added PrivacyInfo.xcprivacy manifest, ExportOptions.plist, Deploy iOS to TestFlight GitHub Actions workflow, and APP_STORE_CHECKLIST.md"
+        ]
+      },
+      {
+        version: "0.1.33",
+        date: "2026-12-23",
+        notes: [
+          "Added Followers & Following lists with live counts in Community -> Network so you can see both who follows you and whom you follow",
+          "Added lightweight _follow_graph sync in shelf.mjs and GET ?action=connections in social.mjs (with automatic backfill for existing public profiles)"
+        ]
+      },
+      {
+        version: "0.1.32",
+        date: "2026-12-23",
+        notes: [
+          "Restored Release Notes in Settings -> About for v0.1.20 through v0.1.32 and added a test so the top changelog entry always matches APP_VERSION",
+          "Fixed Try Demo Lookup in Settings to switch to Search mode and call searchCatalogManual() with manualLookupQuery"
+        ]
+      },
+      {
+        version: "0.1.31",
+        date: "2026-12-23",
+        notes: [
+          "Forward your own AI API key (Gemini, OpenAI, Anthropic, or custom OpenAI-compatible) from Settings to photo scan, audio listen, and story generation",
+          "Added 'Use my AI key for Lookup & Story' toggle in Settings",
+          "Added native secure credential storage bridge: iOS Keychain and Android Keystore (AES-GCM)"
+        ]
+      },
+      {
+        version: "0.1.30",
+        date: "2026-12-23",
+        notes: [
+          "Unified 'In Discogs' status across Record -> Discogs tab, My Shelf, and CSV export using release-ID matching",
+          "Transfer reconciliation now saves Discogs instanceId on add and removes the transferred record from My Shelf after Discogs removal"
+        ]
+      },
+      {
+        version: "0.1.29",
+        date: "2026-12-23",
+        notes: [
+          "Fixed transfer Discogs remove/add by passing state.discogsUsername to discogs.mjs",
+          "Moved My Shelf search bar above the 3D Crate carousel so it is immediately visible"
+        ]
+      },
+      {
+        version: "0.1.28",
+        date: "2026-12-22",
+        notes: [
+          "Fixed Discogs OAuth hash parsing so it runs once after auth session load",
+          "Send-to-Discogs actions now attempt cloud credential recovery before prompting to connect"
+        ]
+      },
+      {
+        version: "0.1.27",
+        date: "2026-12-22",
+        notes: [
+          "Persisted Discogs credentials behind Bearer auth in cloud storage and restored them on sign-in",
+          "Cleared legacy localStorage duplicate key before saving Discogs credentials to avoid quota loss"
+        ]
+      },
+      {
+        version: "0.1.26",
+        date: "2026-12-22",
+        notes: [
+          "Fixed non-English Record Story generation by passing explicit language names, preserving actual Wikipedia language, and refreshing on Settings language change"
+        ]
+      },
+      {
+        version: "0.1.25",
+        date: "2026-12-22",
+        notes: [
+          "Added full-width phone landscape layout and iPad tablet mode with an 88px left navigation rail and multitasking support"
+        ]
+      },
+      {
+        version: "0.1.24",
+        date: "2026-12-22",
+        notes: [
+          "Added native iOS haptics bridge and EndgrooveWidget (WidgetKit) showing the latest record from your shelf"
+        ]
+      },
+      {
+        version: "0.1.23",
+        date: "2026-12-22",
+        notes: [
+          "Added in-app Account Deletion, content Report/Block moderation controls, moderation policy section, and opt-in Try Demo Lookup in Settings"
+        ]
+      },
+      {
+        version: "0.1.22",
+        date: "2026-12-22",
+        notes: [
+          "Added native SwiftUI + WKWebView iOS app scaffold and GitHub Actions IPA build workflow"
+        ]
+      },
+      {
+        version: "0.1.21",
+        date: "2026-12-22",
+        notes: [
+          "Dynamically stamped the active branch name into the displayed version string at build time"
+        ]
+      },
+      {
+        version: "0.1.20",
+        date: "2026-12-22",
+        notes: [
+          "Tightened retailer matching for Turntable Lab/Shopify and added Rough Trade Algolia API + direct slug fallback"
+        ]
+      },
       {
         version: "0.1.19",
         date: "2026-12-21",
@@ -893,6 +1141,10 @@
     const BUILD_COMMIT_SHA = "336c1d37a9f599bb6d36f76e2bf67e68e07cb120";
     const BUILD_COMMIT_SOURCE = "build";
     const BUILD_COMMIT_URL = "";
+    const BUILD_BRANCH = "";
+    function formatVersionDisplay() {
+      return BUILD_BRANCH ? `v${APP_VERSION}-${BUILD_BRANCH}` : `v${APP_VERSION}`;
+    }
     const BUILD_REPO_URL = "";
     const FEEDBACK_EMAIL_TO = "emil.rasamat@gmail.com";
 
@@ -1349,6 +1601,7 @@
       settingsTipMode: "cover",
       chatProvider: "gemini", // 'gemini' | 'openai' | 'anthropic' | 'custom'
       chatApiKey: "",
+      chatUseForLookup: true,
       chatBaseUrl: "",
       chatModel: "",
       chatShowKey: false,
@@ -1374,6 +1627,9 @@
       socialSearchQuery: "",
       socialFilterFollowingOnly: false,
       following: [], // array of lowercase handles
+      followers: [], // array of follower summary objects
+      socialFollowingProfiles: [], // array of following summary objects
+      socialNetworkMode: "all", // "all" | "following" | "followers"
       sharedFeed: [], // shared album posts
       feedClearedAt: 0, // per-user watermark so cleared posts stay hidden
       recentSpins: [], // recent listen/spin events across community
@@ -1381,6 +1637,9 @@
       transferModal: null, // { type: "offer"|"ask", albumId, albumSnapshot, targetUser, note, busy, error }
       editingPostId: null,
       editingPostNote: "",
+      blockedUsers: [],
+      reportedPostIds: [],
+      showDeleteAccountConfirm: false,
       publicDirectoryUsers: [], // live public collectors fetched from Netlify Blobs
       viewingPublicProfile: null, // { username, bio, crateNames, crates, albumIds, albumRatings, albumCrateMap, importedAlbums }
       friendShelfQuery: "",
@@ -1570,6 +1829,8 @@
 
     function saveDiscogsAuthLocal() {
       try {
+        // Free legacy duplicate storage BEFORE writing credential keys so quota pressure doesn't block saving credentials
+        localStorage.removeItem("endgroove_imported_albums_v1");
         if (state.discogsToken) localStorage.setItem("endgroove_discogs_token_v1", state.discogsToken);
         else localStorage.removeItem("endgroove_discogs_token_v1");
         if (state.discogsOAuthToken) localStorage.setItem("endgroove_discogs_oauth_token_v1", state.discogsOAuthToken);
@@ -1579,10 +1840,74 @@
         if (state.discogsUsername) localStorage.setItem("endgroove_discogs_user_v1", state.discogsUsername);
         else localStorage.removeItem("endgroove_discogs_user_v1");
         localStorage.setItem("endgroove_discogs_instances_v1", JSON.stringify(state.discogsInstanceMap || {}));
-        // Avoid duplicating the full importedAlbums map under a second localStorage key (which doubled storage usage and hit 5MB Safari quota on large collections)
-        localStorage.removeItem("endgroove_imported_albums_v1");
       } catch (e) {
-        // Ignore storage errors
+        try {
+          showToast("Storage full — Discogs credentials couldn't be saved locally");
+        } catch (_) {}
+      }
+    }
+
+    async function syncDiscogsCredsToCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi() || !isDiscogsConnected()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({
+            action: "savediscogscreds",
+            token: state.authToken,
+            discogsUsername: state.discogsUsername || "",
+            discogsToken: state.discogsToken || "",
+            discogsOAuthToken: state.discogsOAuthToken || "",
+            discogsOAuthSecret: state.discogsOAuthSecret || ""
+          })
+        });
+        return Boolean(res && res.ok);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function restoreDiscogsCredsFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "getdiscogscreds", token: state.authToken })
+        });
+        if (!res || !res.ok) return false;
+        const data = await res.json().catch(() => null);
+        const creds = data && data.credentials;
+        if (!creds || typeof creds !== "object") return false;
+        const hasCloudCred = Boolean(creds.username && ((creds.oauthToken && creds.oauthSecret) || creds.token));
+        if (!hasCloudCred) return false;
+        if (!isDiscogsConnected()) {
+          state.discogsUsername = String(creds.username || "").trim();
+          state.discogsToken = String(creds.token || "").trim();
+          state.discogsOAuthToken = String(creds.oauthToken || "").trim();
+          state.discogsOAuthSecret = String(creds.oauthSecret || "").trim();
+          saveDiscogsAuthLocal();
+          render();
+          return true;
+        }
+        return false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function clearDiscogsCredsFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "cleardiscogscreds", token: state.authToken })
+        });
+        return Boolean(res && res.ok);
+      } catch (e) {
+        return false;
       }
     }
 
@@ -1595,9 +1920,9 @@
             state.discogsOAuthToken = String(decoded.accessToken).trim();
             state.discogsOAuthSecret = String(decoded.accessSecret).trim();
             state.discogsUsername = String(decoded.username).trim();
-            state.discogsToken = "";
             state.showDiscogsConnect = false;
             saveDiscogsAuthLocal();
+            syncDiscogsCredsToCloud();
             state.activeTab = "crate";
             setTimeout(() => showToast(`Signed in to Discogs as @${state.discogsUsername}`), 250);
           }
@@ -1758,7 +2083,6 @@
     function loadLocalShelfFor(user) {
       try {
         loadDiscogsAuthLocal();
-    handleDiscogsOAuthHash();
         const raw = localStorage.getItem(shelfStorageKey(user));
         if (raw) {
           const parsed = JSON.parse(raw);
@@ -2741,6 +3065,11 @@
       state.username = handle;
       state.showAuthModal = false;
       state.authError = "";
+      if (isDiscogsConnected()) {
+        syncDiscogsCredsToCloud();
+      } else {
+        restoreDiscogsCredsFromCloud();
+      }
       state.authProviderNotice = null;
       state.authPasswordDraft = "";
       state.selectedCrateIds = [];
@@ -4062,7 +4391,8 @@
       showToast(getLanguageDisplayName(norm, norm === "auto" ? undefined : norm));
       render();
       const curAlb = ALBUMS[state.selectedAlbumId];
-      if (state.activeTab === "story" && curAlb && curAlb.isDiscogsImport) {
+      const nextLang = getEffectiveLanguage();
+      if (curAlb && (curAlb.isDiscogsImport || (curAlb.storyLang && curAlb.storyLang !== nextLang))) {
         loadFullStoryForAlbum(curAlb.id, true);
       }
     }
@@ -4144,6 +4474,7 @@
         }
       } catch (e) {}
       handleAuthOAuthHash();
+      if (!state.authUser) loadAuthSessionLocal();
       const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("hashchange", () => {
@@ -4900,7 +5231,8 @@
                 catalogNo: updated.catalogNo,
                 releaseId: relId,
                 language: lang,
-                ...getDiscogsAuthPayload()
+                ...getDiscogsAuthPayload(),
+                ...getUserAiPayload()
               })
             });
             const sData = await sRes.json().catch(() => null);
@@ -5009,7 +5341,7 @@
             updated.appleMusic = gen.appleMusic;
           }
           updated.storyLoaded = true;
-          updated.storyLang = lang;
+          updated.storyLang = gen.storyLang || lang;
           updated.storySource = storyRes.storySource || "gemini";
           loadedStoryContent = true;
           if (storyRes.notice) {
@@ -5030,7 +5362,7 @@
               updated.historicalImportance = wiki.paragraphs[1];
             }
             updated.storyLoaded = true;
-            updated.storyLang = lang;
+            updated.storyLang = (wiki && wiki.lang) ? wiki.lang : "en";
             updated.storySource = "wikipedia+discogs";
             loadedStoryContent = true;
             noticeText = storyRes && storyRes.reason === "preview"
@@ -5042,7 +5374,7 @@
               updated.story = [relData.notes.trim().slice(0, 750)];
             }
             updated.storyLoaded = true;
-            updated.storyLang = lang;
+            updated.storyLang = "en";
             updated.storySource = "discogs";
             loadedStoryContent = true;
             noticeText = (storyRes && storyRes.error)
@@ -5098,7 +5430,7 @@
       const vp = document.getElementById("app-viewport");
       if (vp) vp.scrollTop = 0;
       const alb = ALBUMS[albumId];
-      if (alb && alb.isDiscogsImport && (!alb.storyLoaded || alb.storyLang !== getEffectiveLanguage())) {
+      if (alb && ((alb.isDiscogsImport && !alb.storyLoaded) || (alb.storyLang && alb.storyLang !== getEffectiveLanguage()) || (alb.isDiscogsImport && alb.storyLang !== getEffectiveLanguage()))) {
         loadFullStoryForAlbum(albumId);
       }
       if (alb) {
@@ -5286,7 +5618,8 @@
               audioBase64,
               mimeType,
               language: getEffectiveLanguage(),
-              ...getDiscogsAuthPayload()
+              ...getDiscogsAuthPayload(),
+              ...getUserAiPayload()
             })
           });
         } finally {
@@ -5554,7 +5887,8 @@
               mimeType: "image/jpeg",
               scanMode: mode,
               language: getEffectiveLanguage(),
-              ...getDiscogsAuthPayload()
+              ...getDiscogsAuthPayload(),
+              ...getUserAiPayload()
             })
           });
         } finally {
@@ -5796,6 +6130,7 @@
         state.discogsTokenDraft = "";
         state.showDiscogsConnect = false;
         saveDiscogsAuthLocal();
+        syncDiscogsCredsToCloud();
         showToast(`Connected Discogs account @${info.username}`);
         return true;
       } catch (err) {
@@ -5815,6 +6150,7 @@
       state.discogsUsername = "";
       state.discogsTokenDraft = "";
       saveDiscogsAuthLocal();
+      clearDiscogsCredsFromCloud();
       showToast("Signed out of Discogs");
       render();
     }
@@ -6133,6 +6469,9 @@
     async function syncSingleShelfItemToDiscogs(albumId) {
       const album = ALBUMS[albumId];
       if (!album) return;
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
         showToast("Connect Discogs to sync this record");
@@ -6201,9 +6540,12 @@
         showToast("No Discogs release ID matched for this album");
         return;
       }
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
-        showToast("Connect your Discogs token to add directly to Discogs");
+        showToast("Connect Discogs to add directly to your collection");
         render();
         return;
       }
@@ -6304,9 +6646,12 @@
 
     async function bulkAddShelfToDiscogs(targetIds) {
       if (!targetIds || targetIds.length === 0) return;
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected()) {
         state.showDiscogsConnect = true;
-        showToast("Connect your Discogs token first to add to your real collection");
+        showToast("Connect Discogs first to add to your real collection");
         render();
         return;
       }
@@ -6438,7 +6783,7 @@
         const crateId = getAlbumCrateId(a.id);
         const crateObj = crateId ? getCrateById(crateId) : null;
         const rating = getAlbumRating(a.id);
-        const onDiscogs = state.discogsCollectionIds.includes(a.id) ? "Yes" : "No";
+        const onDiscogs = isAlbumInDiscogs(a.id) ? "Yes" : "No";
         const formatVal = (a.pressing && a.pressing.format) || "Vinyl, LP, Album";
         const coverVal = (a.cover && /^https?:\/\//i.test(a.cover)) ? a.cover : "";
         return [
@@ -7113,6 +7458,21 @@
         list = list.filter(u => fset.has(u.username.toLowerCase()));
       }
       return list;
+    }
+
+    async function refreshSocialConnections() {
+      const me = String(state.username || "").toLowerCase().trim();
+      if (!me || !canCallCloudApi()) return;
+      try {
+        const res = await fetch(`/.netlify/functions/social?action=connections&user=${encodeURIComponent(me)}`);
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (data && data.ok) {
+          state.followers = Array.isArray(data.followers) ? data.followers : [];
+          state.socialFollowingProfiles = Array.isArray(data.following) ? data.following : [];
+          render();
+        }
+      } catch {}
     }
 
     function toggleFollowUser(rawHandle) {
@@ -8093,6 +8453,160 @@
       return updated;
     }
 
+    function loadBlockedUsersLocal() {
+      try {
+        const raw = localStorage.getItem("endgroove_blocked_users_v1");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          state.blockedUsers = parsed.map(u => String(u || "").trim().toLowerCase()).filter(Boolean);
+        }
+      } catch {}
+    }
+
+    function persistBlockedUsersLocal() {
+      try {
+        localStorage.setItem("endgroove_blocked_users_v1", JSON.stringify(state.blockedUsers || []));
+      } catch {}
+    }
+
+    async function reportSocialPost(postId, targetUsername, reason = "objectionable_content") {
+      if (!postId && !targetUsername) return;
+      if (postId && !state.reportedPostIds.includes(postId)) {
+        state.reportedPostIds.push(postId);
+      }
+      try {
+        await fetch("/.netlify/functions/social", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "reportContent",
+            reporter: state.username || "anonymous",
+            targetUsername: String(targetUsername || "").trim().toLowerCase(),
+            postId: String(postId || ""),
+            reason
+          })
+        });
+      } catch {}
+      triggerNativeHaptic("success");
+      showToast("Report submitted. Our team reviews reports within 24 hours.");
+      render();
+    }
+
+    async function blockCollector(targetUsername) {
+      const target = String(targetUsername || "").trim().toLowerCase();
+      if (!target) return;
+      if (state.username && target === String(state.username).trim().toLowerCase()) return;
+      if (!state.blockedUsers.includes(target)) {
+        state.blockedUsers.push(target);
+        persistBlockedUsersLocal();
+      }
+      if (state.username) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "blockUser", username: state.username, targetUsername: target })
+          });
+        } catch {}
+      }
+      triggerNativeHaptic("warning");
+      showToast(`Blocked @${target}. Their posts are now hidden.`);
+      render();
+    }
+
+    async function unblockCollector(targetUsername) {
+      const target = String(targetUsername || "").trim().toLowerCase();
+      state.blockedUsers = (state.blockedUsers || []).filter(u => u !== target);
+      persistBlockedUsersLocal();
+      if (state.username) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "unblockUser", username: state.username, targetUsername: target })
+          });
+        } catch {}
+      }
+      showToast(`Unblocked @${target}.`);
+      render();
+    }
+
+    async function deleteUserAccount() {
+      const token = state.authToken || "";
+      const handle = state.username || "";
+      if (!state.authUser) return;
+      try {
+        await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({ action: "deleteAccount", token })
+        });
+      } catch {}
+      if (handle) {
+        try {
+          await fetch("/.netlify/functions/social", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "deleteUserData", username: handle })
+          });
+        } catch {}
+      }
+      try {
+        localStorage.removeItem("endgroove_crate_v1");
+        localStorage.removeItem("endgroove_blocked_users_v1");
+      } catch {}
+      state.showDeleteAccountConfirm = false;
+      state.crateIds = [];
+      state.blockedUsers = [];
+      state.reportedPostIds = [];
+      signOutUser();
+      showToast("Your Endgroove account and data have been deleted.");
+    }
+
+    function triggerNativeHaptic(style = "light") {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "haptic", style: String(style || "light") });
+        } else if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(style === "medium" || style === "heavy" ? 18 : 10);
+        }
+      } catch {}
+    }
+
+    function syncIosWidget(album) {
+      try {
+        if (!album || !album.title) return;
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({
+            action: "updateWidget",
+            albumId: String(album.id || ""),
+            title: String(album.title || ""),
+            artist: String(album.artist || "Unknown Artist"),
+            year: String(album.year || "")
+          });
+        }
+      } catch {}
+    }
+
+    async function startDemoLookup() {
+      triggerNativeHaptic("light");
+      state.activeTab = "scan";
+      state.scanMode = "search";
+      state.manualLookupQuery = "Miles Davis Kind of Blue";
+      state.searchArtist = "";
+      state.searchGenre = "";
+      state.searchYear = "";
+      state.searchLabel = "";
+      state.searchCountry = "";
+      render();
+      if (typeof searchCatalogManual === "function") {
+        await searchCatalogManual("Miles Davis Kind of Blue");
+      }
+    }
+
     async function deleteSocialPost(postId) {
       const cleanId = String(postId || "").trim();
       if (!cleanId) return false;
@@ -8545,8 +9059,12 @@
           showToast("No Discogs Release ID linked — you can skip Discogs reconciliation.");
           return;
         }
+        if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+          await restoreDiscogsCredsFromCloud();
+        }
         const authPayload = getDiscogsAuthPayload();
-        if (!authPayload.username || (!authPayload.token && !authPayload.oauthToken)) {
+        const discogsUsername = String(state.discogsUsername || "").trim();
+        if (!discogsUsername || (!authPayload.token && !authPayload.oauthToken)) {
           showToast("Connect your Discogs account in Settings first.");
           return;
         }
@@ -8557,6 +9075,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 action: side === "remove" ? "remove" : "add",
+                username: discogsUsername,
                 releaseId: relId,
                 ...authPayload
               })
@@ -8566,11 +9085,34 @@
               showToast(dData.error || `Discogs ${side} failed`);
               return;
             }
-            if (side === "add" && !state.discogsCollectionIds.includes(tr.albumId)) {
-              state.discogsCollectionIds.push(tr.albumId);
+            if (side === "add") {
+              if (tr.albumSnapshot && !ALBUMS[tr.albumId]) {
+                const norm = normalizeImportedAlbum(tr.albumSnapshot);
+                ALBUMS[tr.albumId] = norm;
+                state.importedAlbums[tr.albumId] = norm;
+              }
+              if (!state.discogsCollectionIds.includes(tr.albumId)) {
+                state.discogsCollectionIds.unshift(tr.albumId);
+              }
+              const targetRel = String(relId || "").trim();
+              if (targetRel) {
+                state.crateIds.forEach(cid => {
+                  const cr = String(ALBUMS[cid]?.discogs?.releaseId || "").trim();
+                  if (cr === targetRel && !state.discogsCollectionIds.includes(cid)) {
+                    state.discogsCollectionIds.unshift(cid);
+                  }
+                });
+              }
+              if (dData.instanceId) {
+                state.discogsInstanceMap[tr.albumId] = String(dData.instanceId);
+              }
               persistCrate();
             } else if (side === "remove") {
               state.discogsCollectionIds = state.discogsCollectionIds.filter(id => id !== tr.albumId);
+              state.crateIds = state.crateIds.filter(id => id !== tr.albumId);
+              state.selectedCrateIds = (state.selectedCrateIds || []).filter(id => id !== tr.albumId);
+              if (state.albumCrateMap) delete state.albumCrateMap[tr.albumId];
+              if (state.discogsInstanceMap) delete state.discogsInstanceMap[tr.albumId];
               persistCrate();
             }
           } catch (err) {
@@ -8669,6 +9211,7 @@
     }
 
     async function refreshSocialData() {
+      refreshSocialConnections();
       if (!canCallCloudApi()) return;
       try {
         const [dirRes, feedRes, spinsRes] = await Promise.all([
@@ -9215,6 +9758,75 @@
       "Best value classic rock pressing"
     ];
 
+    const _nativeSecretCallbacks = {};
+    let _nativeSecretSeq = 0;
+    window.__endgrooveNativeSecretCallback = function (callbackId, value) {
+      const fn = _nativeSecretCallbacks[callbackId];
+      if (fn) {
+        delete _nativeSecretCallbacks[callbackId];
+        fn(typeof value === "string" ? value : "");
+      }
+    };
+
+    function hasNativeSecretBridge() {
+      return Boolean(
+        (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) ||
+        (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.setSecret === "function")
+      );
+    }
+
+    function saveSecretToNative(key, value) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "setSecret", key, value: String(value || "") });
+          return true;
+        }
+        if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.setSecret === "function") {
+          window.EndgrooveAndroid.setSecret(key, String(value || ""));
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function deleteSecretFromNative(key) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "deleteSecret", key });
+          return true;
+        }
+        if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.deleteSecret === "function") {
+          window.EndgrooveAndroid.deleteSecret(key);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function loadSecretFromNative(key) {
+      return new Promise((resolve) => {
+        try {
+          if (window.EndgrooveAndroid && typeof window.EndgrooveAndroid.getSecret === "function") {
+            resolve(String(window.EndgrooveAndroid.getSecret(key) || ""));
+            return;
+          }
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+            const cbId = `sec_${Date.now()}_${++_nativeSecretSeq}`;
+            _nativeSecretCallbacks[cbId] = resolve;
+            window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "getSecret", key, callbackId: cbId });
+            setTimeout(() => {
+              if (_nativeSecretCallbacks[cbId]) {
+                delete _nativeSecretCallbacks[cbId];
+                resolve("");
+              }
+            }, 1500);
+            return;
+          }
+        } catch {}
+        resolve("");
+      });
+    }
+
     function loadChatConfigAndHistory() {
       try {
         const rawCfg = localStorage.getItem(AI_CHAT_CONFIG_KEY);
@@ -9226,9 +9838,18 @@
             if (typeof cfg.baseUrl === "string") state.chatBaseUrl = cfg.baseUrl;
             if (typeof cfg.model === "string") state.chatModel = cfg.model;
             if (typeof cfg.voiceReplies === "boolean") state.chatVoiceReplies = cfg.voiceReplies;
+            if (typeof cfg.useForLookup === "boolean") state.chatUseForLookup = cfg.useForLookup;
           }
         }
       } catch {}
+      if (hasNativeSecretBridge()) {
+        loadSecretFromNative("ai_api_key").then((secVal) => {
+          if (secVal && secVal !== state.chatApiKey) {
+            state.chatApiKey = secVal;
+            if (typeof render === "function") render();
+          }
+        });
+      }
       try {
         const rawHist = localStorage.getItem(AI_CHAT_HISTORY_KEY);
         if (rawHist) {
@@ -9241,15 +9862,37 @@
     }
 
     function saveChatConfig() {
+      const storedInNative = hasNativeSecretBridge();
+      if (storedInNative) {
+        if (String(state.chatApiKey || "").trim()) {
+          saveSecretToNative("ai_api_key", String(state.chatApiKey).trim());
+        } else {
+          deleteSecretFromNative("ai_api_key");
+        }
+      }
       try {
         localStorage.setItem(AI_CHAT_CONFIG_KEY, JSON.stringify({
           provider: state.chatProvider,
-          apiKey: state.chatApiKey,
+          apiKey: storedInNative ? "" : state.chatApiKey,
           baseUrl: state.chatBaseUrl,
           model: state.chatModel,
-          voiceReplies: Boolean(state.chatVoiceReplies)
+          voiceReplies: Boolean(state.chatVoiceReplies),
+          useForLookup: state.chatUseForLookup !== false
         }));
       } catch {}
+    }
+
+    function getUserAiPayload() {
+      if (state.chatUseForLookup === false) return {};
+      const key = String(state.chatApiKey || "").trim();
+      if (!key) return {};
+      const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
+      return {
+        aiProvider: provider,
+        aiApiKey: key,
+        aiModel: String(state.chatModel || "").trim(),
+        aiBaseUrl: provider === "custom" ? String(state.chatBaseUrl || "").trim() : ""
+      };
     }
 
     function saveChatHistory() {
@@ -9619,12 +10262,18 @@
               class="w-full px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"
             />
           </div>
-          <div class="flex items-center justify-between gap-2 pt-0.5">
+          <div class="space-y-1.5 pt-0.5">
             <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
-              <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
-              <span>${t("speakReplies")}</span>
+              <input id="settings-chat-lookup-toggle" type="checkbox" ${state.chatUseForLookup !== false ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
+              <span>Use my AI key for Lookup &amp; Story</span>
             </label>
-            <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">${t("clearKey")}</button>
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                <input id="settings-chat-voice-toggle" type="checkbox" ${state.chatVoiceReplies ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
+                <span>${t("speakReplies")}</span>
+              </label>
+              <button type="button" id="settings-chat-clear-key-btn" class="text-[11px] font-semibold text-zinc-400 hover:text-red-300 transition">${t("clearKey")}</button>
+            </div>
           </div>
         </div>
       `;
@@ -10871,6 +11520,7 @@
           </div>
         `;
       } else if (state.storySection === "discogs") {
+        const albumInDiscogs = isAlbumInDiscogs(album.id);
         sectionHtml = `
           <div class="space-y-3.5">
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
@@ -10883,12 +11533,12 @@
               </p>
 
               <div class="space-y-2.5">
-                <button type="button" id="discogs-add-collection-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-between p-3.5 rounded-xl border transition ${state.discogsCollectionIds.includes(album.id) ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 border-amber-400 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                <button type="button" id="discogs-add-collection-btn" ${state.discogsBusy ? 'disabled' : ''} class="w-full flex items-center justify-between p-3.5 rounded-xl border transition ${albumInDiscogs ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 border-amber-400 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
                   <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-bold">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (state.discogsCollectionIds.includes(album.id) ? t('inDiscogsCol') : t('addDiscogsCol'))}</p>
-                    <p class="text-[11px] ${state.discogsCollectionIds.includes(album.id) ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${state.discogsCollectionIds.includes(album.id) ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs token to add directly')}</p>
+                    <p class="text-xs font-bold">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (albumInDiscogs ? t('inDiscogsCol') : t('addDiscogsCol'))}</p>
+                    <p class="text-[11px] ${albumInDiscogs ? 'text-emerald-300/80' : 'text-zinc-800'} truncate">${albumInDiscogs ? (isDiscogsConnected() ? `Synced to @${state.discogsUsername} on Discogs` : 'In your Discogs list') : (isDiscogsConnected() ? `Add to @${state.discogsUsername} · ${album.discogs.releaseLabel}` : 'Connect Discogs to add directly')}</p>
                   </div>
-                  <i data-lucide="${state.discogsBusy ? 'loader-2' : (state.discogsCollectionIds.includes(album.id) ? 'check-circle-2' : 'plus-circle')}" class="w-4 h-4 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                  <i data-lucide="${state.discogsBusy ? 'loader-2' : (albumInDiscogs ? 'check-circle-2' : 'plus-circle')}" class="w-4 h-4 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
                 </button>
 
                 ${state.showDiscogsConnect && !isDiscogsConnected() ? `
@@ -12140,7 +12790,7 @@
           <!-- Authenticated Account & Profile Card (Apple, Google, Facebook, Email/Password) -->
           ${renderAccountCardHtml()}
 
-          ${state.showDiscogsConnect ? `
+          ${state.showDiscogsConnect && !isDiscogsConnected() ? `
             <div class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/95 border border-amber-400/45 space-y-3">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-1.5">
@@ -12173,12 +12823,6 @@
             </div>
           ` : ''}
 
-          ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
-            <div class="mb-3.5">
-              ${renderCrateFlowHtml(savedAlbums)}
-            </div>
-          ` : ''}
-
           <!-- Search Input (Searches Author, Album, Label, Genre, Year, Crate, Catalog #, Country) -->
           <div class="relative mb-3">
             <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
@@ -12195,6 +12839,12 @@
               </button>
             ` : ''}
           </div>
+
+          ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
+            <div class="mb-3.5">
+              ${renderCrateFlowHtml(savedAlbums)}
+            </div>
+          ` : ''}
 
           <!-- Crates Organizer (Genre / Custom Bins inside My Shelf) -->
           <div id="shelf-crates-section" class="mb-3 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
@@ -13071,7 +13721,7 @@
                   <p class="text-xs font-semibold text-white">No feed activity yet</p>
                   <p class="text-[11px] text-zinc-400">Follow collectors in the community to see their vinyl updates here.</p>
                 </div>
-              ` : posts.map(post => {
+              ` : posts.filter(post => !(state.blockedUsers || []).includes(String(post.username || "").trim().toLowerCase())).map(post => {
                 const canOpen = Boolean(post.albumId && ALBUMS[post.albumId]);
                 const onShelf = Boolean(post.albumId && state.crateIds.includes(post.albumId));
                 const r = Number(post.rating || 0);
@@ -13097,7 +13747,14 @@
                           <button type="button" data-delete-post="${post.id}" aria-label="Delete post" title="Delete post" class="delete-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 transition">
                             <i data-lucide="trash-2" class="w-3 h-3"></i>
                           </button>
-                        ` : ''}
+                        ` : `
+                          <button type="button" data-report-post="${post.id}" data-report-user="${post.username}" aria-label="Report post" title="${(state.reportedPostIds || []).includes(post.id) ? 'Reported' : 'Report post'}" class="report-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-amber-500/20 ${(state.reportedPostIds || []).includes(post.id) ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-300'} transition">
+                            <i data-lucide="flag" class="w-3 h-3"></i>
+                          </button>
+                          <button type="button" data-block-user="${post.username}" aria-label="Block user" title="Block @${post.username}" class="block-user-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 transition">
+                            <i data-lucide="ban" class="w-3 h-3"></i>
+                          </button>
+                        `}
                       </div>
                     </div>
 
@@ -13237,18 +13894,56 @@
           ` : `
             <!-- Find Users & Collectors Directory -->
             <div class="space-y-3">
-              <form id="social-user-search-form" class="flex gap-2">
+              <form id="social-user-search-form" class="space-y-2">
                 <div class="relative flex-1">
                   <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
                   <input id="social-user-search-input" type="text" value="${(state.socialSearchQuery || '').replace(/"/g, '&quot;')}" placeholder="Find collectors by @username, crate, or album..." class="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                 </div>
-                <button type="button" id="social-following-filter-btn" class="px-3 py-2 rounded-xl text-[11px] font-semibold border shrink-0 transition ${state.socialFilterFollowingOnly ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-amber-400/50'}">
-                  Following (${state.following.length})
-                </button>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" data-network-mode="all" class="social-network-mode-btn px-3 py-1.5 rounded-xl text-[11px] font-semibold border shrink-0 transition ${state.socialNetworkMode === 'all' && !state.socialFilterFollowingOnly ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-amber-400/50'}">
+                    All Collectors
+                  </button>
+                  <button type="button" id="social-following-filter-btn" data-network-mode="following" class="social-network-mode-btn px-3 py-1.5 rounded-xl text-[11px] font-semibold border shrink-0 transition ${state.socialNetworkMode === 'following' || state.socialFilterFollowingOnly ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-amber-400/50'}">
+                    Following (${state.following.length})
+                  </button>
+                  <button type="button" id="social-followers-filter-btn" data-network-mode="followers" class="social-network-mode-btn px-3 py-1.5 rounded-xl text-[11px] font-semibold border shrink-0 transition ${state.socialNetworkMode === 'followers' ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-amber-400/50'}">
+                    Followers (${(state.followers || []).length})
+                  </button>
+                </div>
               </form>
 
               <div id="social-directory-list" class="space-y-2.5">
-                ${users.length > 0 ? users.map(u => {
+                ${(() => {
+                  const qNet = String(state.socialSearchQuery || "").trim().toLowerCase();
+                  let displayUsers = users;
+                  if (state.socialNetworkMode === "followers") {
+                    displayUsers = (state.followers || []).map(f => ({
+                      ...f,
+                      bio: f.profilePublic ? "Follows your shelf" : "Follows you · private profile",
+                      isSelf: false
+                    }));
+                  } else if (state.socialNetworkMode === "following" || state.socialFilterFollowingOnly) {
+                    const byHandle = new Map();
+                    (users || []).forEach(u => byHandle.set(String(u.username || "").toLowerCase(), u));
+                    (state.socialFollowingProfiles || []).forEach(f => {
+                      const k = String(f.username || "").toLowerCase();
+                      if (!byHandle.has(k)) {
+                        byHandle.set(k, {
+                          ...f,
+                          bio: f.profilePublic ? "Collector you follow" : "Following · private profile",
+                          isSelf: false
+                        });
+                      }
+                    });
+                    displayUsers = (state.following || []).map(h => {
+                      const k = String(h || "").toLowerCase();
+                      return byHandle.get(k) || { username: k, nickname: k, avatarUrl: "", recordCount: 0, crateNames: [], bio: "Following", profilePublic: false, isSelf: false };
+                    });
+                  }
+                  if (qNet && (state.socialNetworkMode === "followers" || state.socialNetworkMode === "following")) {
+                    displayUsers = displayUsers.filter(u => `${u.username} ${u.nickname || ""}`.toLowerCase().includes(qNet));
+                  }
+                  return displayUsers.length > 0 ? displayUsers.map(u => {
                   const isFollowing = state.following.includes(u.username.toLowerCase());
                   return `
                     <div class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2.5">
@@ -13281,10 +13976,11 @@
                   `;
                 }).join('') : `
                   <div class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 text-center space-y-1.5">
-                    <p class="text-xs font-semibold text-white">No matching public collectors</p>
-                    <p class="text-[11px] text-zinc-400">Try another @username or genre, or make your own profile public in Settings.</p>
+                    <p class="text-xs font-semibold text-white">${state.socialNetworkMode === 'followers' ? 'No followers yet' : (state.socialNetworkMode === 'following' || state.socialFilterFollowingOnly ? 'Not following anyone yet' : 'No matching public collectors')}</p>
+                    <p class="text-[11px] text-zinc-400">${state.socialNetworkMode === 'followers' ? 'Share your public profile link from Settings so collectors can follow you.' : (state.socialNetworkMode === 'following' || state.socialFilterFollowingOnly ? 'Switch to All Collectors to follow friends and discover shelves.' : 'Try another @username or genre, or make your own profile public in Settings.')}</p>
                   </div>
-                `}
+                `;
+                })()}
               </div>
             </div>
           `}
@@ -13350,6 +14046,25 @@
               </div>
 
               ${state.authUser && state.editingProfile ? renderProfileEditorHtml() : ''}
+
+              ${state.authUser ? `
+                <div class="pt-2.5 border-t border-zinc-800/80">
+                  ${state.showDeleteAccountConfirm ? `
+                    <div id="delete-account-confirm-box" class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2.5">
+                      <p class="text-[11px] text-rose-200 leading-snug">Permanently delete your Endgroove account, cloud shelf, and community posts? This cannot be undone.</p>
+                      <div class="flex items-center justify-end gap-2">
+                        <button type="button" id="cancel-delete-account-btn" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 transition">${t("cancel")}</button>
+                        <button type="button" id="confirm-delete-account-btn" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-bold text-white transition">Permanently Delete</button>
+                      </div>
+                    </div>
+                  ` : `
+                    <button type="button" id="settings-delete-account-btn" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-400 hover:text-rose-300 transition">
+                      <i data-lucide="trash-2" class="w-3 h-3"></i>
+                      <span>Delete Account</span>
+                    </button>
+                  `}
+                </div>
+              ` : ''}
 
               <div class="pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -13666,7 +14381,7 @@
                       <p id="about-studio-credit" class="text-[10.5px] font-semibold text-amber-400 mt-0.5">by Record Set Studio</p>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                      <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">v${APP_VERSION}</span>
+                      <span id="app-version-badge" class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono font-semibold text-zinc-200">${formatVersionDisplay()}</span>
                       <span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-mono text-amber-300">${shaShort}</span>
                     </div>
                   </div>
@@ -13675,7 +14390,7 @@
                   <div id="settings-version-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${t("versionTitle")}</span>
-                      <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">v${APP_VERSION}</span>
+                      <span id="settings-version-value" class="text-[11px] font-mono font-semibold text-zinc-100">${formatVersionDisplay()}</span>
                     </div>
                     <details id="settings-changelog-details" class="group">
                       <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200 transition">
@@ -13696,6 +14411,30 @@
                         `).join("")}
                       </div>
                     </details>
+                  </div>
+
+                  <!-- Safety, Moderation & Demo Lookup (App Store Ready) -->
+                  <div id="settings-moderation-card" class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Safety &amp; Moderation</span>
+                      <a href="/privacy.html#moderation" target="_blank" rel="noopener noreferrer" class="text-[10.5px] font-medium text-amber-400 hover:text-amber-300 transition">Guidelines &amp; Policy</a>
+                    </div>
+                    <p class="text-[10.5px] text-zinc-400 leading-snug">Report objectionable posts or block users in Community. Contact moderation at <a href="mailto:emil.rasamat@gmail.com?subject=Endgroove%20Moderation%20Report" class="text-amber-300 underline">emil.rasamat@gmail.com</a> (24-hour review).</p>
+                    ${(state.blockedUsers || []).length > 0 ? `
+                      <div class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
+                        <p class="text-[10px] font-semibold text-zinc-400">Blocked Collectors</p>
+                        ${(state.blockedUsers || []).map(u => `
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-mono text-zinc-200">@${u}</span>
+                            <button type="button" data-unblock-user="${u}" class="unblock-user-btn px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-amber-300 transition">Unblock</button>
+                          </div>
+                        `).join("")}
+                      </div>
+                    ` : ''}
+                    <div class="pt-1.5 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                      <span class="text-[10.5px] text-zinc-400">Want to preview with a classic record?</span>
+                      <button type="button" id="settings-demo-lookup-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-semibold text-amber-300 transition shrink-0">Try Demo Lookup</button>
+                    </div>
                   </div>
 
                   <!-- Studio & Copyright -->
@@ -13955,6 +14694,13 @@
           saveChatConfig();
         });
       }
+      const settingsChatLookupToggle = document.getElementById("settings-chat-lookup-toggle");
+      if (settingsChatLookupToggle) {
+        settingsChatLookupToggle.addEventListener("change", (e) => {
+          state.chatUseForLookup = Boolean(e.target.checked);
+          saveChatConfig();
+        });
+      }
       const settingsChatVoiceToggle = document.getElementById("settings-chat-voice-toggle");
       if (settingsChatVoiceToggle) {
         settingsChatVoiceToggle.addEventListener("change", (e) => {
@@ -13968,6 +14714,7 @@
           state.chatApiKey = "";
           state.chatBaseUrl = "";
           state.chatModel = "";
+          deleteSecretFromNative("ai_api_key");
           saveChatConfig();
           render();
           showToast("Cleared AI chat credentials");
@@ -14543,6 +15290,24 @@
         });
       });
 
+      document.querySelectorAll(".report-post-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          reportSocialPost(btn.dataset.reportPost, btn.dataset.reportUser);
+        });
+      });
+
+      document.querySelectorAll(".block-user-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          blockCollector(btn.dataset.blockUser);
+        });
+      });
+
+      document.querySelectorAll(".unblock-user-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          unblockCollector(btn.dataset.unblockUser);
+        });
+      });
+
       const socialPrivacyShortcut = document.getElementById("social-privacy-shortcut");
       if (socialPrivacyShortcut) {
         socialPrivacyShortcut.addEventListener("click", () => {
@@ -14602,13 +15367,17 @@
         });
       }
 
-      const followingFilterBtn = document.getElementById("social-following-filter-btn");
-      if (followingFilterBtn) {
-        followingFilterBtn.addEventListener("click", () => {
-          state.socialFilterFollowingOnly = !state.socialFilterFollowingOnly;
+      document.querySelectorAll(".social-network-mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const mode = btn.dataset.networkMode || "all";
+          state.socialNetworkMode = mode;
+          state.socialFilterFollowingOnly = mode === "following";
+          if (mode === "followers" || mode === "following") {
+            refreshSocialConnections();
+          }
           render();
         });
-      }
+      });
 
       document.querySelectorAll(".follow-user-btn").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -15232,6 +16001,29 @@
       if (signOutBtn) signOutBtn.addEventListener("click", () => signOutUser());
       const settingsSignOutBtn = document.getElementById("settings-sign-out-btn");
       if (settingsSignOutBtn) settingsSignOutBtn.addEventListener("click", () => signOutUser());
+
+      const settingsDeleteAccountBtn = document.getElementById("settings-delete-account-btn");
+      if (settingsDeleteAccountBtn) {
+        settingsDeleteAccountBtn.addEventListener("click", () => {
+          state.showDeleteAccountConfirm = true;
+          render();
+        });
+      }
+      const cancelDeleteAccountBtn = document.getElementById("cancel-delete-account-btn");
+      if (cancelDeleteAccountBtn) {
+        cancelDeleteAccountBtn.addEventListener("click", () => {
+          state.showDeleteAccountConfirm = false;
+          render();
+        });
+      }
+      const confirmDeleteAccountBtn = document.getElementById("confirm-delete-account-btn");
+      if (confirmDeleteAccountBtn) {
+        confirmDeleteAccountBtn.addEventListener("click", () => deleteUserAccount());
+      }
+      const settingsDemoLookupBtn = document.getElementById("settings-demo-lookup-btn");
+      if (settingsDemoLookupBtn) {
+        settingsDemoLookupBtn.addEventListener("click", () => startDemoLookup());
+      }
 
       const openProfileEdit = () => {
         if (!state.authUser) return;

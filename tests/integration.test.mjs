@@ -6496,7 +6496,7 @@ test("92. App version 0.0.1 is tracked in package.json, stamped into index.html,
         version: APP_VERSION,
         hasBadge: settingsHtml.includes('id="app-version-badge"'),
         hasVersionCard: settingsHtml.includes('id="settings-version-card"'),
-        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">v" + APP_VERSION + "<"),
+        hasVersionValue: settingsHtml.includes('id="settings-version-value"') && settingsHtml.includes(">" + formatVersionDisplay() + "<"),
         hasChangelog: settingsHtml.includes('id="settings-changelog-details"') && settingsHtml.includes("Release Notes"),
         changelogHasYt: settingsHtml.includes("YouTube as a streaming option")
       };
@@ -7937,4 +7937,507 @@ test("119. discogs.mjs falls back to Discogs Master, MusicBrainz + Cover Art Arc
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+// 120. Tighter Shopify/Turntable Lab matching & Rough Trade Algolia API / direct slug fallback
+test("120. prices.mjs rejects unrelated Turntable Lab matches and supports Rough Trade Algolia API & direct slug fallback", async () => {
+  const { handlePricesRequest, matchesRetailerProduct } = await import("../netlify/functions/prices.mjs");
+
+  // Strict matching must reject unrelated Japan import LP for "From Japan With Love"
+  assert.equal(
+    matchesRetailerProduct("Casiopea: Mint Jams (Japan Import, Colored Vinyl) Vinyl LP", { artist: "Various", title: "From Japan With Love" }),
+    false,
+    "Must reject unrelated LP that only shares the word Japan"
+  );
+  assert.equal(
+    matchesRetailerProduct("Various Artists: From Japan With Love (2LP Vinyl)", { artist: "Various", title: "From Japan With Love" }),
+    true,
+    "Must accept matching compilation title"
+  );
+  assert.equal(
+    matchesRetailerProduct("Kind of Blue Vinyl", { artist: "Miles Davis", title: "Kind of Blue" }),
+    true,
+    "Must accept exact title match"
+  );
+
+  const origFetch = globalThis.fetch;
+  const origAlgId = process.env.ROUGHTRADE_ALGOLIA_APP_ID;
+  const origAlgKey = process.env.ROUGHTRADE_ALGOLIA_API_KEY;
+  process.env.ROUGHTRADE_ALGOLIA_APP_ID = "RTAPP";
+  process.env.ROUGHTRADE_ALGOLIA_API_KEY = "RTKEY";
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("turntablelab.com/search/suggest.json")) {
+      return new Response(JSON.stringify({
+        resources: {
+          results: {
+            products: [
+              { title: "Casiopea: Mint Jams (Japan Import, Colored Vinyl) Vinyl LP", price: "39.95", available: true, url: "/products/casiopea-mint-jams" }
+            ]
+          }
+        }
+      }), { status: 200 });
+    }
+    if (u.includes("RTAPP-dsn.algolia.net/1/indexes/products_us/query")) {
+      return new Response(JSON.stringify({
+        hits: [
+          { artist: "Various Artists", title: "From Japan With Love", price_usd: 36.99, in_stock: true, slug: "various/from-japan-with-love" }
+        ]
+      }), { status: 200 });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist: "Various", title: "From Japan With Love" })
+    });
+    const res = await handlePricesRequest(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    const byId = Object.fromEntries((data.retailers || []).map(r => [r.id, r]));
+    assert.equal(byId.turntablelab.live, false, "Turntable Lab must not show price for unrelated LP");
+    assert.equal(byId.turntablelab.price, "", "Turntable Lab price must be empty on mismatch");
+    assert.equal(byId.roughtrade.live, true, "Rough Trade must resolve via Algolia API when configured");
+    assert.equal(byId.roughtrade.price, "$36.99", "Rough Trade must return Algolia USD price");
+    assert.equal(byId.roughtrade.url, "https://www.roughtrade.com/en-us/product/various/from-japan-with-love");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origAlgId === undefined) delete process.env.ROUGHTRADE_ALGOLIA_APP_ID;
+    else process.env.ROUGHTRADE_ALGOLIA_APP_ID = origAlgId;
+    if (origAlgKey === undefined) delete process.env.ROUGHTRADE_ALGOLIA_API_KEY;
+    else process.env.ROUGHTRADE_ALGOLIA_API_KEY = origAlgKey;
+  }
+});
+
+// 121. Branch name in displayed version string (stamp-build-sha.mjs & Settings)
+test("121. version string includes branch name via BUILD_BRANCH and stamp-build-sha.mjs", async () => {
+  const { stampBuildSha } = await import("../scripts/stamp-build-sha.mjs");
+  const tmpHtml = path.join(os.tmpdir(), "endgroove-branch-test-" + Date.now() + ".html");
+  fs.writeFileSync(tmpHtml, 'const APP_VERSION = "1.2.3";\nconst BUILD_COMMIT_SHA = "";\nconst BUILD_COMMIT_SOURCE = "";\nconst BUILD_COMMIT_URL = "";\nconst BUILD_BRANCH = "";\n', "utf8");
+  const origBranch = process.env.BRANCH;
+  try {
+    process.env.BRANCH = "dev";
+    const res = stampBuildSha(tmpHtml);
+    assert.equal(res.branch, "dev");
+    const stamped = fs.readFileSync(tmpHtml, "utf8");
+    assert.ok(stamped.includes('const BUILD_BRANCH = "dev";'), "Must stamp BUILD_BRANCH from env");
+  } finally {
+    if (origBranch === undefined) delete process.env.BRANCH;
+    else process.env.BRANCH = origBranch;
+    if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
+  }
+  const { evalInApp } = createClientHarness();
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.34", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.34-osich");
+});
+
+// 122. Native iOS app wrapper & CI workflow scaffold
+test("122. iOS app scaffold exists with valid plist, asset manifests, and CI workflow", () => {
+  const required = [
+    "ios/project.yml",
+    "ios/build-ios.sh",
+    "ios/README.md",
+    "ios/Endgroove/EndgrooveApp.swift",
+    "ios/Endgroove/ContentView.swift",
+    "ios/Endgroove/EndgrooveWebView.swift",
+    "ios/Endgroove/Info.plist",
+    "ios/Endgroove/Endgroove.entitlements",
+    "ios/Endgroove/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+    "ios/Endgroove/Assets.xcassets/AppIcon.appiconset/Contents.json",
+    "ios/Endgroove/Assets.xcassets/LaunchBackground.colorset/Contents.json",
+    "ios/Endgroove/Assets.xcassets/AccentColor.colorset/Contents.json",
+    "ios/Endgroove/offline/index.html",
+    ".github/workflows/ios-ipa.yml",
+  ];
+  for (const rel of required) {
+    assert.ok(fs.existsSync(rel), `Missing required iOS file: ${rel}`);
+  }
+  const projectYml = fs.readFileSync("ios/project.yml", "utf8");
+  assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
+  assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
+  const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
+  assert.ok(plist.includes("NSCameraUsageDescription"));
+  assert.ok(plist.includes("NSMicrophoneUsageDescription"));
+  assert.ok(plist.includes("<string>endgroove</string>"));
+  const iconManifest = JSON.parse(fs.readFileSync("ios/Endgroove/Assets.xcassets/AppIcon.appiconset/Contents.json", "utf8"));
+  assert.equal(iconManifest.images[0].size, "1024x1024");
+  const webViewSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(webViewSwift.includes("WKWebView"));
+  assert.ok(webViewSwift.includes("SFSafariViewController"));
+  assert.ok(webViewSwift.includes("EndgrooveiOS"));
+});
+
+// 123. App Store readiness: in-app Delete Account, Report/Block moderation, policy & opt-in Demo Lookup
+test("123. auth/social support deleteAccount, reportContent, block/unblock, moderation policy, and Settings UI", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const memAuth = new Map();
+  const mockAuthStore = {
+    async get(k) { return memAuth.has(k) ? structuredClone(memAuth.get(k)) : null; },
+    async setJSON(k, v) { memAuth.set(k, structuredClone(v)); },
+    async delete(k) { memAuth.delete(k); }
+  };
+
+  // Sign up a user, then delete account
+  const signupReq = new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "apple-review@endgroove.test", password: "Password123!", nickname: "Reviewer" })
+  });
+  const signupRes = await handleAuthRequest(signupReq, { store: mockAuthStore });
+  const signupData = await signupRes.json();
+  assert.equal(signupRes.status, 201);
+  assert.ok(signupData.token);
+
+  const delReq = new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${signupData.token}` },
+    body: JSON.stringify({ action: "deleteAccount" })
+  });
+  const delRes = await handleAuthRequest(delReq, { store: mockAuthStore });
+  const delData = await delRes.json();
+  assert.equal(delRes.status, 200);
+  assert.equal(delData.deleted, true);
+
+  // Social report & block/unblock
+  const memSocial = new Map();
+  const mockSocialStore = {
+    async get(k) { return memSocial.has(k) ? structuredClone(memSocial.get(k)) : null; },
+    async setJSON(k, v) { memSocial.set(k, structuredClone(v)); },
+    async delete(k) { memSocial.delete(k); }
+  };
+  const repRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "reportContent", reporter: "alice", targetUsername: "spammer", postId: "p1", reason: "spam" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const repData = await repRes.json();
+  assert.equal(repData.ok, true);
+  assert.ok(repData.reportId);
+
+  const blkRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "blockUser", username: "alice", targetUsername: "spammer" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const blkData = await blkRes.json();
+  assert.deepEqual(blkData.blockedUsers, ["spammer"]);
+
+  const unblkRes = await handleSocialRequest(new Request("https://endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "unblockUser", username: "alice", targetUsername: "spammer" })
+  }), { feedStore: mockSocialStore, shelfStore: mockSocialStore });
+  const unblkData = await unblkRes.json();
+  assert.deepEqual(unblkData.blockedUsers, []);
+
+  // Policy & UI presence
+  const privacy = fs.readFileSync("privacy.html", "utf8");
+  assert.ok(privacy.includes('id="moderation"'));
+  assert.ok(privacy.includes("Delete Account"));
+  assert.ok(INDEX_HTML.includes('id="settings-moderation-card"'));
+  assert.ok(INDEX_HTML.includes('id="settings-demo-lookup-btn"'));
+  assert.ok(INDEX_HTML.includes('id="settings-delete-account-btn"'));
+});
+
+// 124. Native iOS haptics & WidgetKit Home Screen widget extension
+test("124. iOS app includes WidgetKit extension, App Group shared store, haptics bridge, and JS helpers", () => {
+  const widgetFiles = [
+    "ios/EndgrooveWidget/EndgrooveWidget.swift",
+    "ios/EndgrooveWidget/SharedCrateStore.swift",
+    "ios/EndgrooveWidget/Info.plist",
+    "ios/EndgrooveWidget/EndgrooveWidget.entitlements",
+  ];
+  for (const rel of widgetFiles) {
+    assert.ok(fs.existsSync(rel), `Missing iOS widget file: ${rel}`);
+  }
+  const projectYml = fs.readFileSync("ios/project.yml", "utf8");
+  assert.ok(projectYml.includes("EndgrooveWidget:"));
+  assert.ok(projectYml.includes("app.endgroove.ios.widget"));
+  const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wv.includes("UIImpactFeedbackGenerator"));
+  assert.ok(wv.includes("WidgetCenter.shared.reloadAllTimelines()"));
+  assert.ok(wv.includes('case "haptic":'));
+  assert.ok(wv.includes('case "updateWidget":'));
+  assert.ok(INDEX_HTML.includes("function triggerNativeHaptic("));
+  assert.ok(INDEX_HTML.includes("function syncIosWidget("));
+});
+
+// 125. Landscape mode & iPad tablet support
+test("125. App supports landscape mode, iPad multitasking, and tablet left navigation rail", () => {
+  const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
+  assert.ok(plist.includes("<key>UIRequiresFullScreen</key>\n\t<false/>"));
+  assert.ok(plist.includes("<key>UISupportedInterfaceOrientations~ipad</key>"));
+  assert.ok(plist.includes("UIInterfaceOrientationLandscapeLeft"));
+  assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
+  const projectYml = fs.readFileSync("ios/project.yml", "utf8");
+  assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "34"'));
+  const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wv.includes("userInterfaceIdiom == .pad"));
+  assert.ok(INDEX_HTML.includes("body.is-ipad"));
+  assert.ok(INDEX_HTML.includes("function detectTabletShell("));
+  assert.ok(INDEX_HTML.includes("flex-direction: row-reverse !important;"));
+});
+
+// 126. Localized story language accuracy (Russian / non-English)
+test("126. Story generation uses explicit language name, preserves actual Wikipedia lang, and refreshes on Settings language change", () => {
+  const idSrc = fs.readFileSync("netlify/functions/identify.mjs", "utf8");
+  assert.ok(idSrc.includes("function describeLanguage("));
+  assert.ok(idSrc.includes('describeLanguage(language)'));
+  assert.ok(idSrc.includes('storyLang: (wiki && wiki.lang) ? wiki.lang : "en"'));
+
+  assert.ok(INDEX_HTML.includes("updated.storyLang = gen.storyLang || lang;"));
+  assert.ok(INDEX_HTML.includes('updated.storyLang = (wiki && wiki.lang) ? wiki.lang : "en";'));
+  assert.ok(INDEX_HTML.includes("if (curAlb && (curAlb.isDiscogsImport || (curAlb.storyLang && curAlb.storyLang !== nextLang)))"));
+});
+
+// 127. Auth-gated cloud persistence for Discogs credentials & localStorage quota fix
+test("127. auth.mjs persists Discogs credentials behind Bearer auth and index.html syncs/restores them safely", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mockStoreData = new Map();
+  const mockStore = {
+    async get(k) { return mockStoreData.has(k) ? structuredClone(mockStoreData.get(k)) : null; },
+    async setJSON(k, v) { mockStoreData.set(k, structuredClone(v)); },
+    async delete(k) { mockStoreData.delete(k); }
+  };
+
+  // Unauthenticated request rejected with 401
+  const unauthRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "getdiscogscreds" })
+  }), { store: mockStore });
+  assert.equal(unauthRes.status, 401);
+
+  // Sign up user
+  const suRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "discogs-sync@example.com", password: "Password123!", name: "CrateDigger" })
+  }), { store: mockStore });
+  const suData = await suRes.json();
+  assert.equal(suRes.status, 201);
+  assert.ok(suData.token);
+
+  // Save Discogs credentials
+  const saveRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({
+      action: "savediscogscreds",
+      discogsUsername: "vinylfan",
+      discogsToken: "pat_secret_123"
+    })
+  }), { store: mockStore });
+  assert.equal(saveRes.status, 200);
+
+  // Retrieve Discogs credentials
+  const getRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({ action: "getdiscogscreds" })
+  }), { store: mockStore });
+  const getData = await getRes.json();
+  assert.equal(getRes.status, 200);
+  assert.equal(getData.credentials.username, "vinylfan");
+  assert.equal(getData.credentials.token, "pat_secret_123");
+
+  // Delete account also removes saved Discogs credentials
+  const delRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${suData.token}` },
+    body: JSON.stringify({ action: "deleteaccount" })
+  }), { store: mockStore });
+  assert.equal(delRes.status, 200);
+  assert.equal(mockStoreData.has(`discogs:${suData.user.id}`), false);
+
+  // Client cleanup ordering & helpers
+  const saveIdx = INDEX_HTML.indexOf("function saveDiscogsAuthLocal()");
+  const rmIdx = INDEX_HTML.indexOf('localStorage.removeItem("endgroove_imported_albums_v1");', saveIdx);
+  const setIdx = INDEX_HTML.indexOf('localStorage.setItem("endgroove_discogs_token_v1"', saveIdx);
+  assert.ok(rmIdx > saveIdx && rmIdx < setIdx, "Legacy duplicate key must be cleared before writing Discogs credentials");
+  assert.ok(INDEX_HTML.includes("async function syncDiscogsCredsToCloud()"));
+  assert.ok(INDEX_HTML.includes("async function restoreDiscogsCredsFromCloud()"));
+  assert.ok(INDEX_HTML.includes("async function clearDiscogsCredsFromCloud()"));
+});
+
+// 128. Discogs OAuth boot order & send-to-Discogs cloud recovery
+test("128. Discogs OAuth hash parses once after auth session load and send actions try cloud restore before prompting", () => {
+  const loadShelfFn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("function loadLocalShelfFor("),
+    INDEX_HTML.indexOf("function loadLocalShelfFor(") + 450
+  );
+  assert.ok(!loadShelfFn.includes("handleDiscogsOAuthHash()"), "loadLocalShelfFor must not consume #discogs_oauth before auth loads");
+  assert.ok(INDEX_HTML.includes("if (!state.authUser) loadAuthSessionLocal();\n      const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();"));
+  assert.ok(INDEX_HTML.includes("${state.showDiscogsConnect && !isDiscogsConnected() ? `"));
+  assert.ok(INDEX_HTML.includes('showToast("Connect Discogs to add directly to your collection")'));
+});
+
+// 129. Transfer Discogs remove/add passes state.discogsUsername & shelf search sits above 3D crate flow
+test("129. reconcileTransferDiscogs passes state.discogsUsername and My Shelf search sits above 3D crate flow", () => {
+  const recFn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs("),
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs(") + 1800
+  );
+  assert.ok(!recFn.includes("!authPayload.username"), "reconcileTransferDiscogs must not check missing authPayload.username");
+  assert.ok(recFn.includes('const discogsUsername = String(state.discogsUsername || "").trim();'));
+  assert.ok(recFn.includes("username: discogsUsername,"));
+  const searchPos = INDEX_HTML.indexOf('id="crate-search-input"');
+  const flowPos = INDEX_HTML.indexOf("${renderCrateFlowHtml(savedAlbums)}");
+  assert.ok(searchPos > 0 && flowPos > 0 && searchPos < flowPos, "My Shelf search input must appear above 3D Crate carousel");
+});
+
+// 130. In-Discogs status consistency & removing transferred record from shelf after Discogs removal
+test("130. Story/CSV use isAlbumInDiscogs and reconcileTransferDiscogs syncs instanceId and removes transferred record from shelf", () => {
+  assert.ok(INDEX_HTML.includes("const albumInDiscogs = isAlbumInDiscogs(album.id);"), "Story Discogs tab must use isAlbumInDiscogs()");
+  assert.ok(INDEX_HTML.includes('const onDiscogs = isAlbumInDiscogs(a.id) ? "Yes" : "No";'), "CSV export must use isAlbumInDiscogs()");
+  const recFn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs("),
+    INDEX_HTML.indexOf("async function reconcileTransferDiscogs(") + 4000
+  );
+  assert.ok(recFn.includes("state.discogsInstanceMap[tr.albumId] = String(dData.instanceId);"), "reconcileTransferDiscogs add must save instanceId");
+  assert.ok(recFn.includes("state.crateIds = state.crateIds.filter(id => id !== tr.albumId);"), "reconcileTransferDiscogs remove must remove record from shelf");
+  assert.ok(recFn.includes("delete state.discogsInstanceMap[tr.albumId];"), "reconcileTransferDiscogs remove must clear instance map entry");
+});
+
+// 131. User AI key forwarding for record lookup & story generation
+test("131. User AI key forwards to identify.mjs for story, audio, and photo lookup with OpenAI/Anthropic/Gemini support", async () => {
+  assert.ok(INDEX_HTML.includes("function getUserAiPayload()"));
+  assert.ok(INDEX_HTML.includes('id="settings-chat-lookup-toggle"'));
+  const spreads = INDEX_HTML.split("...getUserAiPayload()").length - 1;
+  assert.ok(spreads >= 3, `Expected >= 3 ...getUserAiPayload() spreads in index.html, got ${spreads}`);
+
+  const { default: identifyHandler } = await import("../netlify/functions/identify.mjs");
+  const origFetch = globalThis.fetch;
+  const origGem = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts });
+    if (String(url).includes("api.openai.com/v1/chat/completions")) {
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959", story: ["Recorded in New York."] }) } }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const req = new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "story",
+        artist: "Miles Davis",
+        title: "Kind of Blue",
+        aiProvider: "openai",
+        aiApiKey: "sk-test-user-key"
+      })
+    });
+    const res = await identifyHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.ok(calls.some(c => c.url.includes("api.openai.com") && c.opts?.headers?.Authorization === "Bearer sk-test-user-key"));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origGem !== undefined) process.env.GEMINI_API_KEY = origGem;
+  }
+
+  // Native Keychain / Keystore bridge checks
+  const swiftSrc = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+  const javaSrc = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/app/endgroove/MainActivity.java"), "utf8");
+  assert.ok(swiftSrc.includes('case "setSecret":') && swiftSrc.includes('case "getSecret":') && swiftSrc.includes('case "deleteSecret":'));
+  assert.ok(javaSrc.includes("public void setSecret(") && javaSrc.includes("public String getSecret(") && javaSrc.includes("public void deleteSecret("));
+  assert.ok(INDEX_HTML.includes("function saveSecretToNative(") && INDEX_HTML.includes("function loadSecretFromNative("));
+});
+
+// 132. APP_CHANGELOG top entry stays in sync with APP_VERSION
+test("132. Settings -> About APP_CHANGELOG includes the current APP_VERSION at the top", () => {
+  const verMatch = INDEX_HTML.match(/const APP_VERSION = "([^"]+)";/);
+  assert.ok(verMatch, "APP_VERSION constant must exist");
+  const clIdx = INDEX_HTML.indexOf("const APP_CHANGELOG = [");
+  assert.ok(clIdx > 0, "APP_CHANGELOG must exist");
+  const firstEntry = INDEX_HTML.slice(clIdx, clIdx + 240);
+  assert.ok(
+    firstEntry.includes(`version: "${verMatch[1]}"`),
+    `Top APP_CHANGELOG entry must match APP_VERSION (${verMatch[1]})`
+  );
+});
+
+// 133. Try Demo Lookup uses real Search state and searchCatalogManual()
+test("133. startDemoLookup switches scanMode to search, sets manualLookupQuery, and calls searchCatalogManual", () => {
+  const fn = INDEX_HTML.slice(
+    INDEX_HTML.indexOf("async function startDemoLookup("),
+    INDEX_HTML.indexOf("async function startDemoLookup(") + 600
+  );
+  assert.ok(fn.includes('state.scanMode = "search";'));
+  assert.ok(fn.includes('state.manualLookupQuery = "Miles Davis Kind of Blue";'));
+  assert.ok(fn.includes('await searchCatalogManual("Miles Davis Kind of Blue");'));
+  assert.ok(!fn.includes("runTextSearch"));
+  assert.ok(!fn.includes("scanSubMode"));
+});
+
+// 134. Community Followers & Following lists
+test("134. shelf.mjs tracks _follow_graph, social.mjs returns followers & following via connections, and Community UI shows both", async () => {
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? structuredClone(mem.get(k)) : null; },
+    async setJSON(k, v) { mem.set(k, structuredClone(v)); }
+  };
+
+  await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=alice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Alice", profilePublic: true, following: ["bob"], crateIds: [] })
+  }), { store: mockStore });
+
+  await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=bob", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "Bob", profilePublic: true, following: [], crateIds: [] })
+  }), { store: mockStore });
+
+  const bobRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=connections&user=bob"),
+    { shelfStore: mockStore, feedStore: mockStore }
+  );
+  const bobData = await bobRes.json();
+  assert.equal(bobData.ok, true);
+  assert.equal(bobData.followerCount, 1);
+  assert.equal(bobData.followers[0].username, "alice");
+  assert.equal(bobData.followingCount, 0);
+
+  const aliceRes = await handleSocialRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/social?action=connections&user=alice"),
+    { shelfStore: mockStore, feedStore: mockStore }
+  );
+  const aliceData = await aliceRes.json();
+  assert.equal(aliceData.followingCount, 1);
+  assert.equal(aliceData.following[0].username, "bob");
+
+  assert.ok(INDEX_HTML.includes('id="social-followers-filter-btn"'));
+  assert.ok(INDEX_HTML.includes("async function refreshSocialConnections()"));
+});
+
+// 135. iOS TestFlight & App Store Connect release artifacts
+test("135. iOS includes PrivacyInfo.xcprivacy, ExportOptions.plist, TestFlight CI workflow, and App Store checklist", () => {
+  const priv = fs.readFileSync(path.join(ROOT, "ios/Endgroove/PrivacyInfo.xcprivacy"), "utf8");
+  const exp = fs.readFileSync(path.join(ROOT, "ios/ExportOptions.plist"), "utf8");
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/ios-testflight.yml"), "utf8");
+  const doc = fs.readFileSync(path.join(ROOT, "ios/APP_STORE_CHECKLIST.md"), "utf8");
+  assert.ok(priv.includes("NSPrivacyAccessedAPICategoryUserDefaults"));
+  assert.ok(exp.includes("app-store-connect"));
+  assert.ok(wf.includes("xcrun altool --upload-app"));
+  assert.ok(doc.includes("group.app.endgroove.ios"));
 });
