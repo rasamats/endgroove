@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.34";
+    const APP_VERSION = "0.1.35";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -818,6 +818,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.35",
+        date: "2026-12-24",
+        notes: [
+          "Hardened Deploy iOS to TestFlight CI workflow: defaults to macos-15 (with runner picker), unlocks keychain partition list for codesign, installs provisioning profiles by UUID, and generates manual ExportOptions per target"
+        ]
+      },
       {
         version: "0.1.34",
         date: "2026-12-23",

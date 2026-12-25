@@ -7,21 +7,24 @@ on:
         description: "Upload signed IPA to TestFlight (requires App Store Connect secrets)"
         type: boolean
         default: true
+      runner:
+        description: "macOS runner pool"
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-latest
+          - macos-14
 
 jobs:
   archive-and-upload:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install XcodeGen
         run: brew install xcodegen
-
-      - name: Generate Xcode project
-        run: |
-          cd ios
-          xcodegen generate
 
       - name: Install Apple Distribution Certificate & Provisioning Profiles
         env:
@@ -31,35 +34,114 @@ jobs:
           IOS_WIDGET_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
           KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
         run: |
-          set -e
+          set -euo pipefail
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
-          security create-keychain -p "${KEYCHAIN_PASSWORD:-temp}" "$KEYCHAIN_PATH"
+          KC_PASS="${KEYCHAIN_PASSWORD:-endgroove-temp-keychain}"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "${KEYCHAIN_PASSWORD:-temp}" "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
           echo "$IOS_DIST_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
           security import "$RUNNER_TEMP/dist.p12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN_PATH"
           security list-keychain -d user -s "$KEYCHAIN_PATH"
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          echo "$IOS_APP_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/endgroove_app.mobileprovision"
-          echo "$IOS_WIDGET_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/endgroove_widget.mobileprovision"
 
-      - name: Archive & Export Signed IPA
+          PROF_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PROF_DIR"
+
+          echo "$IOS_APP_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+          echo "$IOS_WIDGET_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/widget.mobileprovision"
+
+          security cms -D -i "$RUNNER_TEMP/app.mobileprovision" > "$RUNNER_TEMP/app.plist"
+          security cms -D -i "$RUNNER_TEMP/widget.mobileprovision" > "$RUNNER_TEMP/widget.plist"
+
+          APP_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/app.plist")
+          APP_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/app.plist")
+          WIDGET_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/widget.plist")
+          WIDGET_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/widget.plist")
+
+          cp "$RUNNER_TEMP/app.mobileprovision" "$PROF_DIR/${APP_UUID}.mobileprovision"
+          cp "$RUNNER_TEMP/widget.mobileprovision" "$PROF_DIR/${WIDGET_UUID}.mobileprovision"
+
+          echo "APP_PROFILE_UUID=$APP_UUID" >> "$GITHUB_ENV"
+          echo "APP_PROFILE_NAME=$APP_NAME" >> "$GITHUB_ENV"
+          echo "WIDGET_PROFILE_UUID=$WIDGET_UUID" >> "$GITHUB_ENV"
+          echo "WIDGET_PROFILE_NAME=$WIDGET_NAME" >> "$GITHUB_ENV"
+          echo "Installed App profile: $APP_NAME ($APP_UUID)"
+          echo "Installed Widget profile: $WIDGET_NAME ($WIDGET_UUID)"
+
+      - name: Configure Manual Signing & Generate Xcode Project
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          set -e
+          set -euo pipefail
+          python3 - << 'PY'
+          import os
+          from pathlib import Path
+
+          team = os.environ["APPLE_TEAM_ID"].strip()
+          app_name = os.environ["APP_PROFILE_NAME"].strip()
+          widget_name = os.environ["WIDGET_PROFILE_NAME"].strip()
+
+          yml = Path("ios/project.yml")
+          s = yml.read_text(encoding="utf-8")
+          s = s.replace("CODE_SIGN_STYLE: Automatic", f"CODE_SIGN_STYLE: Manual\n    DEVELOPMENT_TEAM: {team}\n    CODE_SIGN_IDENTITY: \"Apple Distribution\"", 1)
+          s = s.replace(
+              "PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios\n",
+              f"PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios\n        PROVISIONING_PROFILE_SPECIFIER: \"{app_name}\"\n",
+              1
+          )
+          s = s.replace(
+              "PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.widget\n",
+              f"PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.widget\n        PROVISIONING_PROFILE_SPECIFIER: \"{widget_name}\"\n",
+              1
+          )
+          yml.write_text(s, encoding="utf-8")
+
+          export_plist = f'''<?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>{team}</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>app.endgroove.ios</key>
+              <string>{app_name}</string>
+              <key>app.endgroove.ios.widget</key>
+              <string>{widget_name}</string>
+            </dict>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          '''
+          Path("ios/ExportOptions.ci.plist").write_text(export_plist, encoding="utf-8")
+          PY
+          cd ios
+          xcodegen generate
+
+      - name: Archive & Export Signed IPA
+        run: |
+          set -euo pipefail
           xcodebuild archive \
             -project ios/Endgroove.xcodeproj \
             -scheme Endgroove \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath ios/build/Endgroove.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution"
+            -archivePath ios/build/Endgroove.xcarchive
           xcodebuild -exportArchive \
             -archivePath ios/build/Endgroove.xcarchive \
-            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportOptionsPlist ios/ExportOptions.ci.plist \
             -exportPath ios/build/export
 
       - name: Upload IPA Artifact
@@ -76,7 +158,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           echo "$ASC_KEY_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           IPA_PATH=$(ls ios/build/export/*.ipa | head -n 1)
