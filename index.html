@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.38";
+    const APP_VERSION = "0.1.39";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -818,6 +818,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.39",
+        date: "2026-12-25",
+        notes: [
+          "Added ios-v*-m15 tag routing so TestFlight CI can run on macos-15 in parallel with macos-latest"
+        ]
+      },
       {
         version: "0.1.38",
         date: "2026-12-25",

@@ -20,7 +20,7 @@ on:
 
 jobs:
   archive-and-upload:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || (contains(github.ref_name, 'm15') && 'macos-15' || 'macos-latest') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
