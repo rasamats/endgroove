@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.40", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.40-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.41", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.41-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.40"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.41"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.40"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "40"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.41"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "41"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8569,4 +8569,85 @@ test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) whi
   assert.equal(iosPayload.clientPlatform, "ios");
   assert.equal(iosPayload.requireUserAiKey, true);
   assert.ok(INDEX_HTML.includes("open-settings-ai-key-btn"));
+});
+
+test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Classic with persistence and theme-color sync", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Instrument document.body.classList and meta[name="theme-color"] to verify live toggles
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+    window.__metaThemeColor = "#0c0c0f";
+    const origQS = document.querySelector;
+    document.querySelector = (sel) => {
+      if (sel === 'meta[name="theme-color"]') {
+        return { setAttribute(k, v) { if (k === "content") window.__metaThemeColor = v; } };
+      }
+      return origQS ? origQS(sel) : null;
+    };
+  `);
+
+  // Verify UX_STYLES registry contains Classic + all 6 mockup styles
+  const styleIds = Array.from(evalInApp("UX_STYLES.map(s => s.id)"));
+  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa"]);
+
+  // Navigate to Settings and verify all 7 style buttons render
+  evalInApp('state.activeTab = "settings"; render();');
+  const html = evalInApp("document.getElementById('app-viewport').innerHTML");
+  assert.ok(html.includes('id="settings-ux-style-grid"'), "UX style grid rendered in Settings");
+  for (const id of styleIds) {
+    assert.ok(html.includes(`data-ux-style="${id}"`), `UX style button rendered for ${id}`);
+  }
+
+  // Light mockup styles (hifi, editorial, crate, swiss) enable theme-day + their ux-* class + theme-color
+  const lightExpected = [
+    ["hifi", "#f4f1ea"],
+    ["editorial", "#faf6ee"],
+    ["crate", "#efe6d5"],
+    ["swiss", "#ffffff"]
+  ];
+  for (const [lightId, expectedColor] of lightExpected) {
+    evalInApp(`setUxStyle("${lightId}")`);
+    assert.equal(evalInApp("state.uxStyle"), lightId);
+    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), lightId);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${lightId}")`), true, `body has ux-${lightId}`);
+    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true, `${lightId} inherits theme-day`);
+    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "light");
+    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
+  }
+
+  // Dark mockup styles (midnight, kissa) disable theme-day + enable their ux-* class + theme-color
+  const darkExpected = [
+    ["midnight", "#08090c"],
+    ["kissa", "#16120e"]
+  ];
+  for (const [darkId, expectedColor] of darkExpected) {
+    evalInApp(`setUxStyle("${darkId}")`);
+    assert.equal(evalInApp("state.uxStyle"), darkId);
+    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), darkId);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${darkId}")`), true, `body has ux-${darkId}`);
+    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), false, `${darkId} uses dark base`);
+    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "dark");
+    assert.equal(evalInApp('document.body.classList.contains("ux-swiss")'), false, "previous ux-* class cleared");
+    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
+  }
+
+  // Switching Day / Night / Auto resets uxStyle back to classic cleanly
+  evalInApp('setThemeMode("day")');
+  assert.equal(evalInApp("state.uxStyle"), "classic");
+  assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), "classic");
+  assert.equal(evalInApp('document.body.classList.contains("ux-kissa")'), false);
+  assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
+  assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
 });

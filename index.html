@@ -723,6 +723,319 @@
     body.theme-day.is-ipad .phone-shell > nav {
       border-right-color: rgba(212, 212, 216, 0.9);
     }
+
+    /* ====================================================================== */
+    /* Selectable UX Style Themes (Settings -> Appearance -> UX Style)        */
+    /* ====================================================================== */
+
+    /* 1. Hi-Fi Hardware (Braun / Teenage Engineering) */
+    body.ux-hifi {
+      background: #e6e2d8 !important;
+      color: #1c1c1e !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, sans-serif;
+    }
+    body.ux-hifi .phone-shell {
+      background: #f4f1ea !important;
+      border-color: #232325 !important;
+    }
+    body.ux-hifi .day-status-bar,
+    body.ux-hifi .day-nav-bar,
+    body.ux-hifi .phone-shell > nav {
+      background: rgba(244, 241, 234, 0.96) !important;
+      border-color: #232325 !important;
+    }
+    body.ux-hifi .bg-zinc-900\/80,
+    body.ux-hifi .bg-zinc-900\/70,
+    body.ux-hifi .bg-zinc-900\/60,
+    body.ux-hifi .bg-zinc-900 {
+      background-color: #faf8f3 !important;
+      border-color: #232325 !important;
+      border-radius: 0.5rem !important;
+      box-shadow: none !important;
+    }
+    body.ux-hifi .bg-zinc-950\/80,
+    body.ux-hifi .bg-zinc-950 {
+      background-color: #ece8df !important;
+      border-color: #232325 !important;
+      border-radius: 0.45rem !important;
+    }
+    body.ux-hifi h1, body.ux-hifi h2, body.ux-hifi h3,
+    body.ux-hifi .tab-btn span,
+    body.ux-hifi .ux-style-label {
+      font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0.02em;
+    }
+    body.ux-hifi .text-amber-400,
+    body.ux-hifi .text-amber-300,
+    body.ux-hifi .tab-btn.text-amber-400 {
+      color: #ff4f00 !important;
+    }
+    body.ux-hifi .bg-amber-500,
+    body.ux-hifi .bg-amber-400 {
+      background-color: #ff4f00 !important;
+      color: #ffffff !important;
+    }
+    body.ux-hifi .ios-segment-active {
+      background: #1c1c1e !important;
+      color: #f4f1ea !important;
+      border-color: #1c1c1e !important;
+    }
+    body.ux-hifi .ux-style-btn.ux-style-active {
+      border-color: #ff4f00 !important;
+      box-shadow: inset 0 0 0 1px #ff4f00 !important;
+    }
+
+    /* 2. Blue Note Editorial (Archival Liner-Notes) */
+    body.ux-editorial {
+      background: #efe9dc !important;
+      color: #1a1714 !important;
+    }
+    body.ux-editorial .phone-shell {
+      background: #faf6ee !important;
+      border-color: #d9cebc !important;
+    }
+    body.ux-editorial .day-status-bar,
+    body.ux-editorial .day-nav-bar,
+    body.ux-editorial .phone-shell > nav {
+      background: rgba(250, 246, 238, 0.96) !important;
+      border-color: #d9cebc !important;
+    }
+    body.ux-editorial .bg-zinc-900\/80,
+    body.ux-editorial .bg-zinc-900\/70,
+    body.ux-editorial .bg-zinc-900\/60,
+    body.ux-editorial .bg-zinc-900 {
+      background-color: #fffdf8 !important;
+      border-color: #dfd4c2 !important;
+      box-shadow: 0 2px 10px rgba(26, 23, 20, 0.04) !important;
+    }
+    body.ux-editorial .bg-zinc-950\/80,
+    body.ux-editorial .bg-zinc-950 {
+      background-color: #f3ede0 !important;
+      border-color: #dfd4c2 !important;
+    }
+    body.ux-editorial h1, body.ux-editorial h2, body.ux-editorial h3 {
+      font-family: "Iowan Old Style", "New York", Georgia, "Times New Roman", serif;
+      letter-spacing: -0.01em;
+    }
+    body.ux-editorial .text-amber-400,
+    body.ux-editorial .text-amber-300,
+    body.ux-editorial .tab-btn.text-amber-400 {
+      color: #1d4ed8 !important;
+    }
+    body.ux-editorial .bg-amber-500,
+    body.ux-editorial .bg-amber-400 {
+      background-color: #1d4ed8 !important;
+      color: #ffffff !important;
+    }
+    body.ux-editorial .ios-segment-active {
+      background: #1a1714 !important;
+      color: #faf6ee !important;
+    }
+    body.ux-editorial .ux-style-btn.ux-style-active {
+      border-color: #1d4ed8 !important;
+      box-shadow: inset 0 0 0 1px #1d4ed8 !important;
+    }
+
+    /* 3. Midnight Listening Bar (Obsidian Liquid Glass) */
+    body.ux-midnight {
+      background: radial-gradient(circle at 50% 0%, #1c1914 0%, #06070a 65%) !important;
+      color: #f5f2eb !important;
+    }
+    body.ux-midnight .phone-shell {
+      background: radial-gradient(circle at 50% 0%, rgba(232, 197, 137, 0.12) 0%, #08090c 42%) !important;
+      border-color: rgba(232, 197, 137, 0.22) !important;
+    }
+    body.ux-midnight .day-status-bar,
+    body.ux-midnight .day-nav-bar,
+    body.ux-midnight .phone-shell > nav {
+      background: rgba(14, 16, 22, 0.72) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      backdrop-filter: blur(22px) saturate(160%);
+      border-color: rgba(255, 255, 255, 0.1) !important;
+    }
+    body.ux-midnight .bg-zinc-900\/80,
+    body.ux-midnight .bg-zinc-900\/70,
+    body.ux-midnight .bg-zinc-900\/60,
+    body.ux-midnight .bg-zinc-900 {
+      background-color: rgba(22, 25, 34, 0.64) !important;
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+      border-color: rgba(255, 255, 255, 0.1) !important;
+    }
+    body.ux-midnight .bg-zinc-950\/80,
+    body.ux-midnight .bg-zinc-950 {
+      background-color: rgba(10, 12, 18, 0.72) !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    body.ux-midnight .text-amber-400,
+    body.ux-midnight .text-amber-300,
+    body.ux-midnight .tab-btn.text-amber-400 {
+      color: #e8c589 !important;
+    }
+    body.ux-midnight .bg-amber-500,
+    body.ux-midnight .bg-amber-400 {
+      background-color: #e8c589 !important;
+      color: #08090c !important;
+    }
+    body.ux-midnight .ux-style-btn.ux-style-active {
+      border-color: #e8c589 !important;
+      box-shadow: inset 0 0 0 1px rgba(232, 197, 137, 0.85) !important;
+    }
+
+    /* 4. Record Shop Crate (Kraft Paper & Price Stickers) */
+    body.ux-crate {
+      background: #e2d4bc !important;
+      color: #2b2118 !important;
+    }
+    body.ux-crate .phone-shell {
+      background: #efe6d5 !important;
+      border-color: #4a3728 !important;
+    }
+    body.ux-crate .day-status-bar,
+    body.ux-crate .day-nav-bar,
+    body.ux-crate .phone-shell > nav {
+      background: rgba(239, 230, 213, 0.96) !important;
+      border-color: #4a3728 !important;
+    }
+    body.ux-crate .bg-zinc-900\/80,
+    body.ux-crate .bg-zinc-900\/70,
+    body.ux-crate .bg-zinc-900\/60,
+    body.ux-crate .bg-zinc-900 {
+      background-color: #f8f2e6 !important;
+      border-color: #5c4330 !important;
+      box-shadow: 0 2px 0 rgba(74, 55, 40, 0.35) !important;
+    }
+    body.ux-crate .bg-zinc-950\/80,
+    body.ux-crate .bg-zinc-950 {
+      background-color: #e6dac3 !important;
+      border-color: #5c4330 !important;
+    }
+    body.ux-crate h1, body.ux-crate h2, body.ux-crate h3 {
+      font-family: "Avenir Next Condensed", "Arial Narrow", -apple-system, sans-serif;
+      letter-spacing: 0.015em;
+    }
+    body.ux-crate .text-amber-400,
+    body.ux-crate .text-amber-300,
+    body.ux-crate .tab-btn.text-amber-400 {
+      color: #c83e2b !important;
+    }
+    body.ux-crate .bg-amber-500,
+    body.ux-crate .bg-amber-400 {
+      background-color: #c83e2b !important;
+      color: #fffdf8 !important;
+    }
+    body.ux-crate .ios-segment-active {
+      background: #26533d !important;
+      color: #f8f2e6 !important;
+    }
+    body.ux-crate .ux-style-btn.ux-style-active {
+      border-color: #c83e2b !important;
+      box-shadow: 0 2px 0 #c83e2b, inset 0 0 0 1px #c83e2b !important;
+    }
+
+    /* 5. Swiss Studio Monitor (Pure White & 1px Pitch-Black Rules) */
+    body.ux-swiss {
+      background: #f2f2f2 !important;
+      color: #0a0a0a !important;
+      font-variant-numeric: tabular-nums;
+    }
+    body.ux-swiss .phone-shell {
+      background: #ffffff !important;
+      border-color: #0a0a0a !important;
+    }
+    body.ux-swiss .day-status-bar,
+    body.ux-swiss .day-nav-bar,
+    body.ux-swiss .phone-shell > nav {
+      background: #ffffff !important;
+      border-color: #0a0a0a !important;
+    }
+    body.ux-swiss .bg-zinc-900\/80,
+    body.ux-swiss .bg-zinc-900\/70,
+    body.ux-swiss .bg-zinc-900\/60,
+    body.ux-swiss .bg-zinc-900 {
+      background-color: #ffffff !important;
+      border-color: #0a0a0a !important;
+      border-radius: 0.25rem !important;
+      box-shadow: none !important;
+    }
+    body.ux-swiss .bg-zinc-950\/80,
+    body.ux-swiss .bg-zinc-950 {
+      background-color: #f7f7f7 !important;
+      border-color: #0a0a0a !important;
+      border-radius: 0.2rem !important;
+    }
+    body.ux-swiss .text-amber-400,
+    body.ux-swiss .text-amber-300,
+    body.ux-swiss .tab-btn.text-amber-400 {
+      color: #1d4ed8 !important;
+    }
+    body.ux-swiss .bg-amber-500,
+    body.ux-swiss .bg-amber-400 {
+      background-color: #0a0a0a !important;
+      color: #ffffff !important;
+    }
+    body.ux-swiss .ios-segment-active {
+      background: #0a0a0a !important;
+      color: #ffffff !important;
+      border-radius: 0.15rem !important;
+    }
+    body.ux-swiss .ux-style-btn.ux-style-active {
+      border-color: #1d4ed8 !important;
+      box-shadow: inset 0 0 0 1px #1d4ed8 !important;
+    }
+
+    /* 6. Japanese Jazz Kissa (Smoked Walnut & Antique Brass) */
+    body.ux-kissa {
+      background: #0e0b08 !important;
+      color: #f0e8d8 !important;
+    }
+    body.ux-kissa .phone-shell {
+      background: #16120e !important;
+      border-color: rgba(201, 162, 91, 0.4) !important;
+    }
+    body.ux-kissa .day-status-bar,
+    body.ux-kissa .day-nav-bar,
+    body.ux-kissa .phone-shell > nav {
+      background: rgba(22, 18, 14, 0.96) !important;
+      border-color: rgba(201, 162, 91, 0.32) !important;
+    }
+    body.ux-kissa .bg-zinc-900\/80,
+    body.ux-kissa .bg-zinc-900\/70,
+    body.ux-kissa .bg-zinc-900\/60,
+    body.ux-kissa .bg-zinc-900 {
+      background-color: #201a14 !important;
+      border-color: rgba(201, 162, 91, 0.34) !important;
+    }
+    body.ux-kissa .bg-zinc-950\/80,
+    body.ux-kissa .bg-zinc-950 {
+      background-color: #14100c !important;
+      border-color: rgba(201, 162, 91, 0.25) !important;
+    }
+    body.ux-kissa h1, body.ux-kissa h2, body.ux-kissa h3 {
+      font-family: "Iowan Old Style", "New York", Georgia, serif;
+      letter-spacing: 0.01em;
+    }
+    body.ux-kissa .text-zinc-100,
+    body.ux-kissa .text-zinc-200 {
+      color: #f0e8d8 !important;
+    }
+    body.ux-kissa .text-zinc-400 {
+      color: #b7a892 !important;
+    }
+    body.ux-kissa .text-amber-400,
+    body.ux-kissa .text-amber-300,
+    body.ux-kissa .tab-btn.text-amber-400 {
+      color: #c9a25b !important;
+    }
+    body.ux-kissa .bg-amber-500,
+    body.ux-kissa .bg-amber-400 {
+      background-color: #c9a25b !important;
+      color: #16120e !important;
+    }
+    body.ux-kissa .ux-style-btn.ux-style-active {
+      border-color: #c9a25b !important;
+      box-shadow: inset 0 0 0 1px #c9a25b !important;
+    }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -803,7 +1116,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.40";
+    const APP_VERSION = "0.1.41";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -818,6 +1131,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.41",
+        date: "2026-12-25",
+        notes: [
+          "Added 6 selectable UX Style themes in Settings -> Appearance: Hi-Fi Hardware, Blue Note Editorial, Midnight Listening Bar, Record Shop Crate, Swiss Studio Monitor, and Japanese Jazz Kissa (alongside Classic Day / Night / Auto)"
+        ]
+      },
       {
         version: "0.1.40",
         date: "2026-12-25",
@@ -1702,6 +2022,7 @@
       storySection: "pressing", // 'pressing' | 'story' | 'personnel' | 'tracks' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal' | 'youtube'
       themeMode: "auto", // 'day' | 'night' | 'auto'
+      uxStyle: "classic", // 'classic' | 'hifi' | 'editorial' | 'midnight' | 'crate' | 'swiss' | 'kissa'
       language: "auto", // 'auto' or any ISO client system language code
       langQuery: "",
       pressingVerified: {},
@@ -4393,7 +4714,71 @@
       copyText(shareUrl, state.username ? `Copied @${state.username}'s cross-device link` : "Copied cross-device shelf link");
     }
 
+    const UX_STYLE_STORAGE_KEY = "endgroove_ux_style_v1";
+    const UX_STYLES = [
+      {
+        id: "classic",
+        name: "Classic",
+        subtitle: "Follows Day / Night / Auto",
+        base: "auto",
+        themeColor: null,
+        swatches: ["#0c0c0f", "#f59e0b", "#f4f6f9"]
+      },
+      {
+        id: "hifi",
+        name: "Hi-Fi Hardware",
+        subtitle: "Braun bone & safety orange",
+        base: "day",
+        themeColor: "#f4f1ea",
+        swatches: ["#f4f1ea", "#ff4f00", "#1c1c1e"]
+      },
+      {
+        id: "editorial",
+        name: "Blue Note Editorial",
+        subtitle: "Museum paper & cobalt",
+        base: "day",
+        themeColor: "#faf6ee",
+        swatches: ["#faf6ee", "#1d4ed8", "#1a1714"]
+      },
+      {
+        id: "midnight",
+        name: "Midnight Listening Bar",
+        subtitle: "Obsidian glass & tungsten",
+        base: "night",
+        themeColor: "#08090c",
+        swatches: ["#08090c", "#e8c589", "#1c202a"]
+      },
+      {
+        id: "crate",
+        name: "Record Shop Crate",
+        subtitle: "Kraft paper & crimson",
+        base: "day",
+        themeColor: "#efe6d5",
+        swatches: ["#efe6d5", "#c83e2b", "#26533d"]
+      },
+      {
+        id: "swiss",
+        name: "Swiss Studio Monitor",
+        subtitle: "Pure white & 1px rules",
+        base: "day",
+        themeColor: "#ffffff",
+        swatches: ["#ffffff", "#0a0a0a", "#1d4ed8"]
+      },
+      {
+        id: "kissa",
+        name: "Japanese Jazz Kissa",
+        subtitle: "Smoked walnut & brass",
+        base: "night",
+        themeColor: "#16120e",
+        swatches: ["#16120e", "#c9a25b", "#f0e8d8"]
+      }
+    ];
+    const UX_STYLE_MAP = Object.fromEntries(UX_STYLES.map(s => [s.id, s]));
+
     function resolveIsDayTheme() {
+      const styleDef = UX_STYLE_MAP[state.uxStyle];
+      if (styleDef && styleDef.base === "day") return true;
+      if (styleDef && styleDef.base === "night") return false;
       if (state.themeMode === "day") return true;
       if (state.themeMode === "night") return false;
       try {
@@ -4404,21 +4789,48 @@
     }
 
     function applyTheme() {
+      const activeStyle = UX_STYLE_MAP[state.uxStyle] ? state.uxStyle : "classic";
+      const styleDef = UX_STYLE_MAP[activeStyle];
       const isDay = resolveIsDayTheme();
       document.body.classList.toggle("theme-day", isDay);
+      UX_STYLES.forEach(s => {
+        if (s.id !== "classic") {
+          document.body.classList.toggle(`ux-${s.id}`, activeStyle === s.id);
+        }
+      });
       document.documentElement.style.colorScheme = isDay ? "light" : "dark";
       const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) metaTheme.setAttribute("content", isDay ? "#f4f6f9" : "#0c0c0f");
+      if (metaTheme) {
+        const color = (styleDef && styleDef.themeColor) ? styleDef.themeColor : (isDay ? "#f4f6f9" : "#0c0c0f");
+        metaTheme.setAttribute("content", color);
+      }
     }
 
     function setThemeMode(mode) {
       if (!["day", "night", "auto"].includes(mode)) return;
       state.themeMode = mode;
+      if (state.uxStyle !== "classic") {
+        state.uxStyle = "classic";
+        try {
+          localStorage.setItem(UX_STYLE_STORAGE_KEY, "classic");
+        } catch (e) {}
+      }
       try {
         localStorage.setItem("endgroove_theme_v1", mode);
       } catch (e) {}
       applyTheme();
       showToast(`${t("appearance")}: ${t("theme" + mode[0].toUpperCase() + mode.slice(1))}`);
+      render();
+    }
+
+    function setUxStyle(styleId) {
+      if (!UX_STYLE_MAP[styleId]) return;
+      state.uxStyle = styleId;
+      try {
+        localStorage.setItem(UX_STYLE_STORAGE_KEY, styleId);
+      } catch (e) {}
+      applyTheme();
+      showToast(`Style: ${UX_STYLE_MAP[styleId].name}`);
       render();
     }
 
@@ -4480,6 +4892,8 @@
     try {
       const savedTheme = localStorage.getItem("endgroove_theme_v1");
       if (savedTheme && ["day", "night", "auto"].includes(savedTheme)) state.themeMode = savedTheme;
+      const savedUxStyle = localStorage.getItem(UX_STYLE_STORAGE_KEY);
+      if (savedUxStyle && UX_STYLE_MAP[savedUxStyle]) state.uxStyle = savedUxStyle;
       const savedLang = localStorage.getItem("endgroove_lang_v1");
       if (savedLang) state.language = savedLang;
       if (window.matchMedia) {
@@ -14321,6 +14735,37 @@
                 }).join('')}
               </div>
               <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">${themeHint}</p>
+
+              <!-- UX Style Presets -->
+              <div class="mt-4 pt-3.5 border-t border-zinc-800/80">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
+                  <div class="flex items-center gap-1.5">
+                    <i data-lucide="palette" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span class="ux-style-label text-[11px] font-semibold uppercase tracking-wider text-zinc-300">UX Style</span>
+                  </div>
+                  <span id="settings-ux-style-current" class="text-[10.5px] font-medium text-amber-400">${(UX_STYLE_MAP[state.uxStyle] || UX_STYLE_MAP.classic).name}</span>
+                </div>
+                <div id="settings-ux-style-grid" class="grid grid-cols-2 gap-2">
+                  ${UX_STYLES.map(styleOpt => {
+                    const isActive = (state.uxStyle || "classic") === styleOpt.id;
+                    const spanCls = styleOpt.id === "classic" ? "col-span-2" : "";
+                    return `
+                      <button type="button" data-ux-style="${styleOpt.id}" class="ux-style-btn ${spanCls} ${isActive ? 'ux-style-active border-amber-400/70' : 'border-zinc-800/80'} text-left p-2.5 rounded-xl bg-zinc-950/80 border transition hover:border-zinc-600 flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="flex items-center gap-1">
+                            ${styleOpt.swatches.map(hex => `<span class="w-3 h-3 rounded-full border border-zinc-700/80 shrink-0" style="background:${hex};"></span>`).join('')}
+                          </div>
+                          ${isActive ? `<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>` : ''}
+                        </div>
+                        <div class="min-w-0">
+                          <div class="text-xs font-semibold text-zinc-100 truncate">${styleOpt.name}</div>
+                          <div class="text-[10px] text-zinc-400 leading-tight truncate">${styleOpt.subtitle}</div>
+                        </div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
             </div>
 
             <!-- Font Size Choice -->
@@ -16473,6 +16918,10 @@
 
       document.querySelectorAll(".theme-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => setThemeMode(btn.dataset.themeMode));
+      });
+
+      document.querySelectorAll(".ux-style-btn").forEach(btn => {
+        btn.addEventListener("click", () => setUxStyle(btn.dataset.uxStyle));
       });
 
       document.querySelectorAll(".font-size-btn").forEach(btn => {
