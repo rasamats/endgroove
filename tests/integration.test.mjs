@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.42", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.42-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.43", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.43-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.42"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.43"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.42"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "42"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.43"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "43"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8654,4 +8654,64 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
   assert.equal(evalInApp('document.body.classList.contains("ux-flatdark")'), false);
   assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
   assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
+});
+
+test("138. Redesigned Send Feedback dialog exposes Bug/Idea/Other tabs, What's affected? select, screenshot dropzone, view details preview, and Review report step", async () => {
+  const { evalInApp } = createClientHarness();
+  const { buildFeedbackEmailPayload } = await import("../netlify/functions/feedback.mjs");
+
+  evalInApp(`
+    state.activeTab = "crate";
+    state.uxStyle = "hifi";
+    state.showFeedbackModal = true;
+    state.feedbackType = "bug";
+    state.feedbackAffectedArea = getDefaultFeedbackAffectedArea();
+    state.feedbackIncludeDiagnostics = true;
+    state.feedbackReviewStep = false;
+  `);
+
+  const modalHtml = evalInApp("renderFeedbackModalHtml()");
+  assert.ok(modalHtml.includes("Send feedback"));
+  assert.ok(modalHtml.includes('data-feedback-type="bug"'));
+  assert.ok(modalHtml.includes('data-feedback-type="suggestion"'));
+  assert.ok(modalHtml.includes('data-feedback-type="other"'));
+  assert.ok(modalHtml.includes('id="feedback-affected-select"'));
+  assert.ok(modalHtml.includes("My Shelf &amp; 3D Crates"));
+  assert.ok(modalHtml.includes('id="feedback-screenshot-dropzone"'));
+  assert.ok(modalHtml.includes("Add a screenshot or photo"));
+  assert.ok(modalHtml.includes("Include this view&apos;s details"));
+  assert.ok(modalHtml.includes('id="feedback-view-details-preview"'));
+  assert.ok(modalHtml.includes("Review report"));
+  assert.ok(modalHtml.includes('id="feedback-privacy-note"'));
+
+  // Review step renders summary + attached screenshot + Edit & Send report buttons
+  const reviewHtml = evalInApp(`
+    state.feedbackType = "other";
+    state.feedbackDetailsDraft = "Love the new Hi-Fi Hardware theme!";
+    state.feedbackScreenshotName = "shelf.png";
+    state.feedbackScreenshotDataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    state.feedbackReviewStep = true;
+    renderFeedbackModalHtml();
+  `);
+  assert.ok(reviewHtml.includes('id="feedback-review-card"'));
+  assert.ok(reviewHtml.includes('id="feedback-edit-draft-btn"'));
+  assert.ok(reviewHtml.includes('id="feedback-confirm-send-btn"'));
+  assert.ok(reviewHtml.includes("Love the new Hi-Fi Hardware theme!"));
+
+  // Backend feedback.mjs supports type=other, affectedArea, and validated screenshotDataUrl
+  const payload = buildFeedbackEmailPayload({
+    type: "other",
+    affectedArea: "Settings & Themes",
+    details: "Love the new Hi-Fi Hardware theme!",
+    screenshotName: "shelf.png",
+    screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+    includeDiagnostics: true,
+    diagnostics: { uxStyle: "hifi", activeTab: "settings" }
+  });
+  assert.equal(payload.type, "other");
+  assert.equal(payload.affectedArea, "Settings & Themes");
+  assert.equal(payload.hasScreenshot, true);
+  assert.ok(payload.subject.startsWith("[Endgroove Other]"));
+  assert.ok(payload.text.includes("Affected area: Settings & Themes"));
+  assert.ok(payload.html.includes("data:image/png;base64,iVBORw0KGgo="));
 });
