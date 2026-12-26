@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.41", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.41-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.42", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.42-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.41"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.42"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.41"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "41"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.42"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "42"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8600,7 +8600,7 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
 
   // Verify UX_STYLES registry contains Classic + all 6 mockup styles
   const styleIds = Array.from(evalInApp("UX_STYLES.map(s => s.id)"));
-  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa"]);
+  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa", "turntable", "leather", "flatlight", "flatdark"]);
 
   // Navigate to Settings and verify all 7 style buttons render
   evalInApp('state.activeTab = "settings"; render();');
@@ -8615,7 +8615,9 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
     ["hifi", "#f4f1ea"],
     ["editorial", "#faf6ee"],
     ["crate", "#efe6d5"],
-    ["swiss", "#ffffff"]
+    ["swiss", "#ffffff"],
+    ["turntable", "#dfdcd4"],
+    ["flatlight", "#f7f7f5"]
   ];
   for (const [lightId, expectedColor] of lightExpected) {
     evalInApp(`setUxStyle("${lightId}")`);
@@ -8630,7 +8632,9 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
   // Dark mockup styles (midnight, kissa) disable theme-day + enable their ux-* class + theme-color
   const darkExpected = [
     ["midnight", "#08090c"],
-    ["kissa", "#16120e"]
+    ["kissa", "#16120e"],
+    ["leather", "#271a13"],
+    ["flatdark", "#111113"]
   ];
   for (const [darkId, expectedColor] of darkExpected) {
     evalInApp(`setUxStyle("${darkId}")`);
@@ -8647,7 +8651,7 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
   evalInApp('setThemeMode("day")');
   assert.equal(evalInApp("state.uxStyle"), "classic");
   assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), "classic");
-  assert.equal(evalInApp('document.body.classList.contains("ux-kissa")'), false);
+  assert.equal(evalInApp('document.body.classList.contains("ux-flatdark")'), false);
   assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
   assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
 });
