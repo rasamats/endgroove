@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.44", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.44-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.45", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.45-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.44"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.45"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.44"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "44"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.45"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "45"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8600,7 +8600,7 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
 
   // Verify UX_STYLES registry contains Classic + all 6 mockup styles
   const styleIds = Array.from(evalInApp("UX_STYLES.map(s => s.id)"));
-  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa", "turntable", "leather", "flatlight", "flatdark"]);
+  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa", "turntable", "leather", "flatlight", "flatdark", "linn", "technics", "vpi", "yamaha", "pioneer", "marantz", "thorens"]);
 
   // Navigate to Settings and verify all 7 style buttons render
   evalInApp('state.activeTab = "settings"; render();');
@@ -8722,4 +8722,211 @@ test("138. Redesigned Send Feedback dialog exposes Bug/Idea/Other tabs, What's a
   assert.ok(payload.subject.startsWith("[Endgroove Other]"));
   assert.ok(payload.text.includes("Affected area: Settings & Themes"));
   assert.ok(payload.html.includes("data:image/png;base64,iVBORw0KGgo="));
+});
+
+test("139. Streaming track play auto-resolves direct playable URLs across all 4 platforms and clearly flags missing tracks", async () => {
+  // 1. Test stream-resolve.mjs directly for keyless Spotify/Tidal/YouTube Odesli + Apple + Not Found
+  const { default: resolveHandler } = await import(path.join(ROOT, "netlify/functions/stream-resolve.mjs"));
+  const origFetch = globalThis.fetch;
+  const origSpId = process.env.SPOTIFY_CLIENT_ID;
+  const origSpSec = process.env.SPOTIFY_CLIENT_SECRET;
+  const origTdId = process.env.TIDAL_CLIENT_ID;
+  const origTdSec = process.env.TIDAL_CLIENT_SECRET;
+  delete process.env.SPOTIFY_CLIENT_ID;
+  delete process.env.SPOTIFY_CLIENT_SECRET;
+  delete process.env.TIDAL_CLIENT_ID;
+  delete process.env.TIDAL_CLIENT_SECRET;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("itunes.apple.com/search")) {
+      if (u.includes("Obscure%20Vinyl%20Only")) {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        results: [{
+          trackName: "So What",
+          artistName: "Miles Davis",
+          collectionName: "Kind of Blue",
+          trackViewUrl: "https://music.apple.com/us/album/so-what/268443092?i=268443097",
+          collectionViewUrl: "https://music.apple.com/us/album/kind-of-blue/268443092"
+        }]
+      }), { status: 200 });
+    }
+    if (u.includes("api.song.link/v1-alpha.1/links")) {
+      return new Response(JSON.stringify({
+        linksByPlatform: {
+          spotify: { url: "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq" },
+          tidal: { url: "https://listen.tidal.com/track/12345678" },
+          youtube: { url: "https://www.youtube.com/watch?v=ylXk1LBvIqU" }
+        }
+      }), { status: 200 });
+    }
+    if (u.includes("www.youtube.com/results")) {
+      return new Response("<html><body>no matching videos</body></html>", { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  };
+
+  try {
+    // Spotify keyless -> ?go=1
+    const spRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "spotify", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const spData = await spRes.json();
+    assert.equal(spData.ok, true);
+    assert.equal(spData.found, true);
+    assert.equal(spData.trackUrl, "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq?go=1");
+
+    // Tidal keyless -> /u universal play link
+    const tdRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "tidal", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const tdData = await tdRes.json();
+    assert.equal(tdData.ok, true);
+    assert.equal(tdData.found, true);
+    assert.equal(tdData.trackUrl, "https://tidal.com/track/12345678/u");
+
+    // YouTube -> direct watch?v= link
+    const ytRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "youtube", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const ytData = await ytRes.json();
+    assert.equal(ytData.ok, true);
+    assert.equal(ytData.found, true);
+    assert.equal(ytData.trackUrl, "https://www.youtube.com/watch?v=ylXk1LBvIqU");
+
+    // Missing track -> found: false + missingTracks
+    const nfRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "spotify", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "Obscure Vinyl Only" })
+    }));
+    const nfData = await nfRes.json();
+    assert.equal(nfData.ok, true);
+    assert.equal(nfData.found, false);
+    assert.equal(nfData.trackUrl, "");
+    assert.ok(nfData.missingTracks.includes("obscure vinyl only"));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origSpId !== undefined) process.env.SPOTIFY_CLIENT_ID = origSpId;
+    if (origSpSec !== undefined) process.env.SPOTIFY_CLIENT_SECRET = origSpSec;
+    if (origTdId !== undefined) process.env.TIDAL_CLIENT_ID = origTdId;
+    if (origTdSec !== undefined) process.env.TIDAL_CLIENT_SECRET = origTdSec;
+  }
+
+  // 2. Client playTrackOnService auto-opens resolved song AND renders clear Not Found banner when missing
+  const { evalInApp } = createClientHarness({
+    seedTestFixtures: true,
+    fetchHandler: async (url, options) => {
+      if (url === "/.netlify/functions/stream-resolve") {
+        const body = JSON.parse(options.body);
+        if (body.trackTitle === "So What" && body.service === "youtube") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              service: "youtube",
+              found: true,
+              trackUrl: "https://www.youtube.com/watch?v=ylXk1LBvIqU",
+              tracks: { "so what": "https://www.youtube.com/watch?v=ylXk1LBvIqU" },
+              missingTracks: []
+            })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            service: body.service,
+            found: false,
+            trackUrl: "",
+            tracks: {},
+            missingTracks: [body.trackTitle.toLowerCase()]
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    }
+  });
+
+  evalInApp(`
+    window.__openedUrls = [];
+    window.open = (u) => { window.__openedUrls.push(u); return {}; };
+    state.selectedAlbumId = "kind-of-blue";
+    state.activeTab = "story";
+    state.storySection = "tracks";
+    state.streamingService = "youtube";
+  `);
+
+  await evalInApp(`playTrackOnService("kind-of-blue", "So What")`);
+  const opened = Array.from(evalInApp("window.__openedUrls"));
+  assert.equal(opened[0], "https://www.youtube.com/watch?v=ylXk1LBvIqU", "YouTube track must auto-open direct watch URL");
+
+  // Now tap a missing track on Tidal and verify clear inline notice & row badge
+  evalInApp(`
+    state.streamingService = "tidal";
+    ALBUMS["kind-of-blue"].tracks.push({ side: "B4", title: "Vinyl Only Bonus", length: "4:12" });
+  `);
+  await evalInApp(`playTrackOnService("kind-of-blue", "Vinyl Only Bonus")`);
+  const trackHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(trackHtml.includes('id="track-not-found-banner"'), "Missing track must display inline Not Found banner");
+  assert.ok(trackHtml.includes("wasn&apos;t found on Tidal"), "Not Found banner must clearly name the chosen platform");
+  assert.ok(trackHtml.includes("Not on Tidal"), "Track row must show Not on Tidal badge");
+  assert.ok(trackHtml.includes('data-try-service="youtube"'), "Not Found banner must offer one-tap switch to other platforms");
+});
+
+test("140. Classic turntable & hi-fi deck skeuomorphic themes activate bold metal knobs, VU/Volt meters, and deck badges", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+  `);
+
+  // Verify the persistent skeuomorphic analog deck console markup exists in index.html
+  assert.ok(INDEX_HTML.includes('id="skeuo-deck-console"'), "Analog deck console container exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-knob-vol"'), "Machined metal GAIN knob exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-knob-bias"'), "Machined metal BIAS knob exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-vu-needle"'), "Analog VU meter needle exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-volt-needle"'), "Analog Volt meter needle exists");
+
+  const deckThemes = [
+    ["linn", "LINN SONDEK LP12", false],
+    ["technics", "TECHNICS SL-1200", true],
+    ["vpi", "VPI CLASSIC", false],
+    ["yamaha", "YAMAHA CA-2010", true],
+    ["pioneer", "PIONEER SX-1980", true],
+    ["marantz", "MARANTZ 2270", false],
+    ["thorens", "THORENS TD-124", true]
+  ];
+
+  for (const [id, badge, isDay] of deckThemes) {
+    evalInApp(`setUxStyle("${id}")`);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), true, `${id} enables ux-skeuo`);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${id}")`), true, `${id} enables ux-${id}`);
+    assert.equal(evalInApp(`document.body.classList.contains("theme-day")`), isDay, `${id} day/night base matches`);
+    assert.equal(evalInApp(`UX_STYLE_MAP["${id}"].deckBadge`), badge, `${id} exposes exact deck nameplate`);
+  }
+
+  // Switching to a non-skeuo theme removes ux-skeuo
+  evalInApp(`setUxStyle("flatdark")`);
+  assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), false, "flatdark clears ux-skeuo");
 });

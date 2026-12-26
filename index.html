@@ -1306,6 +1306,497 @@
       background: rgba(45, 212, 191, 0.14) !important;
       border-radius: 12px !important;
     }
+
+    /* ---------------------------------------------------------------------- */
+    /* Bold Skeuomorphic Hardware Controls (Metal Knobs, VU/Volt Meters, LEDs)*/
+    /* ---------------------------------------------------------------------- */
+    #skeuo-deck-console {
+      display: none;
+    }
+    body.ux-skeuo #skeuo-deck-console {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--skeuo-console-bg, linear-gradient(180deg, #32302d 0%, #1d1c1a 100%));
+      border-bottom: 2px solid var(--skeuo-console-border, #12110f);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(0,0,0,0.38);
+      position: relative;
+      z-index: 25;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    body.ux-skeuo .skeuo-knob-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    body.ux-skeuo .skeuo-knob {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 2px solid var(--skeuo-knob-rim, #55524c);
+      background:
+        radial-gradient(circle at 32% 28%, rgba(255,255,255,0.65) 0%, transparent 45%),
+        conic-gradient(from 0deg, #b8b6b0, #e8e6e0, #8a8882, #d8d6d0, #787670, #e2e0da, #b8b6b0);
+      box-shadow:
+        0 4px 8px rgba(0,0,0,0.52),
+        inset 0 1px 2px rgba(255,255,255,0.8),
+        inset 0 -2px 4px rgba(0,0,0,0.42),
+        0 0 0 2px rgba(0,0,0,0.32);
+      position: relative;
+      cursor: pointer;
+      padding: 0;
+      transform: rotate(var(--knob-angle, -24deg));
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease;
+    }
+    body.ux-skeuo .skeuo-knob::before {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, var(--skeuo-knob-face-hi, #f0eee8) 0%, var(--skeuo-knob-face-lo, #9b9992) 100%);
+      box-shadow: inset 0 1px 1px rgba(255,255,255,0.7), inset 0 -1px 2px rgba(0,0,0,0.4);
+    }
+    body.ux-skeuo .skeuo-knob::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      left: 50%;
+      width: 2.5px;
+      height: 11px;
+      margin-left: -1.25px;
+      border-radius: 2px;
+      background: var(--skeuo-knob-notch, #1b1a18);
+      box-shadow: 0 0 2px rgba(255,255,255,0.35);
+      z-index: 2;
+    }
+    body.ux-skeuo .skeuo-knob:active {
+      box-shadow: 0 2px 4px rgba(0,0,0,0.55), inset 0 2px 4px rgba(0,0,0,0.45);
+    }
+    body.ux-skeuo .skeuo-knob-label {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--skeuo-plate-muted, #c8c2b6);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1;
+    }
+    body.ux-skeuo .skeuo-meters-center {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    body.ux-skeuo .skeuo-plate-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+    }
+    body.ux-skeuo .skeuo-led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--skeuo-led-color, #ff4522);
+      box-shadow: 0 0 8px var(--skeuo-led-color, #ff4522), inset 0 1px 1px rgba(255,255,255,0.7);
+      flex-shrink: 0;
+    }
+    body.ux-skeuo .skeuo-plate-title {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--skeuo-plate-fg, #f4efe4);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    body.ux-skeuo .skeuo-plate-spec {
+      font-size: 8px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--skeuo-plate-muted, #bfb8ab);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
+    body.ux-skeuo .skeuo-meters-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+    }
+    body.ux-skeuo .skeuo-meter-housing {
+      flex: 1;
+      max-width: 112px;
+      height: 36px;
+      border-radius: 5px;
+      background: var(--skeuo-meter-bg, linear-gradient(180deg, #fff2c6 0%, #f1d489 100%));
+      border: 2px solid var(--skeuo-meter-bezel, #262421);
+      box-shadow:
+        inset 0 2px 6px rgba(0,0,0,0.45),
+        inset 0 -1px 2px rgba(255,255,255,0.28),
+        0 1px 0 rgba(255,255,255,0.22);
+      position: relative;
+      overflow: hidden;
+    }
+    body.ux-skeuo .skeuo-meter-housing::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(155deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.06) 40%, transparent 46%);
+      pointer-events: none;
+    }
+    body.ux-skeuo .skeuo-meter-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    body.ux-skeuo .skeuo-meter-tick {
+      stroke: var(--skeuo-meter-ink, #231f1a);
+    }
+    body.ux-skeuo .skeuo-meter-peak {
+      stroke: var(--skeuo-meter-peak, #d92d20);
+    }
+    body.ux-skeuo .skeuo-meter-txt {
+      fill: var(--skeuo-meter-ink, #231f1a);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+    }
+    body.ux-skeuo .skeuo-needle {
+      stroke: var(--skeuo-needle-color, #1a1816);
+      transform-origin: 50px 44px;
+      transform: rotate(var(--needle-deg, 8deg));
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.ux-skeuo button:not(.tab-btn):not(.skeuo-knob) {
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 2px 4px rgba(0,0,0,0.28);
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    body.ux-skeuo button:not(.tab-btn):not(.skeuo-knob):active {
+      transform: translateY(1.5px);
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.34);
+    }
+    body.ux-skeuo :is(input, textarea, select) {
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.24), 0 1px 0 rgba(255,255,255,0.3) !important;
+    }
+    body.ux-skeuo .phone-shell > nav.glass-bar {
+      gap: 6px;
+      padding: 8px 10px max(14px, env(safe-area-inset-bottom)) !important;
+    }
+    body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn {
+      border-radius: 7px !important;
+      padding: 7px 2px !important;
+      position: relative;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 2px 4px rgba(0,0,0,0.28);
+    }
+    body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--skeuo-led-color, #ff6a00);
+      box-shadow: 0 0 7px var(--skeuo-led-color, #ff6a00);
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 11. Linn Sondek LP12 (Fluted Walnut Plinth, Brushed Steel & Red Rocker)*/
+    /* ---------------------------------------------------------------------- */
+    body.ux-linn {
+      --ux-outer-bg: radial-gradient(circle at 50% 0%, #4b311f 0%, #140d09 78%);
+      --ux-page: repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 3px), linear-gradient(180deg, #211f1d 0%, #151412 100%);
+      --ux-panel: linear-gradient(180deg, #2e2b27 0%, #22201d 100%);
+      --ux-subtle: linear-gradient(180deg, #171513 0%, #1e1c19 100%);
+      --ux-fg: #f3efe6;
+      --ux-muted: #b2aba0;
+      --ux-line: #4d463c;
+      --ux-accent: #e53935;
+      --ux-primary: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      --ux-on-primary: #ffffff;
+      --ux-seg-active-bg: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      --ux-seg-active-fg: #ffffff;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 6px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 6px 16px rgba(0,0,0,0.48);
+      --ux-shell-border: #6f4528;
+      --skeuo-console-bg: linear-gradient(180deg, #3a3835 0%, #242220 100%);
+      --skeuo-console-border: #6f4528;
+      --skeuo-led-color: #ff3b30;
+      --skeuo-meter-bg: linear-gradient(180deg, #ffe7a8 0%, #e4b85e 100%);
+      --skeuo-meter-ink: #241c12;
+      --skeuo-knob-face-hi: #484542;
+      --skeuo-knob-face-lo: #1b1a19;
+      --skeuo-knob-notch: #ff453a;
+    }
+    @media (min-width: 640px) {
+      body.ux-linn .phone-shell {
+        border-left-width: 14px !important;
+        border-right-width: 14px !important;
+        border-color: #6f4528 !important;
+      }
+    }
+    body.ux-linn .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #2b2926 0%, #181715 100%) !important;
+      border-top: 2px solid #6f4528 !important;
+    }
+    body.ux-linn .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #383531 0%, #242220 100%);
+      border: 1px solid #4c4842;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 12. Technics SL-1200 (Die-Cast Silver Deck, Pitch Fader & Strobe LED)  */
+    /* ---------------------------------------------------------------------- */
+    body.ux-technics {
+      --ux-outer-bg: linear-gradient(180deg, #8b9097 0%, #5a5f66 100%);
+      --ux-page: repeating-linear-gradient(90deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 2px), linear-gradient(180deg, #d7dade 0%, #bfc4ca 100%);
+      --ux-panel: linear-gradient(180deg, #eef0f2 0%, #d4d8dd 100%);
+      --ux-subtle: linear-gradient(180deg, #b8bec5 0%, #cad0d6 100%);
+      --ux-fg: #14171c;
+      --ux-muted: #454b54;
+      --ux-line: #858c96;
+      --ux-accent: #e11d48;
+      --ux-primary: linear-gradient(180deg, #272b33 0%, #111318 100%);
+      --ux-on-primary: #f8fafc;
+      --ux-seg-active-bg: linear-gradient(180deg, #272b33 0%, #111318 100%);
+      --ux-seg-active-fg: #ffffff;
+      --ux-radius-card: 8px;
+      --ux-radius-ctrl: 5px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.92), 0 3px 8px rgba(0,0,0,0.22);
+      --ux-shell-border: #3a3f47;
+      --skeuo-console-bg: linear-gradient(180deg, #2d3138 0%, #1b1e23 100%);
+      --skeuo-console-border: #5a6069;
+      --skeuo-led-color: #ff2d55;
+      --skeuo-meter-bg: linear-gradient(180deg, #d8ecff 0%, #9ac7f5 100%);
+      --skeuo-meter-ink: #0f1c2e;
+      --skeuo-meter-peak: #e11d48;
+      --skeuo-needle-color: #e11d48;
+    }
+    body.ux-technics .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #cfd4da 0%, #b0b6be 100%) !important;
+      border-top: 2px solid #727982 !important;
+    }
+    body.ux-technics .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #eef0f3 0%, #cfd4da 100%);
+      border: 1px solid #7d848e;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 13. VPI Classic (Piano Black & Walnut Plinth, Machined Steel & Brass)  */
+    /* ---------------------------------------------------------------------- */
+    body.ux-vpi {
+      --ux-outer-bg: radial-gradient(circle at 50% 0%, #3d2817 0%, #090807 72%);
+      --ux-page: linear-gradient(180deg, #161412 0%, #0d0c0b 100%);
+      --ux-panel: linear-gradient(180deg, #24211e 0%, #191715 100%);
+      --ux-subtle: linear-gradient(180deg, #11100e 0%, #1a1816 100%);
+      --ux-fg: #f7f3eb;
+      --ux-muted: #aba295;
+      --ux-line: #544736;
+      --ux-accent: #d4a654;
+      --ux-primary: linear-gradient(180deg, #e2b866 0%, #b08232 100%);
+      --ux-on-primary: #14110c;
+      --ux-seg-active-bg: linear-gradient(180deg, #e2b866 0%, #b08232 100%);
+      --ux-seg-active-fg: #14110c;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 6px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,232,190,0.16), 0 8px 20px rgba(0,0,0,0.6);
+      --ux-shell-border: #78522d;
+      --skeuo-console-bg: linear-gradient(180deg, #272420 0%, #141210 100%);
+      --skeuo-console-border: #8a6436;
+      --skeuo-led-color: #f59e0b;
+      --skeuo-meter-bg: linear-gradient(180deg, #ffecb8 0%, #d9a74a 100%);
+      --skeuo-meter-ink: #1e160a;
+      --skeuo-knob-face-hi: #f5f5f5;
+      --skeuo-knob-face-lo: #8d8d8d;
+    }
+    body.ux-vpi .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #221f1c 0%, #11100e 100%) !important;
+      border-top: 2px solid #78522d !important;
+    }
+    body.ux-vpi .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #302c28 0%, #1c1a17 100%);
+      border: 1px solid #4e4234;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 14. Yamaha CA-2010 (Natural Sound Silver Aluminum & White VU Meters)   */
+    /* ---------------------------------------------------------------------- */
+    body.ux-yamaha {
+      --ux-outer-bg: linear-gradient(180deg, #c6c9c4 0%, #9da19b 100%);
+      --ux-page: repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 2px), linear-gradient(180deg, #eaebe8 0%, #d4d6d1 100%);
+      --ux-panel: linear-gradient(180deg, #f8f9f7 0%, #e3e5e0 100%);
+      --ux-subtle: linear-gradient(180deg, #caccc7 0%, #dadcd7 100%);
+      --ux-fg: #181a18;
+      --ux-muted: #50544f;
+      --ux-line: #9a9e97;
+      --ux-accent: #e05a1b;
+      --ux-primary: linear-gradient(180deg, #2a2d2a 0%, #141614 100%);
+      --ux-on-primary: #f8f9f7;
+      --ux-seg-active-bg: linear-gradient(180deg, #2a2d2a 0%, #141614 100%);
+      --ux-seg-active-fg: #ffffff;
+      --ux-radius-card: 6px;
+      --ux-radius-ctrl: 4px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 2px 6px rgba(0,0,0,0.16);
+      --ux-shell-border: #8d918a;
+      --skeuo-console-bg: linear-gradient(180deg, #e8eae6 0%, #cccfc9 100%);
+      --skeuo-console-border: #8e928b;
+      --skeuo-plate-fg: #1c1e1c;
+      --skeuo-plate-muted: #4b4f4a;
+      --skeuo-led-color: #e05a1b;
+      --skeuo-meter-bg: linear-gradient(180deg, #ffffff 0%, #f1f1ec 100%);
+      --skeuo-meter-ink: #171717;
+      --skeuo-meter-peak: #e05a1b;
+    }
+    body.ux-yamaha .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #e2e4e0 0%, #c6c9c3 100%) !important;
+      border-top: 2px solid #969a93 !important;
+    }
+    body.ux-yamaha .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #f9faf8 0%, #dde0da 100%);
+      border: 1px solid #969a93;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 15. Pioneer SX-1980 (Champagne Silver, Walnut & Warm Amber Meters)     */
+    /* ---------------------------------------------------------------------- */
+    body.ux-pioneer {
+      --ux-outer-bg: linear-gradient(180deg, #8b6848 0%, #4d3521 100%);
+      --ux-page: repeating-linear-gradient(90deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 3px), linear-gradient(180deg, #e2ddd2 0%, #cac4b7 100%);
+      --ux-panel: linear-gradient(180deg, #f5f2ea 0%, #e0dad0 100%);
+      --ux-subtle: linear-gradient(180deg, #c4beb0 0%, #d4cec2 100%);
+      --ux-fg: #1f1c17;
+      --ux-muted: #564f45;
+      --ux-line: #948b7c;
+      --ux-accent: #c96c14;
+      --ux-primary: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+      --ux-on-primary: #1a150e;
+      --ux-seg-active-bg: linear-gradient(180deg, #332c24 0%, #1c1813 100%);
+      --ux-seg-active-fg: #fde6b0;
+      --ux-radius-card: 8px;
+      --ux-radius-ctrl: 5px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.92), 0 3px 7px rgba(0,0,0,0.2);
+      --ux-shell-border: #6e4523;
+      --skeuo-console-bg: linear-gradient(180deg, #dcd6c9 0%, #bdb6a7 100%);
+      --skeuo-console-border: #7a522e;
+      --skeuo-plate-fg: #211d17;
+      --skeuo-plate-muted: #4f483e;
+      --skeuo-led-color: #f59e0b;
+      --skeuo-meter-bg: linear-gradient(180deg, #fff1c2 0%, #f0c064 100%);
+      --skeuo-meter-ink: #241b0e;
+    }
+    @media (min-width: 640px) {
+      body.ux-pioneer .phone-shell {
+        border-left-width: 12px !important;
+        border-right-width: 12px !important;
+        border-color: #6e4523 !important;
+      }
+    }
+    body.ux-pioneer .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #dbd5c8 0%, #bfb8a9 100%) !important;
+      border-top: 2px solid #8a8274 !important;
+    }
+    body.ux-pioneer .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #f4f0e6 0%, #d8d1c2 100%);
+      border: 1px solid #8c8475;
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 16. Marantz 2270 (Iconic Gyro-Touch Cyan-Blue Dial & Champagne Metal)  */
+    /* ---------------------------------------------------------------------- */
+    body.ux-marantz {
+      --ux-outer-bg: radial-gradient(circle at 50% 0%, #16304c 0%, #070b12 75%);
+      --ux-page: linear-gradient(180deg, #111824 0%, #0a0f17 100%);
+      --ux-panel: linear-gradient(180deg, #1a2434 0%, #121a26 100%);
+      --ux-subtle: linear-gradient(180deg, #0c121b 0%, #141d2b 100%);
+      --ux-fg: #eef7ff;
+      --ux-muted: #8cb2d4;
+      --ux-line: rgba(56, 189, 248, 0.34);
+      --ux-accent: #38bdf8;
+      --ux-primary: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      --ux-on-primary: #06131f;
+      --ux-seg-active-bg: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      --ux-seg-active-fg: #06131f;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 6px;
+      --ux-card-shadow: inset 0 1px 0 rgba(125,211,252,0.18), 0 6px 18px rgba(0,0,0,0.55);
+      --ux-shell-border: #8a7e6a;
+      --skeuo-console-bg: linear-gradient(180deg, #1c2430 0%, #0d131d 100%);
+      --skeuo-console-border: #38bdf8;
+      --skeuo-plate-fg: #7dd3fc;
+      --skeuo-plate-muted: #bae6fd;
+      --skeuo-led-color: #ef4444;
+      --skeuo-meter-bg: linear-gradient(180deg, #0d4a7a 0%, #072947 100%);
+      --skeuo-meter-bezel: #6a6357;
+      --skeuo-meter-ink: #7dd3fc;
+      --skeuo-meter-peak: #fb7185;
+      --skeuo-needle-color: #f43f5e;
+    }
+    body.ux-marantz .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #192231 0%, #0c111a 100%) !important;
+      border-top: 2px solid rgba(56, 189, 248, 0.45) !important;
+    }
+    body.ux-marantz .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #223044 0%, #141d2b 100%);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 17. Thorens TD-124 (Swiss Ivory Cast-Iron Enamel, Teak & Red Dial)     */
+    /* ---------------------------------------------------------------------- */
+    body.ux-thorens {
+      --ux-outer-bg: linear-gradient(180deg, #7c5432 0%, #442b17 100%);
+      --ux-page: linear-gradient(180deg, #efe9da 0%, #dfd6c1 100%);
+      --ux-panel: linear-gradient(180deg, #faf6ec 0%, #eae1ce 100%);
+      --ux-subtle: linear-gradient(180deg, #d5cbb5 0%, #e4dcc9 100%);
+      --ux-fg: #221d17;
+      --ux-muted: #5c5347;
+      --ux-line: #a69882;
+      --ux-accent: #c42828;
+      --ux-primary: linear-gradient(180deg, #d93636 0%, #a51c1c 100%);
+      --ux-on-primary: #fffdf8;
+      --ux-seg-active-bg: linear-gradient(180deg, #2b251f 0%, #171310 100%);
+      --ux-seg-active-fg: #faf4e6;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 6px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.92), 0 3px 8px rgba(0,0,0,0.18);
+      --ux-shell-border: #7a4f2b;
+      --skeuo-console-bg: linear-gradient(180deg, #e7e0ce 0%, #cfc5ae 100%);
+      --skeuo-console-border: #7a4f2b;
+      --skeuo-plate-fg: #231d16;
+      --skeuo-plate-muted: #5b5145;
+      --skeuo-led-color: #d93636;
+      --skeuo-meter-bg: linear-gradient(180deg, #fff6db 0%, #e7d29c 100%);
+      --skeuo-meter-ink: #241c13;
+      --skeuo-meter-peak: #c42828;
+      --skeuo-needle-color: #c42828;
+    }
+    @media (min-width: 640px) {
+      body.ux-thorens .phone-shell {
+        border-left-width: 12px !important;
+        border-right-width: 12px !important;
+        border-color: #7a4f2b !important;
+      }
+    }
+    body.ux-thorens .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #e6decb 0%, #cdc2aa 100%) !important;
+      border-top: 2px solid #9d8e77 !important;
+    }
+    body.ux-thorens .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #faf6ec 0%, #e3d9c3 100%);
+      border: 1px solid #a2947d;
+    }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -1323,6 +1814,59 @@
         <i data-lucide="signal" class="w-3.5 h-3.5"></i>
         <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
         <i data-lucide="battery-full" class="w-4 h-4"></i>
+      </div>
+    </div>
+
+    <!-- Skeuomorphic Analog Deck Console (Metal Knobs + Dual VU / Volt Meters — shown only on skeuomorphic deck themes) -->
+    <div id="skeuo-deck-console" aria-label="Analog Hi-Fi Deck Controls">
+      <div class="skeuo-knob-wrap">
+        <button type="button" id="skeuo-knob-vol" class="skeuo-knob" title="Turn RPM / Gain knob" aria-label="RPM and Gain rotary knob"></button>
+        <span class="skeuo-knob-label">GAIN</span>
+      </div>
+      <div class="skeuo-meters-center">
+        <div class="skeuo-plate-row">
+          <span id="skeuo-power-led" class="skeuo-led"></span>
+          <span id="skeuo-deck-badge" class="skeuo-plate-title">ANALOG DECK</span>
+          <span id="skeuo-deck-readout" class="skeuo-plate-spec">33⅓ RPM · 12.0V</span>
+        </div>
+        <div class="skeuo-meters-row">
+          <div class="skeuo-meter-housing" title="Analog VU Level Meter">
+            <svg class="skeuo-meter-svg" viewBox="0 0 100 44" aria-hidden="true">
+              <path d="M 14 36 A 38 38 0 0 1 68 12" fill="none" class="skeuo-meter-tick" stroke-width="1.3" opacity="0.85"/>
+              <path d="M 68 12 A 38 38 0 0 1 86 36" fill="none" class="skeuo-meter-peak" stroke-width="2.2"/>
+              <line x1="20" y1="31" x2="24" y2="34" class="skeuo-meter-tick" stroke-width="1.2"/>
+              <line x1="34" y1="19" x2="36" y2="23" class="skeuo-meter-tick" stroke-width="1.2"/>
+              <line x1="50" y1="13" x2="50" y2="18" class="skeuo-meter-tick" stroke-width="1.4"/>
+              <line x1="66" y1="17" x2="64" y2="22" class="skeuo-meter-peak" stroke-width="1.4"/>
+              <line x1="79" y1="28" x2="75" y2="31" class="skeuo-meter-peak" stroke-width="1.4"/>
+              <text x="15" y="13" font-size="6.5" class="skeuo-meter-txt">VU</text>
+              <text x="45" y="10" font-size="5.5" class="skeuo-meter-txt">0</text>
+              <text x="76" y="13" font-size="5.5" class="skeuo-meter-txt" opacity="0.85">+3</text>
+              <line id="skeuo-vu-needle" class="skeuo-needle" x1="50" y1="44" x2="50" y2="10" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="50" cy="43" r="4.2" fill="#23211e"/>
+            </svg>
+          </div>
+          <div class="skeuo-meter-housing" title="Analog Volt / Bias Meter">
+            <svg class="skeuo-meter-svg" viewBox="0 0 100 44" aria-hidden="true">
+              <path d="M 14 36 A 38 38 0 0 1 70 13" fill="none" class="skeuo-meter-tick" stroke-width="1.3" opacity="0.85"/>
+              <path d="M 70 13 A 38 38 0 0 1 86 36" fill="none" class="skeuo-meter-peak" stroke-width="2.2"/>
+              <line x1="20" y1="31" x2="24" y2="34" class="skeuo-meter-tick" stroke-width="1.2"/>
+              <line x1="35" y1="19" x2="37" y2="23" class="skeuo-meter-tick" stroke-width="1.2"/>
+              <line x1="50" y1="13" x2="50" y2="18" class="skeuo-meter-tick" stroke-width="1.4"/>
+              <line x1="66" y1="17" x2="64" y2="22" class="skeuo-meter-tick" stroke-width="1.3"/>
+              <line x1="79" y1="28" x2="75" y2="31" class="skeuo-meter-peak" stroke-width="1.4"/>
+              <text x="12" y="13" font-size="6.2" class="skeuo-meter-txt">VOLT</text>
+              <text x="44" y="10" font-size="5.5" class="skeuo-meter-txt">12V</text>
+              <text x="74" y="13" font-size="5.5" class="skeuo-meter-txt" opacity="0.85">16V</text>
+              <line id="skeuo-volt-needle" class="skeuo-needle" x1="50" y1="44" x2="50" y2="10" stroke-width="1.6" stroke-linecap="round" style="--needle-deg:14deg;"/>
+              <circle cx="50" cy="43" r="4.2" fill="#23211e"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="skeuo-knob-wrap">
+        <button type="button" id="skeuo-knob-bias" class="skeuo-knob" title="Turn Bias / Volt knob" aria-label="Bias and Voltage rotary knob" style="--knob-angle:22deg;"></button>
+        <span class="skeuo-knob-label">BIAS</span>
       </div>
     </div>
 
@@ -1386,7 +1930,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.44";
+    const APP_VERSION = "0.1.45";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1401,6 +1945,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.45",
+        date: "2026-12-26",
+        notes: [
+          "Instant streaming track playback: tapping any track automatically resolves and opens the direct playable song URL across Apple Music, Spotify, Tidal, and YouTube (with keyless cross-platform resolution), and clearly notifies you with switch-platform options when a track isn't in that platform's catalog",
+          "Added 7 iconic classic turntable & hi-fi deck skeuomorphic themes (Linn Sondek LP12, Technics SL-1200, VPI Classic, Yamaha CA-2010, Pioneer SX-1980, Marantz 2270, Thorens TD-124) plus a bold tactile analog deck console with interactive machined metal knobs, glowing LEDs, and dual VU / Volt meters"
+        ]
+      },
       {
         version: "0.1.44",
         date: "2026-12-26",
@@ -2312,6 +2864,11 @@
       shareModal: null, // { albumId, note, url, shareId, loading, copied, igGenerating, igNotice, postingToFeed }
       storySection: "pressing", // 'pressing' | 'story' | 'personnel' | 'tracks' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal' | 'youtube'
+      resolvingTrackKey: null, // `${albumId}::${normKey(title)}` while resolving direct play URL
+      trackNotFoundNotice: null, // { albumId, trackTitle, service }
+      trackPendingOpen: null, // { albumId, trackTitle, service, url } fallback if popup blocked
+      skeuoRpm: "33⅓",
+      skeuoVolts: "12.0V",
       themeMode: "auto", // 'day' | 'night' | 'auto'
       uxStyle: "classic", // 'classic' | 'hifi' | 'editorial' | 'midnight' | 'crate' | 'swiss' | 'kissa'
       language: "auto", // 'auto' or any ISO client system language code
@@ -5169,16 +5726,20 @@
       {
         id: "turntable",
         name: "Analog Turntable",
-        subtitle: "Skeuomorphic metal deck & 3D buttons",
+        subtitle: "Metal knobs, VU/Volt meters & 3D deck",
         base: "day",
+        skeuo: true,
+        deckBadge: "ANALOG DECK",
         themeColor: "#dfdcd4",
         swatches: ["#dfdcd4", "#c96f0a", "#3c3a36"]
       },
       {
         id: "leather",
         name: "Saddle Leather Lounge",
-        subtitle: "Skeuomorphic stitched leather hide",
+        subtitle: "Stitched leather, brass knobs & meters",
         base: "night",
+        skeuo: true,
+        deckBadge: "SADDLE LOUNGE",
         themeColor: "#271a13",
         swatches: ["#271a13", "#e0ad68", "#f4e9d8"]
       },
@@ -5197,6 +5758,76 @@
         base: "night",
         themeColor: "#111113",
         swatches: ["#111113", "#1a1a1e", "#2dd4bf"]
+      },
+      {
+        id: "linn",
+        name: "Linn Sondek LP12",
+        subtitle: "Fluted walnut plinth, steel & red switch",
+        base: "night",
+        skeuo: true,
+        deckBadge: "LINN SONDEK LP12",
+        themeColor: "#211f1d",
+        swatches: ["#6f4528", "#211f1d", "#e53935"]
+      },
+      {
+        id: "technics",
+        name: "Technics SL-1200",
+        subtitle: "Die-cast silver deck, strobe & meters",
+        base: "day",
+        skeuo: true,
+        deckBadge: "TECHNICS SL-1200",
+        themeColor: "#d7dade",
+        swatches: ["#d7dade", "#14171c", "#e11d48"]
+      },
+      {
+        id: "vpi",
+        name: "VPI Classic",
+        subtitle: "Piano black, machined steel & brass VU",
+        base: "night",
+        skeuo: true,
+        deckBadge: "VPI CLASSIC",
+        themeColor: "#161412",
+        swatches: ["#161412", "#78522d", "#d4a654"]
+      },
+      {
+        id: "yamaha",
+        name: "Yamaha CA-2010",
+        subtitle: "Natural Sound silver & white VU meters",
+        base: "day",
+        skeuo: true,
+        deckBadge: "YAMAHA CA-2010",
+        themeColor: "#eaebe8",
+        swatches: ["#eaebe8", "#ffffff", "#e05a1b"]
+      },
+      {
+        id: "pioneer",
+        name: "Pioneer SX-1980",
+        subtitle: "Champagne metal, walnut & amber meters",
+        base: "day",
+        skeuo: true,
+        deckBadge: "PIONEER SX-1980",
+        themeColor: "#e2ddd2",
+        swatches: ["#e2ddd2", "#6e4523", "#f59e0b"]
+      },
+      {
+        id: "marantz",
+        name: "Marantz 2270",
+        subtitle: "Gyro-Touch cyan-blue dial & meters",
+        base: "night",
+        skeuo: true,
+        deckBadge: "MARANTZ 2270",
+        themeColor: "#111824",
+        swatches: ["#111824", "#38bdf8", "#ef4444"]
+      },
+      {
+        id: "thorens",
+        name: "Thorens TD-124",
+        subtitle: "Swiss ivory cast-iron, teak & red dial",
+        base: "day",
+        skeuo: true,
+        deckBadge: "THORENS TD-124",
+        themeColor: "#efe9da",
+        swatches: ["#efe9da", "#7a4f2b", "#c42828"]
       }
     ];
     const UX_STYLE_MAP = Object.fromEntries(UX_STYLES.map(s => [s.id, s]));
@@ -5220,11 +5851,21 @@
       const isDay = resolveIsDayTheme();
       document.body.classList.toggle("theme-day", isDay);
       document.body.classList.toggle("ux-custom", activeStyle !== "classic");
+      document.body.classList.toggle("ux-skeuo", Boolean(styleDef && styleDef.skeuo));
       UX_STYLES.forEach(s => {
         if (s.id !== "classic") {
           document.body.classList.toggle(`ux-${s.id}`, activeStyle === s.id);
         }
       });
+      const deckBadgeEl = document.getElementById("skeuo-deck-badge");
+      if (deckBadgeEl && styleDef && styleDef.deckBadge) {
+        deckBadgeEl.textContent = styleDef.deckBadge;
+      }
+      const deckReadoutEl = document.getElementById("skeuo-deck-readout");
+      if (deckReadoutEl) {
+        deckReadoutEl.textContent = `${state.skeuoRpm || "33⅓"} RPM · ${state.skeuoVolts || "12.0V"}`;
+      }
+      initSkeuoDeckControls();
       document.documentElement.style.colorScheme = isDay ? "light" : "dark";
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
@@ -5248,6 +5889,41 @@
       applyTheme();
       showToast(`${t("appearance")}: ${t("theme" + mode[0].toUpperCase() + mode.slice(1))}`);
       render();
+    }
+
+    function initSkeuoDeckControls() {
+      const volKnob = document.getElementById("skeuo-knob-vol");
+      const biasKnob = document.getElementById("skeuo-knob-bias");
+      const vuNeedle = document.getElementById("skeuo-vu-needle");
+      const voltNeedle = document.getElementById("skeuo-volt-needle");
+      const readout = document.getElementById("skeuo-deck-readout");
+      if (volKnob && !volKnob.dataset.bound) {
+        volKnob.dataset.bound = "1";
+        const volAngles = [-36, -12, 16, 38];
+        const vuAngles = [-18, 4, 22, 34];
+        let volStep = 1;
+        volKnob.addEventListener("click", () => {
+          volStep = (volStep + 1) % volAngles.length;
+          volKnob.style.setProperty("--knob-angle", `${volAngles[volStep]}deg`);
+          if (vuNeedle) vuNeedle.style.setProperty("--needle-deg", `${vuAngles[volStep]}deg`);
+          state.skeuoRpm = volStep % 2 === 0 ? "45" : "33⅓";
+          if (readout) readout.textContent = `${state.skeuoRpm} RPM · ${state.skeuoVolts || "12.0V"}`;
+        });
+      }
+      if (biasKnob && !biasKnob.dataset.bound) {
+        biasKnob.dataset.bound = "1";
+        const biasAngles = [-32, -8, 18, 40];
+        const voltAngles = [-10, 6, 20, 32];
+        const volts = ["11.8V", "12.0V", "12.4V", "12.8V"];
+        let biasStep = 1;
+        biasKnob.addEventListener("click", () => {
+          biasStep = (biasStep + 1) % biasAngles.length;
+          biasKnob.style.setProperty("--knob-angle", `${biasAngles[biasStep]}deg`);
+          if (voltNeedle) voltNeedle.style.setProperty("--needle-deg", `${voltAngles[biasStep]}deg`);
+          state.skeuoVolts = volts[biasStep];
+          if (readout) readout.textContent = `${state.skeuoRpm || "33⅓"} RPM · ${state.skeuoVolts}`;
+        });
+      }
     }
 
     function setUxStyle(styleId) {
@@ -5422,8 +6098,10 @@
       albums: {}    // key: normalizedQuery -> direct /album/... URL
     };
     const crossStreamResolved = {
-      spotify: { albums: {}, artists: {}, tracks: {} }, // tracks -> https://open.spotify.com/track/<id>?go=1
-      tidal: { albums: {}, artists: {}, tracks: {} }    // tracks -> https://tidal.com/track/<id>/u
+      apple: { albums: {}, artists: {}, tracks: {}, missing: {} },
+      spotify: { albums: {}, artists: {}, tracks: {}, missing: {} }, // tracks -> https://open.spotify.com/track/<id>?go=1
+      tidal: { albums: {}, artists: {}, tracks: {}, missing: {} },   // tracks -> https://tidal.com/track/<id>/u
+      youtube: { albums: {}, artists: {}, tracks: {}, missing: {} }  // tracks -> https://www.youtube.com/watch?v=<id>
     };
     const appleHydratedAlbums = new Set();
     const crossStreamHydrated = new Set();
@@ -5432,6 +6110,7 @@
       return String(str || "")
         .toLowerCase()
         .replace(/\([^)]*\)/g, " ")
+        .replace(/\[[^\]]*\]/g, " ")
         .replace(/[^a-z0-9]+/g, " ")
         .trim();
     }
@@ -5443,8 +6122,25 @@
       return clean.includes("?") ? `${clean}&autoplay=true` : `${clean}?autoplay=true`;
     }
 
+    function getResolvedDirectTrackUrl(album, trackTitle, service = state.streamingService) {
+      if (!album || !trackTitle) return "";
+      const key = `${album.id}::${normKey(trackTitle)}`;
+      if (service === "apple") {
+        return appleResolved.tracks[key] || (crossStreamResolved.apple && crossStreamResolved.apple.tracks[key]) || "";
+      }
+      const bucket = crossStreamResolved[service];
+      return (bucket && bucket.tracks && bucket.tracks[key]) || "";
+    }
+
+    function isTrackMissingOnService(album, trackTitle, service = state.streamingService) {
+      if (!album || !trackTitle) return false;
+      const key = `${album.id}::${normKey(trackTitle)}`;
+      const bucket = crossStreamResolved[service];
+      return Boolean(bucket && bucket.missing && bucket.missing[key]);
+    }
+
     async function hydrateCrossPlatformTrackLinks(album, service) {
-      if (!album || (service !== "spotify" && service !== "tidal")) return;
+      if (!album || !["spotify", "tidal", "youtube"].includes(service)) return;
       if (!canCallCloudApi()) return;
       const cacheKey = `${service}::${album.id}`;
       if (crossStreamHydrated.has(cacheKey)) return;
@@ -5479,6 +6175,15 @@
           Object.keys(data.tracks).forEach(k => {
             if (data.tracks[k]) {
               bucket.tracks[`${album.id}::${k}`] = data.tracks[k];
+              delete bucket.missing[`${album.id}::${k}`];
+              changed = true;
+            }
+          });
+        }
+        if (Array.isArray(data.missingTracks)) {
+          data.missingTracks.forEach(k => {
+            if (k && !bucket.tracks[`${album.id}::${k}`]) {
+              bucket.missing[`${album.id}::${k}`] = true;
               changed = true;
             }
           });
@@ -5487,13 +6192,159 @@
           render();
         }
       } catch (e) {
-        // Fallback cleanly to service search links
+        // Fallback cleanly to on-demand resolution
       }
+    }
+
+    async function resolveTrackForPlay(album, trackTitle, service = state.streamingService) {
+      if (!album || !trackTitle) return { found: false, url: "" };
+      const existing = getResolvedDirectTrackUrl(album, trackTitle, service);
+      if (existing) return { found: true, url: existing };
+
+      const target = normKey(trackTitle);
+      const cacheKey = `${album.id}::${target}`;
+      const bucket = crossStreamResolved[service] || (crossStreamResolved[service] = { albums: {}, artists: {}, tracks: {}, missing: {} });
+
+      // 1. Try serverless resolver for all 4 platforms when cloud API is available
+      if (canCallCloudApi()) {
+        try {
+          const res = await fetch("/.netlify/functions/stream-resolve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              service,
+              artist: album.artist,
+              title: album.title,
+              trackTitle
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok) {
+              const directUrl = data.trackUrl || (data.tracks && data.tracks[target]) || "";
+              if (data.found && directUrl) {
+                bucket.tracks[cacheKey] = directUrl;
+                delete bucket.missing[cacheKey];
+                if (service === "apple") appleResolved.tracks[cacheKey] = directUrl;
+                return { found: true, url: directUrl };
+              }
+              if (data.found === false) {
+                bucket.missing[cacheKey] = true;
+                return { found: false, url: "" };
+              }
+            }
+          }
+        } catch (e) {
+          // Fall through to direct Apple iTunes fallback when applicable
+        }
+      }
+
+      // 2. Direct client-side iTunes Song Search fallback for Apple Music (works offline-bundled too)
+      if (service === "apple") {
+        try {
+          const q = encodeURIComponent(`${album.artist || ""} ${trackTitle}`.trim());
+          const res = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=8`);
+          if (res.ok) {
+            const data = await res.json();
+            const results = Array.isArray(data.results) ? data.results : [];
+            const artistKey = normKey(album.artist || "");
+            const match = results.find(r => {
+              if (!r.trackViewUrl) return false;
+              const rn = normKey(r.trackName);
+              const an = normKey(r.artistName);
+              const titleOk = rn === target || (target.length >= 4 && rn.includes(target)) || (rn.length >= 4 && target.includes(rn));
+              const artistOk = !artistKey || an === artistKey || an.includes(artistKey) || artistKey.includes(an);
+              return titleOk && artistOk;
+            });
+            if (match && match.trackViewUrl) {
+              const playUrl = withAppleAutoplay(match.trackViewUrl);
+              appleResolved.tracks[cacheKey] = playUrl;
+              bucket.tracks[cacheKey] = playUrl;
+              delete bucket.missing[cacheKey];
+              return { found: true, url: playUrl };
+            }
+            bucket.missing[cacheKey] = true;
+            return { found: false, url: "" };
+          }
+        } catch (e) {}
+      }
+
+      return { found: false, url: "" };
+    }
+
+    function openStreamingPlayUrl(url, album, trackTitle, service) {
+      if (!url) return false;
+      try {
+        const opened = window.open(url, "_blank", "noopener,noreferrer");
+        if (opened) {
+          state.trackPendingOpen = null;
+          return true;
+        }
+      } catch (e) {}
+      // If browser blocked window.open after async lookup, keep a 1-tap play link ready
+      state.trackPendingOpen = { albumId: album.id, trackTitle, service, url };
+      return false;
+    }
+
+    async function playTrackOnService(albumId, trackTitle, overrideService = null) {
+      const album = ALBUMS[albumId];
+      if (!album || !trackTitle) return;
+      if (overrideService && STREAMING_SERVICES[overrideService] && state.streamingService !== overrideService) {
+        state.streamingService = overrideService;
+        persistCrate();
+      }
+      const service = state.streamingService || "apple";
+      const svc = STREAMING_SERVICES[service] || STREAMING_SERVICES.apple;
+      const key = `${album.id}::${normKey(trackTitle)}`;
+
+      // Instant launch if direct playable URL is already cached
+      const direct = getResolvedDirectTrackUrl(album, trackTitle, service);
+      if (direct) {
+        state.trackNotFoundNotice = null;
+        state.trackPendingOpen = null;
+        openStreamingPlayUrl(direct, album, trackTitle, service);
+        render();
+        return;
+      }
+
+      // Already confirmed missing on this platform -> show unmistakable notice instead of dead search
+      if (isTrackMissingOnService(album, trackTitle, service)) {
+        state.trackNotFoundNotice = { albumId: album.id, trackTitle, service };
+        state.trackPendingOpen = null;
+        showToast(`"${trackTitle}" wasn't found on ${svc.name}`);
+        render();
+        return;
+      }
+
+      // Resolve on-demand right now so the song loads & plays immediately
+      state.resolvingTrackKey = key;
+      state.trackNotFoundNotice = null;
+      state.trackPendingOpen = null;
+      render();
+
+      const result = await resolveTrackForPlay(album, trackTitle, service);
+      state.resolvingTrackKey = null;
+
+      if (result && result.found && result.url) {
+        const opened = openStreamingPlayUrl(result.url, album, trackTitle, service);
+        if (opened) {
+          showToast(`Playing "${trackTitle}" on ${svc.name}`);
+        } else {
+          showToast(`Found "${trackTitle}" on ${svc.name} — tap Play Now`);
+        }
+        render();
+        return;
+      }
+
+      // Confirmed not found on this platform
+      state.trackNotFoundNotice = { albumId: album.id, trackTitle, service };
+      showToast(`"${trackTitle}" wasn't found on ${svc.name}`);
+      render();
     }
 
     async function hydrateAppleMusicLinks(album) {
       if (!album) return;
-      if (state.streamingService === "spotify" || state.streamingService === "tidal") {
+      if (["spotify", "tidal", "youtube"].includes(state.streamingService)) {
         hydrateCrossPlatformTrackLinks(album, state.streamingService);
       }
       if (appleHydratedAlbums.has(album.id)) return;
@@ -5614,7 +6465,7 @@
       if (state.streamingService === "apple" && album.appleMusic && album.appleMusic.albumUrl) {
         return album.appleMusic.albumUrl;
       }
-      if ((state.streamingService === "spotify" || state.streamingService === "tidal") && crossStreamResolved[state.streamingService].albums[album.id]) {
+      if (["spotify", "tidal", "youtube"].includes(state.streamingService) && crossStreamResolved[state.streamingService] && crossStreamResolved[state.streamingService].albums[album.id]) {
         return crossStreamResolved[state.streamingService].albums[album.id];
       }
       if (state.streamingService === "youtube") {
@@ -5627,7 +6478,7 @@
       if (state.streamingService === "apple" && album.appleMusic && album.appleMusic.artistUrl) {
         return album.appleMusic.artistUrl;
       }
-      if ((state.streamingService === "spotify" || state.streamingService === "tidal") && crossStreamResolved[state.streamingService].artists[album.id]) {
+      if (["spotify", "tidal", "youtube"].includes(state.streamingService) && crossStreamResolved[state.streamingService] && crossStreamResolved[state.streamingService].artists[album.id]) {
         return crossStreamResolved[state.streamingService].artists[album.id];
       }
       return streamingSearchUrl(album.artist);
@@ -5636,14 +6487,14 @@
     function streamingTrackUrl(album, trackTitle) {
       const key = `${album.id}::${normKey(trackTitle)}`;
       if (state.streamingService === "apple") {
-        const resolved = appleResolved.tracks[key];
+        const resolved = appleResolved.tracks[key] || (crossStreamResolved.apple && crossStreamResolved.apple.tracks[key]);
         // Never fall back to /us/search?term= on iOS (Apple Music app drops search queries to Home);
         // fall back to the verified direct album URL with autoplay hint instead.
         if (resolved) return resolved;
         if (album.appleMusic && album.appleMusic.albumUrl) return withAppleAutoplay(album.appleMusic.albumUrl);
         return streamingSearchUrl(`${album.artist} ${trackTitle}`);
       }
-      if (state.streamingService === "spotify" || state.streamingService === "tidal") {
+      if (["spotify", "tidal", "youtube"].includes(state.streamingService) && crossStreamResolved[state.streamingService]) {
         const direct = crossStreamResolved[state.streamingService].tracks[key];
         if (direct) return direct;
       }
@@ -5672,7 +6523,9 @@
     function setStreamingService(svcId) {
       if (!STREAMING_SERVICES[svcId] || state.streamingService === svcId) return;
       state.streamingService = svcId;
-      if ((svcId === "spotify" || svcId === "tidal") && state.selectedAlbumId && ALBUMS[state.selectedAlbumId]) {
+      state.trackNotFoundNotice = null;
+      state.trackPendingOpen = null;
+      if (["spotify", "tidal", "youtube"].includes(svcId) && state.selectedAlbumId && ALBUMS[state.selectedAlbumId]) {
         hydrateCrossPlatformTrackLinks(ALBUMS[state.selectedAlbumId], svcId);
       }
       persistCrate();
@@ -12254,19 +13107,72 @@
                 </div>
                 <span class="text-[11px] text-zinc-500">${album.runtime || ''}</span>
               </div>
+              ${state.trackNotFoundNotice && state.trackNotFoundNotice.albumId === album.id && state.trackNotFoundNotice.service === state.streamingService ? (() => {
+                const nf = state.trackNotFoundNotice;
+                const otherServices = SERVICE_ORDER.filter(id => id !== state.streamingService);
+                return `
+                  <div id="track-not-found-banner" class="mb-3 p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 text-xs space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2 min-w-0">
+                        <i data-lucide="alert-circle" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+                        <div class="min-w-0">
+                          <p class="font-semibold text-amber-200 leading-snug">"${escapeHtml(nf.trackTitle)}" wasn&apos;t found on ${svc.name}</p>
+                          <p class="text-[11px] text-zinc-400 mt-0.5 leading-snug">This song doesn&apos;t appear in ${svc.name}&apos;s catalog (common for vinyl-only cuts or alternate pressings).</p>
+                        </div>
+                      </div>
+                      <button type="button" id="track-not-found-dismiss" class="text-zinc-400 hover:text-zinc-200 p-0.5 shrink-0" aria-label="Dismiss notice">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <a id="track-not-found-manual-search" href="${streamingSearchUrl(`${album.artist} ${nf.trackTitle}`)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-200 hover:text-white transition">
+                        <i data-lucide="search" class="w-3 h-3"></i>
+                        <span>Search ${svc.name}</span>
+                      </a>
+                      ${otherServices.map(altId => {
+                        const altCfg = STREAMING_SERVICES[altId];
+                        return `
+                          <button type="button" class="track-try-service-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border ${altCfg.pillClass} text-[11px] font-medium transition" data-album-id="${escapeHtml(album.id)}" data-track-title="${escapeHtml(nf.trackTitle)}" data-try-service="${altId}">
+                            <span>Try ${altCfg.name}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              })() : ''}
+              ${state.trackPendingOpen && state.trackPendingOpen.albumId === album.id && state.trackPendingOpen.service === state.streamingService ? `
+                <div id="track-pending-open-banner" class="mb-3 p-2.5 rounded-xl border ${svc.pillClass} text-xs flex items-center justify-between gap-2">
+                  <span class="truncate">Ready on ${svc.name}: <strong>${escapeHtml(state.trackPendingOpen.trackTitle)}</strong></span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <a id="track-pending-play-now" href="${escapeHtml(state.trackPendingOpen.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-semibold text-[11px]">
+                      <i data-lucide="play" class="w-3 h-3"></i>
+                      <span>Play Now</span>
+                    </a>
+                    <button type="button" id="track-pending-open-dismiss" class="p-1 opacity-75 hover:opacity-100" aria-label="Dismiss">
+                      <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
               <div class="divide-y divide-zinc-800/70">
-                ${album.tracks.length ? album.tracks.map(t => `
-                  <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" class="group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition">
+                ${album.tracks.length ? album.tracks.map(t => {
+                  const rowKey = `${album.id}::${normKey(t.title)}`;
+                  const isResolving = state.resolvingTrackKey === rowKey;
+                  const isMissing = isTrackMissingOnService(album, t.title, state.streamingService);
+                  return `
+                  <a href="${streamingTrackUrl(album, t.title)}" target="_blank" rel="noopener noreferrer" data-album-id="${escapeHtml(album.id)}" data-track-title="${escapeHtml(t.title)}" class="track-play-link group py-2.5 flex items-center justify-between text-xs hover:bg-zinc-800/40 -mx-2 px-2 rounded-lg transition ${isMissing ? 'opacity-75' : ''}">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <span class="font-mono text-[11px] text-amber-400/90 w-6 shrink-0">${t.side}</span>
-                      <span class="eg-title text-zinc-100 ${svc.groupHoverText} truncate transition">${t.title}</span>
+                      <span class="eg-title ${isMissing ? 'text-zinc-400' : `text-zinc-100 ${svc.groupHoverText}`} truncate transition">${t.title}</span>
                     </div>
                     <div class="flex items-center gap-2 ml-2 shrink-0">
-                      <span class="font-mono text-[11px] text-zinc-500">${t.length}</span>
-                      <i data-lucide="play-circle" class="w-3.5 h-3.5 ${svc.iconClass} opacity-80 group-hover:opacity-100"></i>
+                      ${isResolving ? `<span class="text-[10px] text-amber-400 font-medium">Loading…</span>` : isMissing ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-semibold text-amber-300">Not on ${svc.name}</span>` : `<span class="font-mono text-[11px] text-zinc-500">${t.length}</span>`}
+                      <i data-lucide="${isResolving ? 'loader-2' : isMissing ? 'alert-circle' : 'play-circle'}" class="w-3.5 h-3.5 ${isResolving ? 'text-amber-400 animate-spin' : isMissing ? 'text-amber-400' : `${svc.iconClass} opacity-80 group-hover:opacity-100`}"></i>
                     </div>
                   </a>
-                `).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
+                `;
+                }).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
               </div>
               <a id="open-full-album-stream-btn" href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border ${svc.pillClass} text-xs font-semibold transition">
                 <i data-lucide="disc-3" class="w-3.5 h-3.5 shrink-0"></i>
@@ -16971,6 +17877,35 @@
           setStreamingService(btn.dataset.streamService);
         });
       });
+
+      document.querySelectorAll(".track-play-link").forEach(link => {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          playTrackOnService(link.dataset.albumId, link.dataset.trackTitle);
+        });
+      });
+
+      document.querySelectorAll(".track-try-service-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          playTrackOnService(btn.dataset.albumId, btn.dataset.trackTitle, btn.dataset.tryService);
+        });
+      });
+
+      const nfDismiss = document.getElementById("track-not-found-dismiss");
+      if (nfDismiss) {
+        nfDismiss.addEventListener("click", () => {
+          state.trackNotFoundNotice = null;
+          render();
+        });
+      }
+
+      const poDismiss = document.getElementById("track-pending-open-dismiss");
+      if (poDismiss) {
+        poDismiss.addEventListener("click", () => {
+          state.trackPendingOpen = null;
+          render();
+        });
+      }
 
       const pinpointBtn = document.getElementById("pinpoint-pressing-btn");
       if (pinpointBtn) {
