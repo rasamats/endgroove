@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.43", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.43-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.44", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.44-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.43"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.44"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.43"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "43"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.44"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "44"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8654,6 +8654,14 @@ test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Cl
   assert.equal(evalInApp('document.body.classList.contains("ux-flatdark")'), false);
   assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
   assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
+  assert.equal(evalInApp('document.body.classList.contains("ux-custom")'), false, "classic disables ux-custom");
+
+  // Deep layout rules exist across styles (top masthead nav, floating dock, skeuomorphic bevels, borderless flat)
+  assert.ok(INDEX_HTML.includes("body.ux-editorial .phone-shell > nav.glass-bar"), "editorial top masthead nav rule");
+  assert.ok(INDEX_HTML.includes("body.ux-midnight .phone-shell > nav.glass-bar"), "midnight floating glass dock rule");
+  assert.ok(INDEX_HTML.includes("body.ux-turntable button:not(.tab-btn)"), "turntable tactile 3D button rule");
+  assert.ok(INDEX_HTML.includes("body.ux-leather :is(.bg-zinc-900"), "leather stitched seam rule");
+  assert.ok(INDEX_HTML.includes("body.ux-flatlight"), "super-flat light rule");
 });
 
 test("138. Redesigned Send Feedback dialog exposes Bug/Idea/Other tabs, What's affected? select, screenshot dropzone, view details preview, and Review report step", async () => {

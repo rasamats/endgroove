@@ -725,540 +725,586 @@
     }
 
     /* ====================================================================== */
-    /* Selectable UX Style Themes (Settings -> Appearance -> UX Style)        */
+    /* Deep UX Style & Layout Engine (Settings -> Appearance -> UX Style)     */
+    /* Transforms shell geometry, nav architecture, typography, radii & grids */
     /* ====================================================================== */
 
-    /* 1. Hi-Fi Hardware (Braun / Teenage Engineering) */
+    body.ux-custom {
+      background: var(--ux-outer-bg, var(--ux-page)) !important;
+      color: var(--ux-fg) !important;
+      font-family: var(--ux-font-body, -apple-system, BlinkMacSystemFont, "Inter", sans-serif);
+    }
+    body.ux-custom .phone-shell {
+      background: var(--ux-page) !important;
+      border-color: var(--ux-shell-border, var(--ux-line)) !important;
+      box-shadow: var(--ux-shell-shadow, none) !important;
+    }
+    body.ux-custom #app-viewport {
+      background: transparent !important;
+      color: var(--ux-fg) !important;
+    }
+    body.ux-custom .day-status-bar {
+      background: var(--ux-bar-bg, var(--ux-page)) !important;
+      border-bottom: 1px solid var(--ux-line);
+    }
+    /* Full utility token mapping (inspired by Side A) so every tab & modal transforms deeply */
+    body.ux-custom :is(.text-white, .text-zinc-50, .text-zinc-100, .text-zinc-200) {
+      color: var(--ux-fg) !important;
+    }
+    body.ux-custom :is(.text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600) {
+      color: var(--ux-muted) !important;
+    }
+    body.ux-custom :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-amber-500, .text-yellow-400) {
+      color: var(--ux-accent) !important;
+    }
+    body.ux-custom :is(.bg-zinc-950, [class*="bg-zinc-950/"], .bg-\[\#0c0c0f\], .bg-\[\#0c0c0f\]\/95) {
+      background: var(--ux-subtle) !important;
+    }
+    body.ux-custom :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
+      background: var(--ux-panel) !important;
+      border-color: var(--ux-line) !important;
+      box-shadow: var(--ux-card-shadow, none) !important;
+    }
+    body.ux-custom :is(.bg-zinc-800, .bg-zinc-700, [class*="bg-zinc-800/"], .bg-black\/60, .bg-black\/50, .bg-black\/45) {
+      background: var(--ux-subtle) !important;
+      border-color: var(--ux-line) !important;
+    }
+    body.ux-custom :is([class*="border-zinc-"], [class*="divide-zinc-"] > * + *) {
+      border-color: var(--ux-line) !important;
+    }
+    body.ux-custom :is(.rounded-3xl, .rounded-2xl) {
+      border-radius: var(--ux-radius-card, 1rem) !important;
+    }
+    body.ux-custom :is(.rounded-xl, .rounded-lg) {
+      border-radius: var(--ux-radius-ctrl, 0.75rem) !important;
+    }
+    body.ux-custom :is(.bg-amber-400, .bg-amber-500, .crate-filter-pill.crate-pill-active) {
+      background: var(--ux-primary) !important;
+      color: var(--ux-on-primary) !important;
+      border-color: var(--ux-primary-border, var(--ux-primary)) !important;
+    }
+    body.ux-custom :is(.bg-amber-400, .bg-amber-500) :is(svg, span) {
+      color: inherit !important;
+    }
+    body.ux-custom .ios-segment-active {
+      background: var(--ux-seg-active-bg, var(--ux-primary)) !important;
+      color: var(--ux-seg-active-fg, var(--ux-on-primary)) !important;
+      border-color: var(--ux-seg-active-border, transparent) !important;
+      box-shadow: var(--ux-seg-shadow, none) !important;
+    }
+    body.ux-custom .ios-segment-active :is(svg, span) {
+      color: inherit !important;
+    }
+    body.ux-custom :is(h1, h2, h3) {
+      font-family: var(--ux-font-display, var(--ux-font-body));
+      letter-spacing: var(--ux-display-tracking, -0.02em);
+    }
+    body.ux-custom :is(input, textarea, select) {
+      background: var(--ux-input-bg, var(--ux-subtle)) !important;
+      color: var(--ux-fg) !important;
+      border-color: var(--ux-line) !important;
+    }
+    body.ux-custom .phone-shell > nav.glass-bar {
+      background: var(--ux-nav-bg, var(--ux-panel)) !important;
+      border-color: var(--ux-line) !important;
+    }
+    body.ux-custom .ux-style-btn.ux-style-active {
+      border-color: var(--ux-accent) !important;
+      box-shadow: inset 0 0 0 1px var(--ux-accent) !important;
+    }
+
+    /* Responsive full-bleed shell breakout for Editorial, Swiss, Hi-Fi & Flat styles (like Side A) */
+    @media (min-width: 640px) {
+      body:is(.ux-editorial, .ux-swiss, .ux-hifi, .ux-flatlight, .ux-flatdark) {
+        padding: 0 !important;
+        display: block !important;
+      }
+      body:is(.ux-editorial, .ux-swiss, .ux-hifi, .ux-flatlight, .ux-flatdark) .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        max-height: none !important;
+        border-radius: 0 !important;
+        border-width: 0 !important;
+        box-shadow: none !important;
+      }
+      body:is(.ux-editorial, .ux-swiss, .ux-hifi, .ux-flatlight, .ux-flatdark) .day-status-bar {
+        display: none !important;
+      }
+      body:is(.ux-editorial, .ux-swiss, .ux-hifi, .ux-flatlight, .ux-flatdark) #app-viewport > * {
+        max-width: 780px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 1. Hi-Fi Hardware (Braun / Teenage Engineering Industrial Deck)        */
+    /* ---------------------------------------------------------------------- */
     body.ux-hifi {
-      background: #e6e2d8 !important;
-      color: #1c1c1e !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, sans-serif;
+      --ux-outer-bg: #e3dfd4;
+      --ux-page: #f4f1ea;
+      --ux-panel: #faf8f2;
+      --ux-subtle: #eae5d9;
+      --ux-fg: #18181a;
+      --ux-muted: #585752;
+      --ux-line: #232326;
+      --ux-accent: #ff4f00;
+      --ux-primary: #ff4f00;
+      --ux-on-primary: #ffffff;
+      --ux-seg-active-bg: #18181a;
+      --ux-seg-active-fg: #f4f1ea;
+      --ux-radius-card: 4px;
+      --ux-radius-ctrl: 3px;
+      --ux-font-body: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, sans-serif;
+      --ux-font-display: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --ux-display-tracking: 0.04em;
     }
-    body.ux-hifi .phone-shell {
-      background: #f4f1ea !important;
-      border-color: #232325 !important;
+    body.ux-hifi :is(h1, h2, h3) {
+      text-transform: uppercase;
     }
-    body.ux-hifi .day-status-bar,
-    body.ux-hifi .day-nav-bar,
-    body.ux-hifi .phone-shell > nav {
-      background: rgba(244, 241, 234, 0.96) !important;
-      border-color: #232325 !important;
+    body.ux-hifi .phone-shell > nav.glass-bar {
+      padding: 0 !important;
+      border-top: 2px solid #232326 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
     }
-    body.ux-hifi .bg-zinc-900\/80,
-    body.ux-hifi .bg-zinc-900\/70,
-    body.ux-hifi .bg-zinc-900\/60,
-    body.ux-hifi .bg-zinc-900 {
-      background-color: #faf8f3 !important;
-      border-color: #232325 !important;
-      border-radius: 0.5rem !important;
-      box-shadow: none !important;
+    body.ux-hifi .phone-shell > nav.glass-bar .tab-btn {
+      padding: 12px 4px max(14px, env(safe-area-inset-bottom)) !important;
+      border-right: 1px solid #232326;
+      border-radius: 0 !important;
+      font-family: var(--ux-font-display);
+      text-transform: uppercase;
+      position: relative;
     }
-    body.ux-hifi .bg-zinc-950\/80,
-    body.ux-hifi .bg-zinc-950 {
-      background-color: #ece8df !important;
-      border-color: #232325 !important;
-      border-radius: 0.45rem !important;
+    body.ux-hifi .phone-shell > nav.glass-bar .tab-btn:last-child {
+      border-right: 0;
     }
-    body.ux-hifi h1, body.ux-hifi h2, body.ux-hifi h3,
-    body.ux-hifi .tab-btn span,
-    body.ux-hifi .ux-style-label {
-      font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      letter-spacing: 0.02em;
-    }
-    body.ux-hifi .text-amber-400,
-    body.ux-hifi .text-amber-300,
-    body.ux-hifi .tab-btn.text-amber-400 {
-      color: #ff4f00 !important;
-    }
-    body.ux-hifi .bg-amber-500,
-    body.ux-hifi .bg-amber-400 {
-      background-color: #ff4f00 !important;
-      color: #ffffff !important;
-    }
-    body.ux-hifi .ios-segment-active {
-      background: #1c1c1e !important;
+    body.ux-hifi .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: #18181a !important;
       color: #f4f1ea !important;
-      border-color: #1c1c1e !important;
     }
-    body.ux-hifi .ux-style-btn.ux-style-active {
-      border-color: #ff4f00 !important;
-      box-shadow: inset 0 0 0 1px #ff4f00 !important;
+    body.ux-hifi .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: #ff4f00;
+    }
+    body.ux-hifi #app-viewport section > div[class*="rounded-"] {
+      border-left-width: 3px !important;
+      border-left-color: #232326 !important;
     }
 
-    /* 2. Blue Note Editorial (Archival Liner-Notes) */
+    /* ---------------------------------------------------------------------- */
+    /* 2. Blue Note Editorial (Top-Nav Archival Liner-Notes Magazine)         */
+    /* ---------------------------------------------------------------------- */
     body.ux-editorial {
-      background: #efe9dc !important;
-      color: #1a1714 !important;
+      --ux-outer-bg: #efe9dc;
+      --ux-page: #faf6ee;
+      --ux-panel: #fffdf8;
+      --ux-subtle: #f1eadb;
+      --ux-fg: #1a1714;
+      --ux-muted: #5c5347;
+      --ux-line: #d6cab4;
+      --ux-accent: #1d4ed8;
+      --ux-primary: #1a1714;
+      --ux-on-primary: #faf6ee;
+      --ux-seg-active-bg: #1a1714;
+      --ux-seg-active-fg: #faf6ee;
+      --ux-radius-card: 2px;
+      --ux-radius-ctrl: 2px;
+      --ux-font-body: "Iowan Old Style", "New York", Georgia, "Times New Roman", serif;
+      --ux-font-display: "Iowan Old Style", "New York", Georgia, "Times New Roman", serif;
+      --ux-display-tracking: -0.02em;
     }
-    body.ux-editorial .phone-shell {
+    /* Move navigation bar to TOP masthead like an archival magazine */
+    body.ux-editorial .phone-shell > nav.glass-bar {
+      order: -1;
+      border-top: 0 !important;
+      border-bottom: 2px solid #1a1714 !important;
+      padding: max(10px, env(safe-area-inset-top)) 12px 0 !important;
       background: #faf6ee !important;
-      border-color: #d9cebc !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
     }
-    body.ux-editorial .day-status-bar,
-    body.ux-editorial .day-nav-bar,
-    body.ux-editorial .phone-shell > nav {
-      background: rgba(250, 246, 238, 0.96) !important;
-      border-color: #d9cebc !important;
+    body.ux-editorial .phone-shell > nav.glass-bar .tab-btn {
+      flex-direction: row !important;
+      gap: 6px !important;
+      padding: 10px 6px 11px !important;
+      border-bottom: 3px solid transparent;
+      border-radius: 0 !important;
     }
-    body.ux-editorial .bg-zinc-900\/80,
-    body.ux-editorial .bg-zinc-900\/70,
-    body.ux-editorial .bg-zinc-900\/60,
-    body.ux-editorial .bg-zinc-900 {
-      background-color: #fffdf8 !important;
-      border-color: #dfd4c2 !important;
-      box-shadow: 0 2px 10px rgba(26, 23, 20, 0.04) !important;
+    body.ux-editorial .phone-shell > nav.glass-bar .tab-btn svg {
+      width: 15px !important;
+      height: 15px !important;
     }
-    body.ux-editorial .bg-zinc-950\/80,
-    body.ux-editorial .bg-zinc-950 {
-      background-color: #f3ede0 !important;
-      border-color: #dfd4c2 !important;
-    }
-    body.ux-editorial h1, body.ux-editorial h2, body.ux-editorial h3 {
-      font-family: "Iowan Old Style", "New York", Georgia, "Times New Roman", serif;
-      letter-spacing: -0.01em;
-    }
-    body.ux-editorial .text-amber-400,
-    body.ux-editorial .text-amber-300,
-    body.ux-editorial .tab-btn.text-amber-400 {
+    body.ux-editorial .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
       color: #1d4ed8 !important;
+      border-bottom-color: #1d4ed8;
     }
-    body.ux-editorial .bg-amber-500,
-    body.ux-editorial .bg-amber-400 {
-      background-color: #1d4ed8 !important;
-      color: #ffffff !important;
-    }
-    body.ux-editorial .ios-segment-active {
-      background: #1a1714 !important;
-      color: #faf6ee !important;
-    }
-    body.ux-editorial .ux-style-btn.ux-style-active {
-      border-color: #1d4ed8 !important;
-      box-shadow: inset 0 0 0 1px #1d4ed8 !important;
+    body.ux-editorial #app-viewport .bg-zinc-900\/80 {
+      border-top: 2px solid #1a1714 !important;
+      border-left: 0 !important;
+      border-right: 0 !important;
+      border-bottom: 1px solid #d6cab4 !important;
+      background: transparent !important;
+      padding-left: 4px !important;
+      padding-right: 4px !important;
     }
 
-    /* 3. Midnight Listening Bar (Obsidian Liquid Glass) */
+    /* ---------------------------------------------------------------------- */
+    /* 3. Midnight Listening Bar (Detached Floating iOS Liquid Glass Dock)    */
+    /* ---------------------------------------------------------------------- */
     body.ux-midnight {
-      background: radial-gradient(circle at 50% 0%, #1c1914 0%, #06070a 65%) !important;
-      color: #f5f2eb !important;
+      --ux-outer-bg: radial-gradient(circle at 50% 0%, #241d15 0%, #050608 65%);
+      --ux-page: radial-gradient(circle at 50% 0%, rgba(232, 197, 137, 0.14) 0%, #08090c 44%);
+      --ux-panel: rgba(20, 23, 32, 0.62);
+      --ux-subtle: rgba(11, 13, 20, 0.72);
+      --ux-fg: #f6f2ea;
+      --ux-muted: #9ea4b3;
+      --ux-line: rgba(255, 255, 255, 0.11);
+      --ux-accent: #e8c589;
+      --ux-primary: #e8c589;
+      --ux-on-primary: #090a0e;
+      --ux-radius-card: 24px;
+      --ux-radius-ctrl: 16px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.36);
+      --ux-shell-border: rgba(232, 197, 137, 0.24);
     }
-    body.ux-midnight .phone-shell {
-      background: radial-gradient(circle at 50% 0%, rgba(232, 197, 137, 0.12) 0%, #08090c 42%) !important;
-      border-color: rgba(232, 197, 137, 0.22) !important;
+    body.ux-midnight #app-viewport {
+      padding-bottom: 98px !important;
     }
-    body.ux-midnight .day-status-bar,
-    body.ux-midnight .day-nav-bar,
-    body.ux-midnight .phone-shell > nav {
-      background: rgba(14, 16, 22, 0.72) !important;
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      backdrop-filter: blur(22px) saturate(160%);
-      border-color: rgba(255, 255, 255, 0.1) !important;
+    body.ux-midnight :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      backdrop-filter: blur(20px) saturate(150%);
     }
-    body.ux-midnight .bg-zinc-900\/80,
-    body.ux-midnight .bg-zinc-900\/70,
-    body.ux-midnight .bg-zinc-900\/60,
-    body.ux-midnight .bg-zinc-900 {
-      background-color: rgba(22, 25, 34, 0.64) !important;
-      -webkit-backdrop-filter: blur(18px);
-      backdrop-filter: blur(18px);
-      border-color: rgba(255, 255, 255, 0.1) !important;
+    /* Detached floating pill Liquid Glass dock */
+    body.ux-midnight .phone-shell > nav.glass-bar {
+      position: absolute !important;
+      left: 14px !important;
+      right: 14px !important;
+      bottom: max(12px, env(safe-area-inset-bottom)) !important;
+      border-radius: 999px !important;
+      border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      padding: 6px 8px !important;
+      background: rgba(15, 18, 26, 0.74) !important;
+      -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+      backdrop-filter: blur(28px) saturate(185%) !important;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
     }
-    body.ux-midnight .bg-zinc-950\/80,
-    body.ux-midnight .bg-zinc-950 {
-      background-color: rgba(10, 12, 18, 0.72) !important;
-      border-color: rgba(255, 255, 255, 0.08) !important;
+    body.ux-midnight .phone-shell > nav.glass-bar .tab-btn {
+      border-radius: 999px !important;
+      padding: 7px 4px !important;
     }
-    body.ux-midnight .text-amber-400,
-    body.ux-midnight .text-amber-300,
-    body.ux-midnight .tab-btn.text-amber-400 {
-      color: #e8c589 !important;
-    }
-    body.ux-midnight .bg-amber-500,
-    body.ux-midnight .bg-amber-400 {
-      background-color: #e8c589 !important;
-      color: #08090c !important;
-    }
-    body.ux-midnight .ux-style-btn.ux-style-active {
-      border-color: #e8c589 !important;
-      box-shadow: inset 0 0 0 1px rgba(232, 197, 137, 0.85) !important;
+    body.ux-midnight .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: rgba(232, 197, 137, 0.16) !important;
+      box-shadow: inset 0 0 0 1px rgba(232, 197, 137, 0.35);
     }
 
-    /* 4. Record Shop Crate (Kraft Paper & Price Stickers) */
+    /* ---------------------------------------------------------------------- */
+    /* 4. Record Shop Crate (Kraft Bin-Divider Tabs & Woodblock Shadows)      */
+    /* ---------------------------------------------------------------------- */
     body.ux-crate {
-      background: #e2d4bc !important;
-      color: #2b2118 !important;
+      --ux-outer-bg: #decfae;
+      --ux-page: #efe6d5;
+      --ux-panel: #faf4e8;
+      --ux-subtle: #e5d8bf;
+      --ux-fg: #261b12;
+      --ux-muted: #69513c;
+      --ux-line: #4a3524;
+      --ux-accent: #c83e2b;
+      --ux-primary: #c83e2b;
+      --ux-on-primary: #fffdf8;
+      --ux-seg-active-bg: #26533d;
+      --ux-seg-active-fg: #faf4e8;
+      --ux-radius-card: 8px;
+      --ux-radius-ctrl: 6px;
+      --ux-card-shadow: 3px 3px 0 #4a3524;
+      --ux-font-display: "Avenir Next Condensed", "Arial Narrow", -apple-system, sans-serif;
+      --ux-display-tracking: 0.02em;
     }
-    body.ux-crate .phone-shell {
-      background: #efe6d5 !important;
-      border-color: #4a3728 !important;
+    body.ux-crate .phone-shell > nav.glass-bar {
+      background: #dfcfb2 !important;
+      border-top: 2px solid #4a3524 !important;
+      padding: 6px 8px max(12px, env(safe-area-inset-bottom)) !important;
+      gap: 6px;
     }
-    body.ux-crate .day-status-bar,
-    body.ux-crate .day-nav-bar,
-    body.ux-crate .phone-shell > nav {
-      background: rgba(239, 230, 213, 0.96) !important;
-      border-color: #4a3728 !important;
+    body.ux-crate .phone-shell > nav.glass-bar .tab-btn {
+      background: #efe6d5;
+      border: 1.5px solid #4a3524;
+      border-radius: 8px 8px 3px 3px !important;
+      padding: 7px 2px !important;
     }
-    body.ux-crate .bg-zinc-900\/80,
-    body.ux-crate .bg-zinc-900\/70,
-    body.ux-crate .bg-zinc-900\/60,
-    body.ux-crate .bg-zinc-900 {
-      background-color: #f8f2e6 !important;
-      border-color: #5c4330 !important;
-      box-shadow: 0 2px 0 rgba(74, 55, 40, 0.35) !important;
+    body.ux-crate .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: #c83e2b !important;
+      color: #fffdf8 !important;
+      transform: translateY(-4px);
+      box-shadow: 2px 3px 0 #4a3524;
     }
-    body.ux-crate .bg-zinc-950\/80,
-    body.ux-crate .bg-zinc-950 {
-      background-color: #e6dac3 !important;
-      border-color: #5c4330 !important;
-    }
-    body.ux-crate h1, body.ux-crate h2, body.ux-crate h3 {
-      font-family: "Avenir Next Condensed", "Arial Narrow", -apple-system, sans-serif;
-      letter-spacing: 0.015em;
-    }
-    body.ux-crate .text-amber-400,
-    body.ux-crate .text-amber-300,
-    body.ux-crate .tab-btn.text-amber-400 {
-      color: #c83e2b !important;
-    }
-    body.ux-crate .bg-amber-500,
-    body.ux-crate .bg-amber-400 {
-      background-color: #c83e2b !important;
+    body.ux-crate .phone-shell > nav.glass-bar .tab-btn.text-amber-400 :is(svg, span) {
       color: #fffdf8 !important;
     }
-    body.ux-crate .ios-segment-active {
-      background: #26533d !important;
-      color: #f8f2e6 !important;
-    }
-    body.ux-crate .ux-style-btn.ux-style-active {
-      border-color: #c83e2b !important;
-      box-shadow: 0 2px 0 #c83e2b, inset 0 0 0 1px #c83e2b !important;
-    }
 
-    /* 5. Swiss Studio Monitor (Pure White & 1px Pitch-Black Rules) */
+    /* ---------------------------------------------------------------------- */
+    /* 5. Swiss Studio Monitor (0px Razor Grid & Inverted Black Blocks)       */
+    /* ---------------------------------------------------------------------- */
     body.ux-swiss {
-      background: #f2f2f2 !important;
-      color: #0a0a0a !important;
+      --ux-outer-bg: #f4f4f4;
+      --ux-page: #ffffff;
+      --ux-panel: #ffffff;
+      --ux-subtle: #f5f5f5;
+      --ux-fg: #0a0a0a;
+      --ux-muted: #525252;
+      --ux-line: #0a0a0a;
+      --ux-accent: #1d4ed8;
+      --ux-primary: #0a0a0a;
+      --ux-on-primary: #ffffff;
+      --ux-seg-active-bg: #0a0a0a;
+      --ux-seg-active-fg: #ffffff;
+      --ux-radius-card: 0px;
+      --ux-radius-ctrl: 0px;
+      --ux-font-body: "Helvetica Neue", Helvetica, Inter, Arial, sans-serif;
+      --ux-font-display: "Helvetica Neue", Helvetica, Inter, Arial, sans-serif;
+      --ux-display-tracking: -0.04em;
+    }
+    body.ux-swiss {
       font-variant-numeric: tabular-nums;
     }
-    body.ux-swiss .phone-shell {
-      background: #ffffff !important;
-      border-color: #0a0a0a !important;
-    }
-    body.ux-swiss .day-status-bar,
-    body.ux-swiss .day-nav-bar,
-    body.ux-swiss .phone-shell > nav {
-      background: #ffffff !important;
-      border-color: #0a0a0a !important;
-    }
-    body.ux-swiss .bg-zinc-900\/80,
-    body.ux-swiss .bg-zinc-900\/70,
-    body.ux-swiss .bg-zinc-900\/60,
-    body.ux-swiss .bg-zinc-900 {
-      background-color: #ffffff !important;
-      border-color: #0a0a0a !important;
-      border-radius: 0.25rem !important;
+    body.ux-swiss * {
       box-shadow: none !important;
     }
-    body.ux-swiss .bg-zinc-950\/80,
-    body.ux-swiss .bg-zinc-950 {
-      background-color: #f7f7f7 !important;
-      border-color: #0a0a0a !important;
-      border-radius: 0.2rem !important;
+    body.ux-swiss .phone-shell > nav.glass-bar {
+      padding: 0 !important;
+      border-top: 2px solid #0a0a0a !important;
+      background: #ffffff !important;
     }
-    body.ux-swiss .text-amber-400,
-    body.ux-swiss .text-amber-300,
-    body.ux-swiss .tab-btn.text-amber-400 {
-      color: #1d4ed8 !important;
+    body.ux-swiss .phone-shell > nav.glass-bar .tab-btn {
+      padding: 12px 4px max(14px, env(safe-area-inset-bottom)) !important;
+      border-right: 1px solid #0a0a0a;
+      border-radius: 0 !important;
     }
-    body.ux-swiss .bg-amber-500,
-    body.ux-swiss .bg-amber-400 {
-      background-color: #0a0a0a !important;
-      color: #ffffff !important;
+    body.ux-swiss .phone-shell > nav.glass-bar .tab-btn:last-child {
+      border-right: 0;
     }
-    body.ux-swiss .ios-segment-active {
+    body.ux-swiss .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
       background: #0a0a0a !important;
       color: #ffffff !important;
-      border-radius: 0.15rem !important;
     }
-    body.ux-swiss .ux-style-btn.ux-style-active {
-      border-color: #1d4ed8 !important;
-      box-shadow: inset 0 0 0 1px #1d4ed8 !important;
+    body.ux-swiss .phone-shell > nav.glass-bar .tab-btn.text-amber-400 :is(svg, span) {
+      color: #ffffff !important;
     }
 
-    /* 6. Japanese Jazz Kissa (Smoked Walnut & Antique Brass) */
+    /* ---------------------------------------------------------------------- */
+    /* 6. Japanese Jazz Kissa (Smoked Walnut, Double Brass Hairlines, Serif)  */
+    /* ---------------------------------------------------------------------- */
     body.ux-kissa {
-      background: #0e0b08 !important;
-      color: #f0e8d8 !important;
+      --ux-outer-bg: #0b0806;
+      --ux-page: #15110d;
+      --ux-panel: #1f1913;
+      --ux-subtle: #120e0a;
+      --ux-fg: #f0e8d8;
+      --ux-muted: #b1a189;
+      --ux-line: rgba(201, 162, 91, 0.36);
+      --ux-accent: #c9a25b;
+      --ux-primary: #c9a25b;
+      --ux-on-primary: #15110d;
+      --ux-radius-card: 6px;
+      --ux-radius-ctrl: 4px;
+      --ux-card-shadow: inset 0 0 0 1px rgba(201, 162, 91, 0.12);
+      --ux-font-display: "Iowan Old Style", "New York", Georgia, serif;
+      --ux-display-tracking: 0.04em;
+      --ux-shell-border: rgba(201, 162, 91, 0.45);
     }
-    body.ux-kissa .phone-shell {
-      background: #16120e !important;
-      border-color: rgba(201, 162, 91, 0.4) !important;
+    body.ux-kissa .phone-shell > nav.glass-bar {
+      background: #120e0a !important;
+      border-top: 1px solid rgba(201, 162, 91, 0.45) !important;
+      box-shadow: inset 0 1px 0 rgba(201, 162, 91, 0.14);
     }
-    body.ux-kissa .day-status-bar,
-    body.ux-kissa .day-nav-bar,
-    body.ux-kissa .phone-shell > nav {
-      background: rgba(22, 18, 14, 0.96) !important;
-      border-color: rgba(201, 162, 91, 0.32) !important;
+    body.ux-kissa .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      position: relative;
     }
-    body.ux-kissa .bg-zinc-900\/80,
-    body.ux-kissa .bg-zinc-900\/70,
-    body.ux-kissa .bg-zinc-900\/60,
-    body.ux-kissa .bg-zinc-900 {
-      background-color: #201a14 !important;
-      border-color: rgba(201, 162, 91, 0.34) !important;
-    }
-    body.ux-kissa .bg-zinc-950\/80,
-    body.ux-kissa .bg-zinc-950 {
-      background-color: #14100c !important;
-      border-color: rgba(201, 162, 91, 0.25) !important;
-    }
-    body.ux-kissa h1, body.ux-kissa h2, body.ux-kissa h3 {
-      font-family: "Iowan Old Style", "New York", Georgia, serif;
-      letter-spacing: 0.01em;
-    }
-    body.ux-kissa .text-zinc-100,
-    body.ux-kissa .text-zinc-200 {
-      color: #f0e8d8 !important;
-    }
-    body.ux-kissa .text-zinc-400 {
-      color: #b7a892 !important;
-    }
-    body.ux-kissa .text-amber-400,
-    body.ux-kissa .text-amber-300,
-    body.ux-kissa .tab-btn.text-amber-400 {
-      color: #c9a25b !important;
-    }
-    body.ux-kissa .bg-amber-500,
-    body.ux-kissa .bg-amber-400 {
-      background-color: #c9a25b !important;
-      color: #16120e !important;
-    }
-    body.ux-kissa .ux-style-btn.ux-style-active {
-      border-color: #c9a25b !important;
-      box-shadow: inset 0 0 0 1px #c9a25b !important;
+    body.ux-kissa .phone-shell > nav.glass-bar .tab-btn.text-amber-400::after {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #e5a93c;
+      box-shadow: 0 0 8px #e5a93c;
+      margin-top: 2px;
     }
 
-    /* 7. Analog Turntable (Skeuomorphic Brushed Aluminum & Beveled Hardware) */
+    /* ---------------------------------------------------------------------- */
+    /* 7. Analog Turntable (Deep Skeuomorphic Brushed Aluminum & Beveled LED) */
+    /* ---------------------------------------------------------------------- */
     body.ux-turntable {
-      background: linear-gradient(180deg, #cbc7be 0%, #b5b0a5 100%) !important;
-      color: #1f1e1c !important;
+      --ux-outer-bg: linear-gradient(180deg, #b8b3a8 0%, #8f8a80 100%);
+      --ux-page: repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px), linear-gradient(180deg, #e2dfd7 0%, #ccc8be 100%);
+      --ux-panel: linear-gradient(180deg, #f5f3ed 0%, #e1ddd3 100%);
+      --ux-subtle: linear-gradient(180deg, #c7c3b8 0%, #d8d4ca 100%);
+      --ux-fg: #1d1c19;
+      --ux-muted: #524f49;
+      --ux-line: #938e83;
+      --ux-accent: #c96f0a;
+      --ux-primary: linear-gradient(180deg, #f5a623 0%, #c96f0a 100%);
+      --ux-on-primary: #1d1c19;
+      --ux-seg-active-bg: linear-gradient(180deg, #3a3834 0%, #1e1d1b 100%);
+      --ux-seg-active-fg: #f7e4be;
+      --ux-radius-card: 12px;
+      --ux-radius-ctrl: 8px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,255,255,0.92), 0 3px 7px rgba(0,0,0,0.18);
+      --ux-shell-border: #6e4a2b;
+      --ux-shell-shadow: inset 0 1px 0 rgba(255,255,255,0.8), 0 28px 70px rgba(0,0,0,0.45);
     }
-    body.ux-turntable .phone-shell {
-      background: linear-gradient(180deg, #dfdcd4 0%, #d1cdc3 100%) !important;
-      border-color: #6b533b !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 24px 60px rgba(0, 0, 0, 0.38) !important;
+    @media (min-width: 640px) {
+      body.ux-turntable .phone-shell {
+        border-left-width: 12px !important;
+        border-right-width: 12px !important;
+        border-color: #6b4423 !important;
+      }
     }
-    body.ux-turntable .day-status-bar,
-    body.ux-turntable .day-nav-bar,
-    body.ux-turntable .phone-shell > nav {
-      background: linear-gradient(180deg, #e7e4dc 0%, #cfcbc0 100%) !important;
-      border-color: #9e998e !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+    body.ux-turntable button:not(.tab-btn) {
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 3px rgba(0,0,0,0.16);
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
     }
-    body.ux-turntable .bg-zinc-900\/80,
-    body.ux-turntable .bg-zinc-900\/70,
-    body.ux-turntable .bg-zinc-900\/60,
-    body.ux-turntable .bg-zinc-900 {
-      background: linear-gradient(180deg, #f3f1eb 0%, #e4e0d7 100%) !important;
-      border-color: #a9a499 !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 3px 6px rgba(31, 30, 28, 0.14) !important;
+    body.ux-turntable button:not(.tab-btn):active {
+      transform: translateY(1px);
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.22);
     }
-    body.ux-turntable .bg-zinc-950\/80,
-    body.ux-turntable .bg-zinc-950 {
-      background: linear-gradient(180deg, #d7d3c9 0%, #e6e3da 100%) !important;
-      border-color: #9c978c !important;
-      box-shadow: inset 0 2px 4px rgba(31, 30, 28, 0.14), 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+    body.ux-turntable :is(input, textarea, select) {
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.16), 0 1px 0 rgba(255,255,255,0.75) !important;
     }
-    body.ux-turntable .text-amber-400,
-    body.ux-turntable .text-amber-300,
-    body.ux-turntable .tab-btn.text-amber-400 {
-      color: #c96f0a !important;
+    body.ux-turntable .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #dad6cc 0%, #bfbbb0 100%) !important;
+      border-top: 2px solid #8a857a !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.85);
+      gap: 6px;
+      padding: 8px 10px max(14px, env(safe-area-inset-bottom)) !important;
     }
-    body.ux-turntable .bg-amber-500,
-    body.ux-turntable .bg-amber-400 {
-      background: linear-gradient(180deg, #f5a623 0%, #c96f0a 100%) !important;
-      color: #1f1e1c !important;
-      box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.75), 0 2px 4px rgba(0, 0, 0, 0.25) !important;
+    body.ux-turntable .phone-shell > nav.glass-bar .tab-btn {
+      background: linear-gradient(180deg, #f3f1eb 0%, #dad6cc 100%);
+      border: 1px solid #8e897e;
+      border-radius: 8px !important;
+      padding: 7px 2px !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 2px 3px rgba(0,0,0,0.16);
+      position: relative;
     }
-    body.ux-turntable .ios-segment-active {
-      background: linear-gradient(180deg, #3c3a36 0%, #24221f 100%) !important;
-      color: #f6e7c8 !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 4px rgba(0, 0, 0, 0.28) !important;
+    body.ux-turntable .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: linear-gradient(180deg, #cbc7bc 0%, #dedad0 100%) !important;
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.22), 0 1px 0 rgba(255,255,255,0.7);
     }
-    body.ux-turntable .ux-style-btn.ux-style-active {
-      border-color: #c96f0a !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px #c96f0a, 0 3px 6px rgba(31, 30, 28, 0.18) !important;
+    body.ux-turntable .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ff6a00;
+      box-shadow: 0 0 6px #ff6a00;
     }
 
-    /* 8. Saddle Leather Lounge (Skeuomorphic Stitched Leather & Embossed Brass) */
+    /* ---------------------------------------------------------------------- */
+    /* 8. Saddle Leather Lounge (Deep Skeuomorphic Stitched Hide & Brass)     */
+    /* ---------------------------------------------------------------------- */
     body.ux-leather {
-      background: radial-gradient(circle at 50% 0%, #342219 0%, #150d09 75%) !important;
-      color: #f4e9d8 !important;
+      --ux-outer-bg: radial-gradient(circle at 50% 0%, #3a251a 0%, #120b07 75%);
+      --ux-page: linear-gradient(180deg, #281b13 0%, #1a110b 100%);
+      --ux-panel: linear-gradient(180deg, #352318 0%, #261810 100%);
+      --ux-subtle: linear-gradient(180deg, #1a110c 0%, #241710 100%);
+      --ux-fg: #f4e9d8;
+      --ux-muted: #c2aa8e;
+      --ux-line: rgba(214, 168, 108, 0.44);
+      --ux-accent: #e0ad68;
+      --ux-primary: linear-gradient(180deg, #e0ad68 0%, #b57e3a 100%);
+      --ux-on-primary: #1a110b;
+      --ux-radius-card: 16px;
+      --ux-radius-ctrl: 10px;
+      --ux-card-shadow: inset 0 1px 0 rgba(255,224,182,0.14), 0 6px 14px rgba(0,0,0,0.48);
+      --ux-font-display: "Iowan Old Style", "New York", Georgia, serif;
+      --ux-shell-border: #61402a;
     }
-    body.ux-leather .phone-shell {
-      background: linear-gradient(180deg, #271a13 0%, #1b110c 100%) !important;
-      border-color: #5c3d28 !important;
-      box-shadow: inset 0 1px 0 rgba(235, 196, 146, 0.16), 0 24px 64px rgba(0, 0, 0, 0.75) !important;
+    body.ux-leather :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
+      outline: 1px dashed rgba(214, 168, 108, 0.42);
+      outline-offset: -5px;
     }
-    body.ux-leather .day-status-bar,
-    body.ux-leather .day-nav-bar,
-    body.ux-leather .phone-shell > nav {
-      background: linear-gradient(180deg, #2e1e15 0%, #1f140e 100%) !important;
-      border-color: rgba(214, 168, 108, 0.35) !important;
+    body.ux-leather :is(h1, h2, h3) {
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
     }
-    body.ux-leather .bg-zinc-900\/80,
-    body.ux-leather .bg-zinc-900\/70,
-    body.ux-leather .bg-zinc-900\/60,
-    body.ux-leather .bg-zinc-900 {
-      background: linear-gradient(180deg, #332218 0%, #261911 100%) !important;
-      border-color: rgba(214, 168, 108, 0.42) !important;
-      border-style: dashed !important;
-      box-shadow: inset 0 1px 0 rgba(255, 224, 182, 0.12), 0 4px 10px rgba(0, 0, 0, 0.45) !important;
-    }
-    body.ux-leather .bg-zinc-950\/80,
-    body.ux-leather .bg-zinc-950 {
-      background: linear-gradient(180deg, #1b110c 0%, #241710 100%) !important;
-      border-color: rgba(214, 168, 108, 0.28) !important;
-      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5) !important;
-    }
-    body.ux-leather h1, body.ux-leather h2, body.ux-leather h3 {
-      font-family: "Iowan Old Style", "New York", Georgia, serif;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
-    }
-    body.ux-leather .text-zinc-100,
-    body.ux-leather .text-zinc-200 {
-      color: #f4e9d8 !important;
-    }
-    body.ux-leather .text-zinc-400 {
-      color: #c2aa8e !important;
-    }
-    body.ux-leather .text-amber-400,
-    body.ux-leather .text-amber-300,
-    body.ux-leather .tab-btn.text-amber-400 {
-      color: #e0ad68 !important;
-    }
-    body.ux-leather .bg-amber-500,
-    body.ux-leather .bg-amber-400 {
-      background: linear-gradient(180deg, #e0ad68 0%, #b57e3a 100%) !important;
-      color: #1b110c !important;
-    }
-    body.ux-leather .ux-style-btn.ux-style-active {
-      border-style: solid !important;
-      border-color: #e0ad68 !important;
-      box-shadow: inset 0 0 0 1px #e0ad68, 0 3px 8px rgba(0, 0, 0, 0.45) !important;
+    body.ux-leather .phone-shell > nav.glass-bar {
+      background: linear-gradient(180deg, #312016 0%, #1e130d 100%) !important;
+      border-top: 2px dashed rgba(214, 168, 108, 0.45) !important;
+      box-shadow: inset 0 1px 0 rgba(255,224,182,0.12);
     }
 
-    /* 9. Pure Flat Paper (Super Flat & Simplified Light) */
+    /* ---------------------------------------------------------------------- */
+    /* 9. Pure Flat Paper (Ultra-Simplified Borderless Flat Light)            */
+    /* ---------------------------------------------------------------------- */
     body.ux-flatlight {
-      background: #efefec !important;
-      color: #18181b !important;
+      --ux-outer-bg: #f6f6f4;
+      --ux-page: #f6f6f4;
+      --ux-panel: #ffffff;
+      --ux-subtle: #ededeb;
+      --ux-fg: #18181b;
+      --ux-muted: #71717a;
+      --ux-line: transparent;
+      --ux-accent: #2563eb;
+      --ux-primary: #2563eb;
+      --ux-on-primary: #ffffff;
+      --ux-seg-active-bg: #2563eb;
+      --ux-seg-active-fg: #ffffff;
+      --ux-radius-card: 16px;
+      --ux-radius-ctrl: 12px;
     }
-    body.ux-flatlight .phone-shell {
-      background: #f7f7f5 !important;
-      border-color: #dcdcd6 !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatlight .day-status-bar,
-    body.ux-flatlight .day-nav-bar,
-    body.ux-flatlight .phone-shell > nav {
-      background: #f7f7f5 !important;
-      border-color: #e4e4df !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatlight .bg-zinc-900\/80,
-    body.ux-flatlight .bg-zinc-900\/70,
-    body.ux-flatlight .bg-zinc-900\/60,
-    body.ux-flatlight .bg-zinc-900 {
-      background-color: #ffffff !important;
-      border-color: #e6e6e1 !important;
+    body.ux-flatlight * {
       box-shadow: none !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
-    body.ux-flatlight .bg-zinc-950\/80,
-    body.ux-flatlight .bg-zinc-950 {
-      background-color: #f1f1ee !important;
-      border-color: #e6e6e1 !important;
-      box-shadow: none !important;
+    body.ux-flatlight .phone-shell > nav.glass-bar {
+      background: #ffffff !important;
+      border-top: 1px solid #ecece8 !important;
+      padding: 8px 12px max(12px, env(safe-area-inset-bottom)) !important;
     }
-    body.ux-flatlight .text-amber-400,
-    body.ux-flatlight .text-amber-300,
-    body.ux-flatlight .tab-btn.text-amber-400 {
-      color: #2563eb !important;
-    }
-    body.ux-flatlight .bg-amber-500,
-    body.ux-flatlight .bg-amber-400 {
-      background-color: #2563eb !important;
-      color: #ffffff !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatlight .ios-segment-active {
-      background: #2563eb !important;
-      color: #ffffff !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatlight .ux-style-btn.ux-style-active {
-      border-color: #2563eb !important;
-      background-color: #eff6ff !important;
-      box-shadow: none !important;
+    body.ux-flatlight .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: #eff6ff !important;
+      border-radius: 12px !important;
     }
 
-    /* 10. Pure Flat Ink (Super Flat & Simplified Dark) */
+    /* ---------------------------------------------------------------------- */
+    /* 10. Pure Flat Ink (Ultra-Simplified Borderless Flat Dark)              */
+    /* ---------------------------------------------------------------------- */
     body.ux-flatdark {
-      background: #0b0b0d !important;
-      color: #f4f4f5 !important;
+      --ux-outer-bg: #0f0f11;
+      --ux-page: #0f0f11;
+      --ux-panel: #19191d;
+      --ux-subtle: #141417;
+      --ux-fg: #f4f4f5;
+      --ux-muted: #9898a3;
+      --ux-line: transparent;
+      --ux-accent: #2dd4bf;
+      --ux-primary: #2dd4bf;
+      --ux-on-primary: #0b0b0d;
+      --ux-seg-active-bg: #2dd4bf;
+      --ux-seg-active-fg: #0b0b0d;
+      --ux-radius-card: 16px;
+      --ux-radius-ctrl: 12px;
     }
-    body.ux-flatdark .phone-shell {
-      background: #111113 !important;
-      border-color: #27272c !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatdark .day-status-bar,
-    body.ux-flatdark .day-nav-bar,
-    body.ux-flatdark .phone-shell > nav {
-      background: #111113 !important;
-      border-color: #242429 !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatdark .bg-zinc-900\/80,
-    body.ux-flatdark .bg-zinc-900\/70,
-    body.ux-flatdark .bg-zinc-900\/60,
-    body.ux-flatdark .bg-zinc-900 {
-      background-color: #1a1a1e !important;
-      border-color: #2a2a30 !important;
+    body.ux-flatdark * {
       box-shadow: none !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
-    body.ux-flatdark .bg-zinc-950\/80,
-    body.ux-flatdark .bg-zinc-950 {
-      background-color: #141417 !important;
-      border-color: #26262c !important;
-      box-shadow: none !important;
+    body.ux-flatdark .phone-shell > nav.glass-bar {
+      background: #141417 !important;
+      border-top: 1px solid #222228 !important;
+      padding: 8px 12px max(12px, env(safe-area-inset-bottom)) !important;
     }
-    body.ux-flatdark .text-amber-400,
-    body.ux-flatdark .text-amber-300,
-    body.ux-flatdark .tab-btn.text-amber-400 {
-      color: #2dd4bf !important;
-    }
-    body.ux-flatdark .bg-amber-500,
-    body.ux-flatdark .bg-amber-400 {
-      background-color: #2dd4bf !important;
-      color: #0b0b0d !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatdark .ios-segment-active {
-      background: #2dd4bf !important;
-      color: #0b0b0d !important;
-      box-shadow: none !important;
-    }
-    body.ux-flatdark .ux-style-btn.ux-style-active {
-      border-color: #2dd4bf !important;
-      background-color: #162423 !important;
-      box-shadow: none !important;
+    body.ux-flatdark .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: rgba(45, 212, 191, 0.14) !important;
+      border-radius: 12px !important;
     }
   </style>
 </head>
@@ -1340,7 +1386,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.43";
+    const APP_VERSION = "0.1.44";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1355,6 +1401,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.44",
+        date: "2026-12-26",
+        notes: [
+          "Upgraded all 10 UX Styles into deep full-layout themes (inspired by Side A): full-bleed responsive breakout, top-masthead Editorial nav, floating Liquid Glass pill dock, crate-divider tabs, 0px Swiss grid, brushed-aluminum 3D skeuomorphic hardware, stitched leather, and borderless super-flat surfaces"
+        ]
+      },
       {
         version: "0.1.43",
         date: "2026-12-25",
@@ -5068,7 +5121,7 @@
       {
         id: "hifi",
         name: "Hi-Fi Hardware",
-        subtitle: "Braun bone & safety orange",
+        subtitle: "Full-bleed deck, grid & orange LED",
         base: "day",
         themeColor: "#f4f1ea",
         swatches: ["#f4f1ea", "#ff4f00", "#1c1c1e"]
@@ -5076,7 +5129,7 @@
       {
         id: "editorial",
         name: "Blue Note Editorial",
-        subtitle: "Museum paper & cobalt",
+        subtitle: "Top masthead nav & serif magazine",
         base: "day",
         themeColor: "#faf6ee",
         swatches: ["#faf6ee", "#1d4ed8", "#1a1714"]
@@ -5084,7 +5137,7 @@
       {
         id: "midnight",
         name: "Midnight Listening Bar",
-        subtitle: "Obsidian glass & tungsten",
+        subtitle: "Floating Liquid Glass pill dock",
         base: "night",
         themeColor: "#08090c",
         swatches: ["#08090c", "#e8c589", "#1c202a"]
@@ -5092,7 +5145,7 @@
       {
         id: "crate",
         name: "Record Shop Crate",
-        subtitle: "Kraft paper & crimson",
+        subtitle: "Crate-divider tabs & woodblock cards",
         base: "day",
         themeColor: "#efe6d5",
         swatches: ["#efe6d5", "#c83e2b", "#26533d"]
@@ -5100,7 +5153,7 @@
       {
         id: "swiss",
         name: "Swiss Studio Monitor",
-        subtitle: "Pure white & 1px rules",
+        subtitle: "Full-bleed 0px Swiss grid & black bar",
         base: "day",
         themeColor: "#ffffff",
         swatches: ["#ffffff", "#0a0a0a", "#1d4ed8"]
@@ -5108,7 +5161,7 @@
       {
         id: "kissa",
         name: "Japanese Jazz Kissa",
-        subtitle: "Smoked walnut & brass",
+        subtitle: "Walnut, brass hairlines & tube glow",
         base: "night",
         themeColor: "#16120e",
         swatches: ["#16120e", "#c9a25b", "#f0e8d8"]
@@ -5116,7 +5169,7 @@
       {
         id: "turntable",
         name: "Analog Turntable",
-        subtitle: "Brushed metal & VU bevels",
+        subtitle: "Skeuomorphic metal deck & 3D buttons",
         base: "day",
         themeColor: "#dfdcd4",
         swatches: ["#dfdcd4", "#c96f0a", "#3c3a36"]
@@ -5124,7 +5177,7 @@
       {
         id: "leather",
         name: "Saddle Leather Lounge",
-        subtitle: "Stitched hide & warm brass",
+        subtitle: "Skeuomorphic stitched leather hide",
         base: "night",
         themeColor: "#271a13",
         swatches: ["#271a13", "#e0ad68", "#f4e9d8"]
@@ -5132,7 +5185,7 @@
       {
         id: "flatlight",
         name: "Pure Flat Paper",
-        subtitle: "Zero shadow, ultra-clean",
+        subtitle: "Full-bleed borderless flat light",
         base: "day",
         themeColor: "#f7f7f5",
         swatches: ["#f7f7f5", "#ffffff", "#2563eb"]
@@ -5140,7 +5193,7 @@
       {
         id: "flatdark",
         name: "Pure Flat Ink",
-        subtitle: "Matte charcoal & mint flat",
+        subtitle: "Full-bleed borderless flat dark",
         base: "night",
         themeColor: "#111113",
         swatches: ["#111113", "#1a1a1e", "#2dd4bf"]
@@ -5166,6 +5219,7 @@
       const styleDef = UX_STYLE_MAP[activeStyle];
       const isDay = resolveIsDayTheme();
       document.body.classList.toggle("theme-day", isDay);
+      document.body.classList.toggle("ux-custom", activeStyle !== "classic");
       UX_STYLES.forEach(s => {
         if (s.id !== "classic") {
           document.body.classList.toggle(`ux-${s.id}`, activeStyle === s.id);
