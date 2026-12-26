@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.39", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.39-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.40", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.40-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.39"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.40"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.39"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "39"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.40"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "40"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8440,4 +8440,133 @@ test("135. iOS includes PrivacyInfo.xcprivacy, ExportOptions.plist, TestFlight C
   assert.ok(exp.includes("app-store-connect"));
   assert.ok(wf.includes("xcrun altool --upload-app"));
   assert.ok(doc.includes("group.app.endgroove.ios"));
+});
+
+test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) while keeping free Wikipedia stories and Discogs search", async () => {
+  const { default: identifyHandler } = await import("../netlify/functions/identify.mjs");
+  const { default: chatHandler } = await import("../netlify/functions/chat.mjs");
+
+  const origGemKey = process.env.GEMINI_API_KEY;
+  const origAudd = process.env.AUDD_API_TOKEN;
+  const origFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS";
+  delete process.env.AUDD_API_TOKEN;
+
+  const calledUrls = [];
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    calledUrls.push(u);
+    if (u.includes("wikipedia.org/w/api.php") && u.includes("list=search")) {
+      return new Response(JSON.stringify({
+        query: { search: [{ title: "Kind of Blue", snippet: "Kind of Blue is a studio album by Miles Davis." }] }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("wikipedia.org/w/api.php") && u.includes("prop=extracts")) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            "999": {
+              title: "Kind of Blue",
+              fullurl: "https://en.wikipedia.org/wiki/Kind_of_Blue",
+              extract: "Kind of Blue is a studio album by American jazz trumpeter Miles Davis, recorded in March and April 1959 at Columbia's 30th Street Studio in New York City and released on August 17, 1959."
+            }
+          }
+        }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("itunes.apple.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("api.discogs.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959" }) }] } }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    // 1. iOS photo scan without user key must NOT use server GEMINI_API_KEY
+    const iosPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosPhotoJson = await iosPhotoRes.json();
+    assert.equal(iosPhotoRes.status, 401);
+    assert.equal(iosPhotoJson.needsApiKey, true);
+    assert.equal(iosPhotoJson.byokRequired, true);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+
+    // 2. iOS story request without user key falls back cleanly to free Wikipedia + Discogs without touching server Gemini key
+    calledUrls.length = 0;
+    const iosStoryRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ action: "story", artist: "Miles Davis", title: "Kind of Blue", clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosStoryJson = await iosStoryRes.json();
+    assert.equal(iosStoryRes.status, 200);
+    assert.equal(iosStoryJson.ok, true);
+    assert.equal(calledUrls.some(u => u.includes("generativelanguage.googleapis.com")), false, "iOS story without user key must not call Gemini");
+
+    // 3. iOS photo scan WITH user's own Gemini key succeeds using the user's key
+    calledUrls.length = 0;
+    const iosUserKeyRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({
+        imageBase64: "AAAA",
+        mimeType: "image/jpeg",
+        clientPlatform: "ios",
+        requireUserAiKey: true,
+        aiProvider: "gemini",
+        aiApiKey: "USER_OWN_GEMINI_KEY_123"
+      })
+    }));
+    assert.equal(iosUserKeyRes.status, 200);
+    assert.equal(calledUrls.some(u => u.includes("USER_OWN_GEMINI_KEY_123")), true);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+
+    // 4. iOS Record Chat without user key refuses server fallback
+    const iosChatRes = await chatHandler(new Request("https://endgroove.netlify.app/.netlify/functions/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ provider: "gemini", messages: [{ role: "user", text: "Recommend jazz LPs" }], clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosChatJson = await iosChatRes.json();
+    assert.equal(iosChatRes.status, 400);
+    assert.equal(iosChatJson.needsApiKey, true);
+    assert.equal(iosChatJson.byokRequired, true);
+
+    // 5. Web (non-iOS) still uses server GEMINI_API_KEY fallback
+    calledUrls.length = 0;
+    const webPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 Safari/605.1.15" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg" })
+    }));
+    assert.equal(webPhotoRes.status, 200);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), true);
+  } finally {
+    global.fetch = origFetch;
+    if (origGemKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origGemKey;
+    if (origAudd === undefined) delete process.env.AUDD_API_TOKEN;
+    else process.env.AUDD_API_TOKEN = origAudd;
+  }
+
+  // 6. Client helpers in index.html detect iOS and attach clientPlatform + requireUserAiKey
+  const { evalInApp } = createClientHarness();
+  const webPayload = evalInApp("getUserAiPayload()");
+  assert.equal(webPayload.clientPlatform, undefined);
+  evalInApp('window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage() {} } } };');
+  assert.equal(evalInApp("isNativeIOSApp()"), true);
+  const iosPayload = evalInApp("getUserAiPayload()");
+  assert.equal(iosPayload.clientPlatform, "ios");
+  assert.equal(iosPayload.requireUserAiKey, true);
+  assert.ok(INDEX_HTML.includes("open-settings-ai-key-btn"));
 });

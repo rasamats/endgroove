@@ -129,10 +129,22 @@ export default async function handler(req) {
     return jsonResponse(result, result.ok ? 200 : 502);
   }
 
-  const geminiKey = userApiKey || process.env.GEMINI_API_KEY || "";
+  const isIosApp =
+    String(body?.clientPlatform || "").trim().toLowerCase() === "ios" ||
+    body?.requireUserAiKey === true ||
+    /EndgrooveiOS\//i.test(req.headers.get("user-agent") || "");
+  const serverGeminiKey = isIosApp ? "" : (process.env.GEMINI_API_KEY || "").trim();
+  const geminiKey = userApiKey || serverGeminiKey;
   if (!geminiKey) {
     return jsonResponse(
-      { ok: false, error: "No AI API key configured. Add your own key in Settings → AI Chat Agent." },
+      {
+        ok: false,
+        needsApiKey: true,
+        byokRequired: isIosApp,
+        error: isIosApp
+          ? "Add your own AI API key (Gemini, OpenAI, or Anthropic) in Settings → AI Chat Agent to use Record Chat on iOS."
+          : "No AI API key configured. Add your own key in Settings → AI Chat Agent."
+      },
       400
     );
   }

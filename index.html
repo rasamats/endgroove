@@ -803,7 +803,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.39";
+    const APP_VERSION = "0.1.40";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -818,6 +818,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.40",
+        date: "2026-12-25",
+        notes: [
+          "iOS app now uses your own AI API key (Gemini, OpenAI, or Anthropic) stored in iOS Keychain instead of server AI tokens, while keeping free Wikipedia stories and shared Discogs catalog search available without a key"
+        ]
+      },
       {
         version: "0.1.39",
         date: "2026-12-25",
@@ -5663,7 +5670,11 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok || !data.album) {
           if (data.needsApiKey) {
-            throw new Error("Configure GEMINI_API_KEY (or AUDD_API_TOKEN) in Netlify to enable live sound recognition.");
+            throw new Error(
+              (data.byokRequired || isNativeIOSApp())
+                ? "Add your own AI API key (Gemini) in Settings → AI Chat Agent to use Sound recognition on iOS."
+                : "Configure GEMINI_API_KEY (or AUDD_API_TOKEN) in Netlify to enable live sound recognition."
+            );
           }
           if (data.notFound || res.status === 422) {
             throw new Error(data.error || "No recognizable song heard. Hold closer to the speaker and try again.");
@@ -5933,7 +5944,7 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok || !data.album) {
           if (data.needsApiKey) {
-            throw new Error("NEEDS_GEMINI_KEY");
+            throw new Error((data.byokRequired || isNativeIOSApp()) ? "NEEDS_USER_AI_KEY" : "NEEDS_GEMINI_KEY");
           }
           if (data.notFound || res.status === 422) {
             throw new Error(data.error || "NOT_FOUND");
@@ -5972,7 +5983,13 @@
         state.activeTab = "scan";
         const code = err && err.message ? String(err.message) : "";
         let friendlyMsg = "Couldn't recognize a vinyl album in that photo. Try brighter light, fill the viewfinder guide, or switch to Label & Deadwax / Barcode.";
-        if (code === "NEEDS_GEMINI_KEY") {
+        let errorTitle = "Album Not Found";
+        let needsAiKey = false;
+        if (code === "NEEDS_USER_AI_KEY") {
+          errorTitle = "AI API Key Required";
+          friendlyMsg = "On iOS, AI photo scanning uses your own Gemini, OpenAI, or Anthropic API key. Add it in Settings → AI Chat Agent, or use Manual Search / Barcode.";
+          needsAiKey = true;
+        } else if (code === "NEEDS_GEMINI_KEY") {
           friendlyMsg = "Photo identification requires GEMINI_API_KEY in Netlify Environment Variables. Retry after adding the key or use Search.";
         } else if (code === "PREVIEW_MODE") {
           friendlyMsg = "Live photo identification runs on your deployed Netlify site. Retry there or tap Search Manually.";
@@ -5980,8 +5997,9 @@
           friendlyMsg = `${code} Try retaking the photo with clearer framing or search manually.`;
         }
         state.scanError = {
-          title: "Album Not Found",
+          title: errorTitle,
           message: friendlyMsg,
+          needsAiKey,
           canRetrySamePhoto: Boolean(state.customPhotoBase64)
         };
         showToast("Album not found — tap Retry Scan");
@@ -9917,12 +9935,40 @@
       } catch {}
     }
 
+    function isNativeIOSApp() {
+      try {
+        if (typeof window !== "undefined" && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          return true;
+        }
+        if (typeof navigator !== "undefined" && /EndgrooveiOS\//i.test(String(navigator.userAgent || ""))) {
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    function openAiKeySettings() {
+      state.activeTab = "settings";
+      render();
+      setTimeout(() => {
+        try {
+          const card = document.getElementById("settings-ai-chat-card");
+          if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ behavior: "smooth", block: "center" });
+          const inp = document.getElementById("settings-chat-api-key");
+          if (inp && typeof inp.focus === "function") inp.focus();
+        } catch {}
+      }, 60);
+    }
+
     function getUserAiPayload() {
-      if (state.chatUseForLookup === false) return {};
+      const ios = isNativeIOSApp();
+      const base = ios ? { clientPlatform: "ios", requireUserAiKey: true } : {};
+      if (!ios && state.chatUseForLookup === false) return base;
       const key = String(state.chatApiKey || "").trim();
-      if (!key) return {};
+      if (!key) return base;
       const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
       return {
+        ...base,
         aiProvider: provider,
         aiApiKey: key,
         aiModel: String(state.chatModel || "").trim(),
@@ -10096,11 +10142,23 @@
         return text;
       }
 
+      // Enforce BYOK on iOS: never fall back to server AI key
+      const ios = isNativeIOSApp();
+      if (ios && !apiKey) {
+        throw new Error("Add your own AI API key (Gemini, OpenAI, or Anthropic) in Settings → AI Chat Agent to use Record Chat on iOS.");
+      }
+
       // Anthropic (CORS-safe proxy) or Gemini server fallback
       const res = await fetch("/.netlify/functions/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, apiKey, model, messages: messages.slice(-16) })
+        body: JSON.stringify({
+          provider,
+          apiKey,
+          model,
+          messages: messages.slice(-16),
+          ...(ios ? { clientPlatform: "ios", requireUserAiKey: true } : {})
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -10256,10 +10314,12 @@
               <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
               <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">AI Chat Agent</span>
             </div>
-            <span class="text-[10px] font-medium text-emerald-300">Stored locally</span>
+            <span class="text-[10px] font-medium text-emerald-300">${isNativeIOSApp() ? 'iOS Keychain' : 'Stored locally'}</span>
           </div>
           <p class="text-[11px] text-zinc-400 leading-snug">
-            Connect your own AI provider and API key for Record Chat on the Lookup screen. Keys stay on this device only (browsers cannot reuse logged-in web app sessions).
+            ${isNativeIOSApp()
+              ? 'On iOS, AI scans, stories, and Record Chat use your own API key (stored securely in iOS Keychain). Free Wikipedia stories and Discogs search work without a key.'
+              : 'Connect your own AI provider and API key for Record Chat on the Lookup screen. Keys stay on this device only (browsers cannot reuse logged-in web app sessions).'}
           </p>
           <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
             ${Object.values(AI_CHAT_PROVIDERS).map(p => `
@@ -10827,6 +10887,12 @@
                   </button>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                  ${state.scanError.needsAiKey ? `
+                    <button type="button" id="open-settings-ai-key-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                      <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                      <span>Add AI Key</span>
+                    </button>
+                  ` : ''}
                   <button type="button" id="retry-scan-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
                     <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                     <span>${t("retryScan")}</span>
@@ -14664,6 +14730,13 @@
         });
       }
 
+      const openSettingsAiKeyBtn = document.getElementById("open-settings-ai-key-btn");
+      if (openSettingsAiKeyBtn) {
+        openSettingsAiKeyBtn.addEventListener("click", () => {
+          state.scanError = null;
+          openAiKeySettings();
+        });
+      }
       const retryScanBtn = document.getElementById("retry-scan-btn");
       if (retryScanBtn) {
         retryScanBtn.addEventListener("click", () => retryScanCapture());
