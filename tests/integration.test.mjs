@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.45", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.45-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.46", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.46-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.45"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.46"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.45"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "45"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.46"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "46"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8907,6 +8907,11 @@ test("140. Classic turntable & hi-fi deck skeuomorphic themes activate bold meta
   assert.ok(INDEX_HTML.includes('id="skeuo-knob-bias"'), "Machined metal BIAS knob exists");
   assert.ok(INDEX_HTML.includes('id="skeuo-vu-needle"'), "Analog VU meter needle exists");
   assert.ok(INDEX_HTML.includes('id="skeuo-volt-needle"'), "Analog Volt meter needle exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="checkbox"]'), "Skeuomorphic mechanical toggle checkbox CSS exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="range"]'), "Skeuomorphic pitch-fader slider CSS exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo select'), "Skeuomorphic machined select dropdown CSS exists");
+  assert.ok(INDEX_HTML.includes('--skeuo-btn-skirt'), "Skeuomorphic 3D beveled button skirt CSS exists");
+  assert.ok(INDEX_HTML.includes('--skeuo-screw'), "Skeuomorphic 4-corner screw rivet chassis CSS exists");
 
   const deckThemes = [
     ["linn", "LINN SONDEK LP12", false],

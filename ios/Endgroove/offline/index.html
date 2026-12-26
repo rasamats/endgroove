@@ -1225,6 +1225,21 @@
       --ux-card-shadow: inset 0 1px 0 rgba(255,224,182,0.14), 0 6px 14px rgba(0,0,0,0.48);
       --ux-font-display: "Iowan Old Style", "New York", Georgia, serif;
       --ux-shell-border: #61402a;
+      --skeuo-console-bg: linear-gradient(180deg, #3c2619 0%, #20130c 100%);
+      --skeuo-console-border: #8a5e34;
+      --skeuo-led-color: #e0ad68;
+      --skeuo-btn-bg: linear-gradient(180deg, #4b3120 0%, #311f14 55%, #23150d 100%);
+      --skeuo-btn-fg: #f6ead7;
+      --skeuo-btn-border: #8a5e34;
+      --skeuo-btn-skirt: #140b06;
+      --skeuo-btn-active-bg: linear-gradient(180deg, #1f130c 0%, #342116 100%);
+      --skeuo-well-bg: linear-gradient(180deg, #160e09 0%, #22160e 100%);
+      --skeuo-input-bg: linear-gradient(180deg, #180f0a 0%, #271911 100%);
+      --skeuo-input-fg: #f4e9d8;
+      --skeuo-screw: radial-gradient(circle at 35% 35%, #f5d399 0%, #b57e3a 48%, #4d3113 100%);
+      --skeuo-knob-face-hi: #e2b872;
+      --skeuo-knob-face-lo: #8b5b26;
+      --skeuo-engrave: 0 1px 2px rgba(0,0,0,0.72);
     }
     body.ux-leather :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
       outline: 1px dashed rgba(214, 168, 108, 0.42);
@@ -1308,25 +1323,58 @@
     }
 
     /* ---------------------------------------------------------------------- */
-    /* Bold Skeuomorphic Hardware Controls (Metal Knobs, VU/Volt Meters, LEDs)*/
+    /* Bold Skeuomorphic Hardware Engine (Knobs, VU/Volt Meters, 3D Buttons,  */
+    /* Toggle Switches, Machined Selects, Faders, Riveted Chassis Panels)     */
     /* ---------------------------------------------------------------------- */
     #skeuo-deck-console {
       display: none;
     }
+    body.ux-skeuo {
+      --skeuo-btn-bg: linear-gradient(180deg, #f7f5ef 0%, #dcd7cb 52%, #c7c1b3 100%);
+      --skeuo-btn-fg: #1d1b18;
+      --skeuo-btn-border: #7d776c;
+      --skeuo-btn-skirt: #645f55;
+      --skeuo-btn-active-bg: linear-gradient(180deg, #b8b2a4 0%, #cfc9bc 100%);
+      --skeuo-well-bg: linear-gradient(180deg, #bcb6a9 0%, #d4cfc3 100%);
+      --skeuo-input-bg: linear-gradient(180deg, #e5e1d7 0%, #f5f2ea 100%);
+      --skeuo-input-fg: #1b1916;
+      --skeuo-screw: radial-gradient(circle at 35% 35%, #ffffff 0%, #a8a398 42%, #4a4741 100%);
+      --skeuo-toggle-track: linear-gradient(180deg, #252320 0%, #3d3a35 100%);
+      --skeuo-toggle-thumb: linear-gradient(180deg, #f8f7f3 0%, #b5b1a7 100%);
+      --skeuo-btn-radius: 7px;
+      --skeuo-engrave: 0 1px 0 rgba(255,255,255,0.65);
+    }
+
+    /* Persistent Analog Hi-Fi Deck Faceplate Console */
     body.ux-skeuo #skeuo-deck-console {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
-      background: var(--skeuo-console-bg, linear-gradient(180deg, #32302d 0%, #1d1c1a 100%));
+      padding: 9px 12px 10px;
+      background:
+        repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px),
+        var(--skeuo-console-bg, linear-gradient(180deg, #32302d 0%, #1d1c1a 100%));
       border-bottom: 2px solid var(--skeuo-console-border, #12110f);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(0,0,0,0.38);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -2px 4px rgba(0,0,0,0.35), 0 6px 14px rgba(0,0,0,0.42);
       position: relative;
       z-index: 25;
       flex-shrink: 0;
       user-select: none;
     }
+    body.ux-skeuo #skeuo-deck-console::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: repeating-linear-gradient(90deg, var(--skeuo-strobe-dot, rgba(255,255,255,0.18)) 0px, var(--skeuo-strobe-dot, rgba(255,255,255,0.18)) 3px, transparent 3px, transparent 7px);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    /* Lathe-turned knurled metal rotary knobs */
     body.ux-skeuo .skeuo-knob-wrap {
       display: flex;
       flex-direction: column;
@@ -1335,18 +1383,19 @@
       flex-shrink: 0;
     }
     body.ux-skeuo .skeuo-knob {
-      width: 38px;
-      height: 38px;
+      width: 42px;
+      height: 42px;
       border-radius: 50%;
-      border: 2px solid var(--skeuo-knob-rim, #55524c);
+      border: 2px solid var(--skeuo-knob-rim, #4d4a44);
       background:
-        radial-gradient(circle at 32% 28%, rgba(255,255,255,0.65) 0%, transparent 45%),
-        conic-gradient(from 0deg, #b8b6b0, #e8e6e0, #8a8882, #d8d6d0, #787670, #e2e0da, #b8b6b0);
+        repeating-conic-gradient(from 0deg, rgba(255,255,255,0.34) 0deg 4deg, rgba(0,0,0,0.28) 4deg 8deg),
+        conic-gradient(from 0deg, #b8b6b0, #f0eee8, #7c7a74, #e4e2dc, #6c6a64, #eceae4, #b8b6b0);
       box-shadow:
-        0 4px 8px rgba(0,0,0,0.52),
-        inset 0 1px 2px rgba(255,255,255,0.8),
-        inset 0 -2px 4px rgba(0,0,0,0.42),
-        0 0 0 2px rgba(0,0,0,0.32);
+        0 5px 10px rgba(0,0,0,0.58),
+        0 1px 0 rgba(255,255,255,0.25),
+        inset 0 1px 2px rgba(255,255,255,0.82),
+        inset 0 -2px 4px rgba(0,0,0,0.48),
+        0 0 0 2.5px rgba(0,0,0,0.36);
       position: relative;
       cursor: pointer;
       padding: 0;
@@ -1356,36 +1405,41 @@
     body.ux-skeuo .skeuo-knob::before {
       content: "";
       position: absolute;
-      inset: 4px;
+      inset: 5px;
       border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, var(--skeuo-knob-face-hi, #f0eee8) 0%, var(--skeuo-knob-face-lo, #9b9992) 100%);
-      box-shadow: inset 0 1px 1px rgba(255,255,255,0.7), inset 0 -1px 2px rgba(0,0,0,0.4);
+      background:
+        radial-gradient(circle at 30% 25%, rgba(255,255,255,0.62) 0%, transparent 48%),
+        radial-gradient(circle at 50% 50%, var(--skeuo-knob-face-hi, #f2f0ea) 0%, var(--skeuo-knob-face-lo, #929089) 100%);
+      box-shadow: inset 0 1px 1.5px rgba(255,255,255,0.75), inset 0 -1.5px 3px rgba(0,0,0,0.48), 0 0 0 1px rgba(0,0,0,0.3);
     }
     body.ux-skeuo .skeuo-knob::after {
       content: "";
       position: absolute;
-      top: 5px;
+      top: 6px;
       left: 50%;
-      width: 2.5px;
-      height: 11px;
-      margin-left: -1.25px;
+      width: 3px;
+      height: 12px;
+      margin-left: -1.5px;
       border-radius: 2px;
-      background: var(--skeuo-knob-notch, #1b1a18);
-      box-shadow: 0 0 2px rgba(255,255,255,0.35);
+      background: var(--skeuo-knob-notch, #181715);
+      box-shadow: 0 0 3px var(--skeuo-knob-notch-glow, rgba(255,255,255,0.35));
       z-index: 2;
     }
     body.ux-skeuo .skeuo-knob:active {
-      box-shadow: 0 2px 4px rgba(0,0,0,0.55), inset 0 2px 4px rgba(0,0,0,0.45);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.62), inset 0 2px 5px rgba(0,0,0,0.52);
     }
     body.ux-skeuo .skeuo-knob-label {
       font-size: 8px;
-      font-weight: 700;
-      letter-spacing: 0.1em;
+      font-weight: 800;
+      letter-spacing: 0.12em;
       text-transform: uppercase;
       color: var(--skeuo-plate-muted, #c8c2b6);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       line-height: 1;
+      text-shadow: 0 1px 1px rgba(0,0,0,0.45);
     }
+
+    /* Dual Analog VU + Volt Meters & Nameplate */
     body.ux-skeuo .skeuo-meters-center {
       flex: 1;
       min-width: 0;
@@ -1402,11 +1456,12 @@
       width: 100%;
     }
     body.ux-skeuo .skeuo-led {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: var(--skeuo-led-color, #ff4522);
-      box-shadow: 0 0 8px var(--skeuo-led-color, #ff4522), inset 0 1px 1px rgba(255,255,255,0.7);
+      background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--skeuo-led-color, #ff4522) 55%, rgba(0,0,0,0.6) 100%);
+      box-shadow: 0 0 9px var(--skeuo-led-color, #ff4522), 0 0 2px #000;
+      border: 1px solid rgba(0,0,0,0.45);
       flex-shrink: 0;
     }
     body.ux-skeuo .skeuo-plate-title {
@@ -1422,7 +1477,7 @@
     }
     body.ux-skeuo .skeuo-plate-spec {
       font-size: 8px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: 0.06em;
       color: var(--skeuo-plate-muted, #bfb8ab);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1437,15 +1492,15 @@
     }
     body.ux-skeuo .skeuo-meter-housing {
       flex: 1;
-      max-width: 112px;
-      height: 36px;
+      max-width: 118px;
+      height: 38px;
       border-radius: 5px;
       background: var(--skeuo-meter-bg, linear-gradient(180deg, #fff2c6 0%, #f1d489 100%));
       border: 2px solid var(--skeuo-meter-bezel, #262421);
       box-shadow:
-        inset 0 2px 6px rgba(0,0,0,0.45),
-        inset 0 -1px 2px rgba(255,255,255,0.28),
-        0 1px 0 rgba(255,255,255,0.22);
+        inset 0 3px 7px rgba(0,0,0,0.52),
+        inset 0 -1px 2px rgba(255,255,255,0.32),
+        0 1px 0 rgba(255,255,255,0.26);
       position: relative;
       overflow: hidden;
     }
@@ -1453,7 +1508,7 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(155deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.06) 40%, transparent 46%);
+      background: linear-gradient(155deg, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0.08) 40%, transparent 46%);
       pointer-events: none;
     }
     body.ux-skeuo .skeuo-meter-svg {
@@ -1461,16 +1516,12 @@
       height: 100%;
       display: block;
     }
-    body.ux-skeuo .skeuo-meter-tick {
-      stroke: var(--skeuo-meter-ink, #231f1a);
-    }
-    body.ux-skeuo .skeuo-meter-peak {
-      stroke: var(--skeuo-meter-peak, #d92d20);
-    }
+    body.ux-skeuo .skeuo-meter-tick { stroke: var(--skeuo-meter-ink, #231f1a); }
+    body.ux-skeuo .skeuo-meter-peak { stroke: var(--skeuo-meter-peak, #d92d20); }
     body.ux-skeuo .skeuo-meter-txt {
       fill: var(--skeuo-meter-ink, #231f1a);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-weight: 700;
+      font-weight: 800;
     }
     body.ux-skeuo .skeuo-needle {
       stroke: var(--skeuo-needle-color, #1a1816);
@@ -1478,37 +1529,254 @@
       transform: rotate(var(--needle-deg, 8deg));
       transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    body.ux-skeuo button:not(.tab-btn):not(.skeuo-knob) {
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 2px 4px rgba(0,0,0,0.28);
-      transition: transform 0.08s ease, box-shadow 0.08s ease;
+
+    /* ---------------------------------------------------------------------- */
+    /* Full-App Skeuomorphic Chassis Cards (4-Corner Screw Rivets & Bevels)   */
+    /* ---------------------------------------------------------------------- */
+    body.ux-skeuo #app-viewport :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
+      background-image:
+        var(--skeuo-screw),
+        var(--skeuo-screw),
+        var(--skeuo-screw),
+        var(--skeuo-screw),
+        var(--ux-panel) !important;
+      background-size: 6px 6px, 6px 6px, 6px 6px, 6px 6px, 100% 100% !important;
+      background-position: 8px 8px, calc(100% - 8px) 8px, 8px calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), 0 0 !important;
+      background-repeat: no-repeat !important;
+      border-width: 1.5px !important;
+      box-shadow:
+        inset 0 1.5px 0 rgba(255,255,255,0.42),
+        inset 0 -2px 0 rgba(0,0,0,0.28),
+        0 6px 16px rgba(0,0,0,0.34) !important;
     }
-    body.ux-skeuo button:not(.tab-btn):not(.skeuo-knob):active {
-      transform: translateY(1.5px);
-      box-shadow: inset 0 2px 5px rgba(0,0,0,0.34);
+    body.ux-skeuo #app-viewport :is(.bg-zinc-950, [class*="bg-zinc-950/"]) {
+      background: var(--skeuo-well-bg) !important;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.32), 0 1px 0 rgba(255,255,255,0.22) !important;
     }
-    body.ux-skeuo :is(input, textarea, select) {
-      box-shadow: inset 0 2px 6px rgba(0,0,0,0.24), 0 1px 0 rgba(255,255,255,0.3) !important;
+    body.ux-skeuo #app-viewport :is(h1, h2, h3) {
+      text-shadow: var(--skeuo-engrave);
     }
+
+    /* ---------------------------------------------------------------------- */
+    /* Full-App 3D Hardware Pushbuttons, Pills & Segmented Deck Switches      */
+    /* ---------------------------------------------------------------------- */
+    body.ux-skeuo #app-viewport button:not(.skeuo-knob),
+    body.ux-skeuo #app-viewport a.inline-flex {
+      background: var(--skeuo-btn-bg) !important;
+      color: var(--skeuo-btn-fg) !important;
+      border: 1.5px solid var(--skeuo-btn-border) !important;
+      border-radius: var(--skeuo-btn-radius, 7px) !important;
+      box-shadow:
+        inset 0 1.5px 0 rgba(255,255,255,0.58),
+        inset 0 -1px 0 rgba(0,0,0,0.22),
+        0 3px 0 var(--skeuo-btn-skirt),
+        0 5px 9px rgba(0,0,0,0.32) !important;
+      text-shadow: var(--skeuo-engrave);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease !important;
+    }
+    body.ux-skeuo #app-viewport button:not(.skeuo-knob):hover,
+    body.ux-skeuo #app-viewport a.inline-flex:hover {
+      filter: brightness(1.04);
+    }
+    body.ux-skeuo #app-viewport button:not(.skeuo-knob):active,
+    body.ux-skeuo #app-viewport a.inline-flex:active {
+      transform: translateY(2.5px) !important;
+      background: var(--skeuo-btn-active-bg) !important;
+      box-shadow:
+        inset 0 2.5px 5px rgba(0,0,0,0.42),
+        0 0.5px 0 var(--skeuo-btn-skirt) !important;
+    }
+    /* Primary / Amber CTA buttons get bold illuminated anodized hardware finish */
+    body.ux-skeuo #app-viewport :is(.bg-amber-400, .bg-amber-500, .crate-filter-pill.crate-pill-active) {
+      background: var(--ux-primary) !important;
+      color: var(--ux-on-primary) !important;
+      border-color: rgba(0,0,0,0.38) !important;
+      text-shadow: none !important;
+    }
+    /* Engaged / Latched Segmented Switches & Active Style Cards get recessed latch + glowing LED jewel */
+    body.ux-skeuo #app-viewport :is(.ios-segment-active, .crate-pill-active, .ux-style-active) {
+      background: var(--ux-seg-active-bg, var(--ux-primary)) !important;
+      color: var(--ux-seg-active-fg, var(--ux-on-primary)) !important;
+      box-shadow:
+        inset 0 2.5px 6px rgba(0,0,0,0.48),
+        inset 0 -1px 0 rgba(255,255,255,0.22),
+        0 1px 0 rgba(255,255,255,0.28) !important;
+      position: relative;
+      text-shadow: none !important;
+    }
+    body.ux-skeuo #app-viewport :is(.ios-segment-active, .ux-style-active)::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff 0%, var(--skeuo-led-color, #ff6a00) 60%);
+      box-shadow: 0 0 7px var(--skeuo-led-color, #ff6a00);
+      pointer-events: none;
+    }
+    /* Circular machined transport play button on Tracklist rows */
+    body.ux-skeuo #record-tracklist-section .track-play-link {
+      border-radius: 7px !important;
+      padding-left: 10px !important;
+      padding-right: 10px !important;
+    }
+    body.ux-skeuo #record-tracklist-section .track-play-link svg {
+      width: 22px !important;
+      height: 22px !important;
+      padding: 4px;
+      border-radius: 50%;
+      background: var(--skeuo-btn-bg);
+      border: 1px solid var(--skeuo-btn-border);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 2px 4px rgba(0,0,0,0.34);
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Skeuomorphic Mechanical Toggle Checkboxes, Radios & Pitch-Fader Sliders*/
+    /* ---------------------------------------------------------------------- */
+    body.ux-skeuo input[type="checkbox"] {
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      width: 44px !important;
+      height: 24px !important;
+      min-width: 44px;
+      border-radius: 999px !important;
+      background: var(--skeuo-toggle-track) !important;
+      border: 1.5px solid var(--skeuo-btn-border) !important;
+      box-shadow: inset 0 3px 6px rgba(0,0,0,0.68), 0 1px 0 rgba(255,255,255,0.35) !important;
+      position: relative !important;
+      cursor: pointer;
+      vertical-align: middle;
+      transition: background 0.18s ease, box-shadow 0.18s ease !important;
+    }
+    body.ux-skeuo input[type="checkbox"]::before {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 35% 30%, #ffffff 0%, transparent 50%),
+        var(--skeuo-toggle-thumb);
+      border: 1px solid rgba(0,0,0,0.45);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.58), inset 0 1px 1px rgba(255,255,255,0.8);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.ux-skeuo input[type="checkbox"]:checked {
+      background: linear-gradient(180deg, rgba(0,0,0,0.38) 0%, transparent 100%), var(--skeuo-led-color, #f59e0b) !important;
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.48), 0 0 10px var(--skeuo-led-color, #f59e0b) !important;
+    }
+    body.ux-skeuo input[type="checkbox"]:checked::before {
+      transform: translateX(20px);
+    }
+
+    body.ux-skeuo input[type="radio"] {
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      width: 20px !important;
+      height: 20px !important;
+      border-radius: 50% !important;
+      background: var(--skeuo-toggle-track) !important;
+      border: 2px solid var(--skeuo-btn-border) !important;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.65), 0 1px 0 rgba(255,255,255,0.35) !important;
+      position: relative;
+      cursor: pointer;
+    }
+    body.ux-skeuo input[type="radio"]:checked::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      background: var(--skeuo-led-color, #f59e0b);
+      box-shadow: 0 0 8px var(--skeuo-led-color, #f59e0b);
+    }
+
+    /* Recessed Pitch-Fader Sliders */
+    body.ux-skeuo input[type="range"] {
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      background: transparent !important;
+      height: 28px;
+      box-shadow: none !important;
+      border: none !important;
+    }
+    body.ux-skeuo input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 4px;
+      background: var(--skeuo-toggle-track);
+      border: 1px solid rgba(0,0,0,0.55);
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.75), 0 1px 0 rgba(255,255,255,0.28);
+    }
+    body.ux-skeuo input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 22px;
+      height: 26px;
+      margin-top: -10px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #9a9790 0%, #f4f2ec 38%, #1d1b18 48%, #1d1b18 52%, #f4f2ec 62%, #8c8982 100%);
+      border: 1.5px solid #3f3d38;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.85);
+      cursor: pointer;
+    }
+
+    /* Recessed Metal/Glass Text Inputs & Machined Rotary-Style Select Dropdowns */
+    body.ux-skeuo :is(input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="url"], input:not([type]), textarea) {
+      background: var(--skeuo-input-bg) !important;
+      color: var(--skeuo-input-fg) !important;
+      border: 1.5px solid var(--skeuo-btn-border) !important;
+      border-radius: var(--skeuo-btn-radius, 7px) !important;
+      box-shadow: inset 0 3px 7px rgba(0,0,0,0.34), 0 1px 0 rgba(255,255,255,0.34) !important;
+    }
+    body.ux-skeuo select {
+      background-color: transparent !important;
+      background-image: var(--skeuo-btn-bg) !important;
+      color: var(--skeuo-btn-fg) !important;
+      border: 1.5px solid var(--skeuo-btn-border) !important;
+      border-radius: var(--skeuo-btn-radius, 7px) !important;
+      box-shadow:
+        inset 0 1.5px 0 rgba(255,255,255,0.52),
+        0 2.5px 0 var(--skeuo-btn-skirt),
+        0 4px 8px rgba(0,0,0,0.28) !important;
+      font-weight: 600 !important;
+    }
+
+    /* Bottom Hardware Switch Bank Navigation */
     body.ux-skeuo .phone-shell > nav.glass-bar {
       gap: 6px;
       padding: 8px 10px max(14px, env(safe-area-inset-bottom)) !important;
+      box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.32), 0 -6px 18px rgba(0,0,0,0.32);
     }
     body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn {
-      border-radius: 7px !important;
-      padding: 7px 2px !important;
+      border-radius: var(--skeuo-btn-radius, 7px) !important;
+      padding: 8px 2px !important;
       position: relative;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 2px 4px rgba(0,0,0,0.28);
+      box-shadow:
+        inset 0 1.5px 0 rgba(255,255,255,0.42),
+        0 3px 0 var(--skeuo-btn-skirt),
+        0 4px 8px rgba(0,0,0,0.32);
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn:active {
+      transform: translateY(2px);
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.45);
+    }
+    body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      transform: translateY(1.5px);
+      box-shadow: inset 0 2.5px 6px rgba(0,0,0,0.42), 0 1px 0 rgba(255,255,255,0.28) !important;
     }
     body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
       content: "";
       position: absolute;
       top: 4px;
       right: 6px;
-      width: 6px;
-      height: 6px;
+      width: 6.5px;
+      height: 6.5px;
       border-radius: 50%;
-      background: var(--skeuo-led-color, #ff6a00);
-      box-shadow: 0 0 7px var(--skeuo-led-color, #ff6a00);
+      background: radial-gradient(circle at 35% 30%, #fff 0%, var(--skeuo-led-color, #ff6a00) 60%);
+      box-shadow: 0 0 8px var(--skeuo-led-color, #ff6a00);
     }
 
     /* ---------------------------------------------------------------------- */
@@ -1539,6 +1807,17 @@
       --skeuo-knob-face-hi: #484542;
       --skeuo-knob-face-lo: #1b1a19;
       --skeuo-knob-notch: #ff453a;
+      --skeuo-knob-notch-glow: rgba(255,69,58,0.65);
+      --skeuo-btn-bg: linear-gradient(180deg, #3e3b37 0%, #292724 55%, #1d1b19 100%);
+      --skeuo-btn-fg: #f4f0e8;
+      --skeuo-btn-border: #5a544b;
+      --skeuo-btn-skirt: #0f0e0d;
+      --skeuo-btn-active-bg: linear-gradient(180deg, #1c1a18 0%, #2e2b27 100%);
+      --skeuo-well-bg: linear-gradient(180deg, #12110f 0%, #1c1a17 100%);
+      --skeuo-input-bg: linear-gradient(180deg, #141311 0%, #201e1b 100%);
+      --skeuo-input-fg: #f4f0e8;
+      --skeuo-btn-radius: 4px;
+      --skeuo-engrave: 0 1px 2px rgba(0,0,0,0.75);
     }
     @media (min-width: 640px) {
       body.ux-linn .phone-shell {
@@ -1583,6 +1862,12 @@
       --skeuo-meter-ink: #0f1c2e;
       --skeuo-meter-peak: #e11d48;
       --skeuo-needle-color: #e11d48;
+      --skeuo-strobe-dot: rgba(255, 56, 92, 0.72);
+      --skeuo-btn-bg: linear-gradient(180deg, #f2f4f6 0%, #cfd4da 52%, #b4bac2 100%);
+      --skeuo-btn-fg: #12151a;
+      --skeuo-btn-border: #6d747e;
+      --skeuo-btn-skirt: #50565f;
+      --skeuo-btn-radius: 3px;
     }
     body.ux-technics .phone-shell > nav.glass-bar {
       background: linear-gradient(180deg, #cfd4da 0%, #b0b6be 100%) !important;
@@ -1620,6 +1905,16 @@
       --skeuo-meter-ink: #1e160a;
       --skeuo-knob-face-hi: #f5f5f5;
       --skeuo-knob-face-lo: #8d8d8d;
+      --skeuo-btn-bg: linear-gradient(180deg, #322d27 0%, #1f1c19 55%, #141210 100%);
+      --skeuo-btn-fg: #f7f3eb;
+      --skeuo-btn-border: #7d623c;
+      --skeuo-btn-skirt: #090807;
+      --skeuo-btn-active-bg: linear-gradient(180deg, #141210 0%, #26221d 100%);
+      --skeuo-well-bg: linear-gradient(180deg, #0c0b0a 0%, #181613 100%);
+      --skeuo-input-bg: linear-gradient(180deg, #0e0d0b 0%, #1b1815 100%);
+      --skeuo-input-fg: #f7f3eb;
+      --skeuo-screw: radial-gradient(circle at 35% 35%, #f7d996 0%, #c69644 48%, #4d3815 100%);
+      --skeuo-engrave: 0 1px 2px rgba(0,0,0,0.8);
     }
     body.ux-vpi .phone-shell > nav.glass-bar {
       background: linear-gradient(180deg, #221f1c 0%, #11100e 100%) !important;
@@ -1658,6 +1953,11 @@
       --skeuo-meter-bg: linear-gradient(180deg, #ffffff 0%, #f1f1ec 100%);
       --skeuo-meter-ink: #171717;
       --skeuo-meter-peak: #e05a1b;
+      --skeuo-btn-bg: linear-gradient(180deg, #fbfcfa 0%, #e1e4df 52%, #c9cdc7 100%);
+      --skeuo-btn-fg: #181a18;
+      --skeuo-btn-border: #878b84;
+      --skeuo-btn-skirt: #6d716a;
+      --skeuo-btn-radius: 3px;
     }
     body.ux-yamaha .phone-shell > nav.glass-bar {
       background: linear-gradient(180deg, #e2e4e0 0%, #c6c9c3 100%) !important;
@@ -1742,6 +2042,16 @@
       --skeuo-meter-ink: #7dd3fc;
       --skeuo-meter-peak: #fb7185;
       --skeuo-needle-color: #f43f5e;
+      --skeuo-strobe-dot: rgba(56, 189, 248, 0.7);
+      --skeuo-btn-bg: linear-gradient(180deg, #27364c 0%, #172233 55%, #0f1724 100%);
+      --skeuo-btn-fg: #e8f5ff;
+      --skeuo-btn-border: #3d6b8e;
+      --skeuo-btn-skirt: #070b12;
+      --skeuo-btn-active-bg: linear-gradient(180deg, #0d1624 0%, #1b2c42 100%);
+      --skeuo-well-bg: linear-gradient(180deg, #080d16 0%, #121c2c 100%);
+      --skeuo-input-bg: linear-gradient(180deg, #09101a 0%, #132032 100%);
+      --skeuo-input-fg: #eef7ff;
+      --skeuo-engrave: 0 1px 2px rgba(0,0,0,0.8);
     }
     body.ux-marantz .phone-shell > nav.glass-bar {
       background: linear-gradient(180deg, #192231 0%, #0c111a 100%) !important;
@@ -1781,6 +2091,12 @@
       --skeuo-meter-ink: #241c13;
       --skeuo-meter-peak: #c42828;
       --skeuo-needle-color: #c42828;
+      --skeuo-strobe-dot: rgba(196, 40, 40, 0.65);
+      --skeuo-btn-bg: linear-gradient(180deg, #fdfaf2 0%, #e7decb 52%, #d2c6ad 100%);
+      --skeuo-btn-fg: #221d17;
+      --skeuo-btn-border: #8d7e67;
+      --skeuo-btn-skirt: #6f614c;
+      --skeuo-btn-radius: 9px;
     }
     @media (min-width: 640px) {
       body.ux-thorens .phone-shell {
@@ -1930,7 +2246,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.45";
+    const APP_VERSION = "0.1.46";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -1945,6 +2261,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.46",
+        date: "2026-12-26",
+        notes: [
+          "Full-body skeuomorphic hardware controls across all turntable & hi-fi themes: 3D beveled metallic pushbuttons with physical press travel, latched LED jewel indicators, mechanical toggle-switch checkboxes, pitch-fader sliders, machined selector dropdowns, 4-corner screw-rivet chassis panels, knurled rotary knobs, and deck-specific materials for Linn, Technics, VPI, Yamaha, Pioneer, Marantz, Thorens, Analog Turntable, and Saddle Leather"
+        ]
+      },
       {
         version: "0.1.45",
         date: "2026-12-26",
