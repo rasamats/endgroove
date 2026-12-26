@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.46", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.46-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.47", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.47-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.46"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.47"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.46"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "46"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.47"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "47"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8934,4 +8934,50 @@ test("140. Classic turntable & hi-fi deck skeuomorphic themes activate bold meta
   // Switching to a non-skeuo theme removes ux-skeuo
   evalInApp(`setUxStyle("flatdark")`);
   assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), false, "flatdark clears ux-skeuo");
+});
+
+test("141. Ground-up Turntable UI architecture renders full-bleed faceplate, spinning platter, pivoting tonearm, pitch fader, and Xcode Cloud ci_post_clone.sh", () => {
+  assert.ok(fs.existsSync(path.join(ROOT, "deck/turntable.css")), "deck/turntable.css exists");
+  assert.ok(fs.existsSync(path.join(ROOT, "ios/Endgroove/offline/deck/turntable.css")), "offline deck/turntable.css synced");
+  assert.ok(fs.existsSync(path.join(ROOT, "ios/ci_scripts/ci_post_clone.sh")), "Xcode Cloud ci_post_clone.sh exists");
+  assert.ok(INDEX_HTML.includes('href="deck/turntable.css"'), "index.html links deck/turntable.css");
+  assert.ok(INDEX_HTML.includes('id="deck-faceplate"'), "Preamp faceplate exists");
+  assert.ok(INDEX_HTML.includes('id="deck-knob-source"'), "Real rotary source selector knob exists");
+  assert.ok(INDEX_HTML.includes('id="deck-meter-vu-needle"'), "Faceplate VU meter needle exists");
+  assert.ok(INDEX_HTML.includes('id="deck-meter-volt-needle"'), "Faceplate Volt meter needle exists");
+
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+    setUxStyle("technics");
+    state.selectedAlbumId = "kind-of-blue";
+    state.activeTab = "story";
+    render();
+  `);
+
+  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), true, "technics activates ux-deck full-bleed architecture");
+  const storyHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(storyHtml.includes('id="deck-turntable-unit"'), "Record view renders physical turntable plinth unit");
+  assert.ok(storyHtml.includes('id="deck-vinyl-disc"'), "Record view renders spinning vinyl platter");
+  assert.ok(storyHtml.includes('id="deck-tonearm"'), "Record view renders pivoting tonearm");
+  assert.ok(storyHtml.includes('id="deck-start-stop-btn"'), "Record view renders START/STOP hardware button");
+  assert.ok(storyHtml.includes('id="deck-rpm-33"') && storyHtml.includes('id="deck-rpm-45"'), "Record view renders 33/45 RPM buttons");
+  assert.ok(storyHtml.includes('id="deck-pitch-fader"'), "Record view renders live pitch fader slider");
+
+  // Switching back to Classic removes ux-deck and hides the turntable unit
+  evalInApp(`setUxStyle("classic"); render();`);
+  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), false, "classic disables ux-deck");
+  const classicHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!classicHtml.includes('id="deck-turntable-unit"'), "Classic view does not inject turntable unit");
 });
