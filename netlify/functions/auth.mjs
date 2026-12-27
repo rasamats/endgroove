@@ -839,9 +839,11 @@ export async function handleAuthRequest(
       if (typeof store.delete === "function") {
         await store.delete(verified.sub);
         await store.delete(`discogs:${verified.sub}`);
+        await store.delete(`apikeys:${verified.sub}`);
       } else {
         await store.setJSON(verified.sub, null);
         await store.setJSON(`discogs:${verified.sub}`, null);
+        await store.setJSON(`apikeys:${verified.sub}`, null);
       }
       return Response.json({ ok: true, deleted: true, accountId: verified.sub });
     }
@@ -861,15 +863,31 @@ export async function handleAuthRequest(
           // Non-fatal if admin endpoint is unavailable
         }
       }
+      const idAccountId = String(meRes.user.id || meRes.user.email || "").trim().toLowerCase();
+      if (idAccountId) {
+        try {
+          const store = await getUserStore(injectedStore, req.url, storeFactory);
+          if (typeof store.delete === "function") {
+            await store.delete(`discogs:${idAccountId}`);
+            await store.delete(`apikeys:${idAccountId}`);
+          } else {
+            await store.setJSON(`discogs:${idAccountId}`, null);
+            await store.setJSON(`apikeys:${idAccountId}`, null);
+          }
+        } catch {}
+      }
       return Response.json({ ok: true, deleted: true, accountId: meRes.user.id || meRes.user.email, managedBy: "netlify-identity" });
     }
     return Response.json({ error: "Sign in to delete your account." }, { status: 401 });
   }
 
-  if (action === "savediscogscreds" || action === "getdiscogscreds" || action === "cleardiscogscreds") {
+  if (
+    action === "savediscogscreds" || action === "getdiscogscreds" || action === "cleardiscogscreds" ||
+    action === "saveapikeys" || action === "getapikeys" || action === "clearapikeys"
+  ) {
     const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) {
-      return Response.json({ error: "Sign in to sync Discogs credentials." }, { status: 401 });
+      return Response.json({ error: "Sign in to sync account API keys and credentials." }, { status: 401 });
     }
     let accountId = "";
     const verified = verifyToken(token);
@@ -892,9 +910,13 @@ export async function handleAuthRequest(
     }
     const store = await getUserStore(injectedStore, req.url, storeFactory);
     const credKey = `discogs:${accountId}`;
+    const apiKeysKey = `apikeys:${accountId}`;
+
     if (action === "getdiscogscreds") {
       const stored = await store.get(credKey, { type: "json" });
-      return Response.json({ ok: true, credentials: stored || null });
+      if (stored) return Response.json({ ok: true, credentials: stored });
+      const bundle = await store.get(apiKeysKey, { type: "json" });
+      return Response.json({ ok: true, credentials: (bundle && bundle.discogs) || null });
     }
     if (action === "cleardiscogscreds") {
       if (typeof store.delete === "function") {
@@ -902,17 +924,99 @@ export async function handleAuthRequest(
       } else {
         await store.setJSON(credKey, null);
       }
+      const existingBundle = await store.get(apiKeysKey, { type: "json" });
+      if (existingBundle && typeof existingBundle === "object") {
+        existingBundle.discogs = null;
+        existingBundle.updatedAt = Date.now();
+        await store.setJSON(apiKeysKey, existingBundle);
+      }
       return Response.json({ ok: true, cleared: true });
     }
-    const creds = {
-      username: String(body.discogsUsername || "").trim().slice(0, 80),
-      token: String(body.discogsToken || "").trim().slice(0, 240),
-      oauthToken: String(body.discogsOAuthToken || "").trim().slice(0, 240),
-      oauthSecret: String(body.discogsOAuthSecret || "").trim().slice(0, 240),
-      updatedAt: Date.now()
-    };
-    await store.setJSON(credKey, creds);
-    return Response.json({ ok: true, saved: true, updatedAt: creds.updatedAt });
+    if (action === "savediscogscreds") {
+      const creds = {
+        username: String(body.discogsUsername || "").trim().slice(0, 80),
+        token: String(body.discogsToken || "").trim().slice(0, 240),
+        oauthToken: String(body.discogsOAuthToken || "").trim().slice(0, 240),
+        oauthSecret: String(body.discogsOAuthSecret || "").trim().slice(0, 240),
+        updatedAt: Date.now()
+      };
+      await store.setJSON(credKey, creds);
+      const existingBundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+      await store.setJSON(apiKeysKey, {
+        ...existingBundle,
+        discogs: creds,
+        updatedAt: creds.updatedAt
+      });
+      return Response.json({ ok: true, saved: true, updatedAt: creds.updatedAt });
+    }
+    if (action === "getapikeys") {
+      const bundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+      let discogs = bundle.discogs || null;
+      if (!discogs) {
+        discogs = (await store.get(credKey, { type: "json" })) || null;
+      }
+      const ai = bundle.ai || null;
+      const hasAny = Boolean(discogs || ai);
+      return Response.json({
+        ok: true,
+        apiKeys: hasAny ? { discogs, ai, updatedAt: bundle.updatedAt || (discogs && discogs.updatedAt) || 0 } : null
+      });
+    }
+    if (action === "clearapikeys") {
+      const scope = String(body.scope || "all").trim().toLowerCase();
+      if (scope === "ai") {
+        const existingBundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+        existingBundle.ai = null;
+        existingBundle.updatedAt = Date.now();
+        await store.setJSON(apiKeysKey, existingBundle);
+      } else if (scope === "discogs") {
+        if (typeof store.delete === "function") await store.delete(credKey);
+        else await store.setJSON(credKey, null);
+        const existingBundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+        existingBundle.discogs = null;
+        existingBundle.updatedAt = Date.now();
+        await store.setJSON(apiKeysKey, existingBundle);
+      } else {
+        if (typeof store.delete === "function") {
+          await store.delete(apiKeysKey);
+          await store.delete(credKey);
+        } else {
+          await store.setJSON(apiKeysKey, null);
+          await store.setJSON(credKey, null);
+        }
+      }
+      return Response.json({ ok: true, cleared: true, scope });
+    }
+    // action === "saveapikeys"
+    const existingBundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+    const now = Date.now();
+    const nextBundle = { ...existingBundle, updatedAt: now };
+    if (body.discogs && typeof body.discogs === "object") {
+      const d = {
+        username: String(body.discogs.username || "").trim().slice(0, 80),
+        token: String(body.discogs.token || "").trim().slice(0, 240),
+        oauthToken: String(body.discogs.oauthToken || "").trim().slice(0, 240),
+        oauthSecret: String(body.discogs.oauthSecret || "").trim().slice(0, 240),
+        updatedAt: now
+      };
+      nextBundle.discogs = d;
+      await store.setJSON(credKey, d);
+    }
+    if (body.ai && typeof body.ai === "object") {
+      const rawProv = String(body.ai.provider || "gemini").trim().toLowerCase();
+      const allowedProvs = new Set(["gemini", "openai", "anthropic", "custom"]);
+      nextBundle.ai = {
+        provider: allowedProvs.has(rawProv) ? rawProv : "gemini",
+        apiKey: String(body.ai.apiKey || "").trim().slice(0, 320),
+        model: String(body.ai.model || "").trim().slice(0, 120),
+        baseUrl: String(body.ai.baseUrl || "").trim().slice(0, 240),
+        voiceReplies: Boolean(body.ai.voiceReplies),
+        useForLookup: body.ai.useForLookup !== false,
+        updatedAt: now
+      };
+    }
+    await store.setJSON(apiKeysKey, nextBundle);
+    return Response.json({ ok: true, saved: true, updatedAt: now });
   }
 
   if (action === "logout") {

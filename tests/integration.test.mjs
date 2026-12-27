@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.48", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.48-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.49", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.49-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.48"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.49"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.48"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "48"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.49"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "49"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8992,4 +8992,73 @@ test("142. Codemagic zero-Mac iOS TestFlight workflow (codemagic.yaml) configure
   assert.ok(cm.includes("xcode-project use-profiles"));
   assert.ok(cm.includes("xcode-project build-ipa"));
   assert.ok(cm.includes("submit_to_testflight: true"));
+});
+
+test("143. Account API key persistence saves & restores Discogs + AI API keys behind Bearer auth and cleans up on account delete", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? mem.get(k) : null; },
+    async setJSON(k, v) { mem.set(k, v); },
+    async delete(k) { mem.delete(k); }
+  };
+  const makeReq = (body, headers = {}) => new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body)
+  });
+
+  // 1. Register user & get Bearer token
+  const regRes = await handleAuthRequest(
+    makeReq({ action: "signup", email: "vinylkeys@example.com", password: "StrongPassword123!", name: "Vinyl Keys" }),
+    { store: mockStore }
+  );
+  assert.ok(regRes.status === 200 || regRes.status === 201, `Unexpected signup status ${regRes.status}`);
+  const regData = await regRes.json();
+  const token = regData.token;
+  assert.ok(token);
+
+  // 2. Unauthenticated saveapikeys is rejected
+  const unauthRes = await handleAuthRequest(
+    makeReq({ action: "saveapikeys", ai: { provider: "openai", apiKey: "sk-test-123" } }),
+    { store: mockStore }
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // 3. Save both Discogs PAT (without username) and AI API key
+  const saveRes = await handleAuthRequest(
+    makeReq({
+      action: "saveapikeys",
+      discogs: { username: "", token: "discogs-pat-xyz987", oauthToken: "", oauthSecret: "" },
+      ai: { provider: "anthropic", apiKey: "sk-ant-test-999", model: "claude-3-5-haiku-latest", baseUrl: "", voiceReplies: true, useForLookup: true }
+    }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(saveRes.status, 200);
+
+  // 4. Fetch back via getapikeys
+  const getRes = await handleAuthRequest(
+    makeReq({ action: "getapikeys" }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(getRes.status, 200);
+  const getData = await getRes.json();
+  assert.equal(getData.apiKeys.discogs.token, "discogs-pat-xyz987");
+  assert.equal(getData.apiKeys.ai.provider, "anthropic");
+  assert.equal(getData.apiKeys.ai.apiKey, "sk-ant-test-999");
+  assert.equal(getData.apiKeys.ai.voiceReplies, true);
+
+  // 5. Verify client wiring in index.html
+  assert.ok(INDEX_HTML.includes("async function syncAccountApiKeysToCloud("));
+  assert.ok(INDEX_HTML.includes("async function restoreAccountApiKeysFromCloud("));
+  assert.ok(INDEX_HTML.includes('action: "saveapikeys"'));
+  assert.ok(INDEX_HTML.includes('action: "getapikeys"'));
+
+  // 6. Delete account wipes stored API keys & Discogs creds
+  const delRes = await handleAuthRequest(
+    makeReq({ action: "deleteaccount" }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(mem.size, 0, "deleteaccount must wipe user, discogs, and apikeys entries");
 });

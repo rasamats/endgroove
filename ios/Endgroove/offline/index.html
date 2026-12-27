@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.48";
+    const APP_VERSION = "0.1.49";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2331,6 +2331,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.49",
+        date: "2026-12-27",
+        notes: [
+          "Persisted Discogs credentials (OAuth & Personal Access Tokens, even without username) and all AI API keys (Gemini, OpenAI, Claude, Custom) with the signed-in account in Netlify Blobs behind Bearer auth, auto-restoring on login and app boot across devices"
+        ]
+      },
       {
         version: "0.1.48",
         date: "2026-12-26",
@@ -3505,7 +3512,7 @@
         const data = await res.json().catch(() => null);
         const creds = data && data.credentials;
         if (!creds || typeof creds !== "object") return false;
-        const hasCloudCred = Boolean(creds.username && ((creds.oauthToken && creds.oauthSecret) || creds.token));
+        const hasCloudCred = Boolean((creds.username && creds.oauthToken && creds.oauthSecret) || creds.token || creds.username);
         if (!hasCloudCred) return false;
         if (!isDiscogsConnected()) {
           state.discogsUsername = String(creds.username || "").trim();
@@ -3517,6 +3524,107 @@
           return true;
         }
         return false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    let _accountApiKeysSyncTimer = null;
+
+    function hasLocalAiApiConfig() {
+      return Boolean(
+        String(state.chatApiKey || "").trim() ||
+        (state.chatProvider === "custom" && String(state.chatBaseUrl || "").trim())
+      );
+    }
+
+    async function syncAccountApiKeysToCloud(opts) {
+      const options = opts && typeof opts === "object" ? opts : {};
+      const run = async () => {
+        try {
+          if (!state.authToken || !canCallCloudApi()) return false;
+          const payload = {
+            action: "saveapikeys",
+            token: state.authToken
+          };
+          if (options.includeDiscogs !== false && isDiscogsConnected()) {
+            payload.discogs = {
+              username: state.discogsUsername || "",
+              token: state.discogsToken || "",
+              oauthToken: state.discogsOAuthToken || "",
+              oauthSecret: state.discogsOAuthSecret || ""
+            };
+          }
+          if (options.includeAi !== false) {
+            payload.ai = {
+              provider: state.chatProvider || "gemini",
+              apiKey: String(state.chatApiKey || "").trim(),
+              model: String(state.chatModel || "").trim(),
+              baseUrl: String(state.chatBaseUrl || "").trim(),
+              voiceReplies: Boolean(state.chatVoiceReplies),
+              useForLookup: state.chatUseForLookup !== false
+            };
+          }
+          const res = await fetch("/.netlify/functions/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+            body: JSON.stringify(payload)
+          });
+          return Boolean(res && res.ok);
+        } catch (e) {
+          return false;
+        }
+      };
+      if (options.debounceMs && options.debounceMs > 0) {
+        clearTimeout(_accountApiKeysSyncTimer);
+        _accountApiKeysSyncTimer = setTimeout(() => { run(); }, options.debounceMs);
+        return true;
+      }
+      clearTimeout(_accountApiKeysSyncTimer);
+      return run();
+    }
+
+    async function restoreAccountApiKeysFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "getapikeys", token: state.authToken })
+        });
+        if (!res || !res.ok) return false;
+        const data = await res.json().catch(() => null);
+        const bundle = data && data.apiKeys;
+        if (!bundle || typeof bundle !== "object") return false;
+        let changed = false;
+        const d = bundle.discogs;
+        if (d && typeof d === "object" && !isDiscogsConnected()) {
+          const hasCloudDiscogs = Boolean((d.username && d.oauthToken && d.oauthSecret) || d.token || d.username);
+          if (hasCloudDiscogs) {
+            state.discogsUsername = String(d.username || "").trim();
+            state.discogsToken = String(d.token || "").trim();
+            state.discogsOAuthToken = String(d.oauthToken || "").trim();
+            state.discogsOAuthSecret = String(d.oauthSecret || "").trim();
+            saveDiscogsAuthLocal();
+            changed = true;
+          }
+        }
+        const ai = bundle.ai;
+        if (ai && typeof ai === "object" && !hasLocalAiApiConfig()) {
+          const hasCloudAi = Boolean(String(ai.apiKey || "").trim() || (ai.provider === "custom" && String(ai.baseUrl || "").trim()));
+          if (hasCloudAi) {
+            if (ai.provider && AI_CHAT_PROVIDERS[ai.provider]) state.chatProvider = ai.provider;
+            state.chatApiKey = String(ai.apiKey || "").trim();
+            state.chatModel = String(ai.model || "").trim();
+            state.chatBaseUrl = String(ai.baseUrl || "").trim();
+            if (typeof ai.voiceReplies === "boolean") state.chatVoiceReplies = ai.voiceReplies;
+            if (typeof ai.useForLookup === "boolean") state.chatUseForLookup = ai.useForLookup;
+            saveChatConfig({ skipCloudSync: true });
+            changed = true;
+          }
+        }
+        if (changed && typeof render === "function") render();
+        return changed;
       } catch (e) {
         return false;
       }
@@ -4791,8 +4899,12 @@
       state.authError = "";
       if (isDiscogsConnected()) {
         syncDiscogsCredsToCloud();
-      } else {
-        restoreDiscogsCredsFromCloud();
+      }
+      if (hasLocalAiApiConfig()) {
+        syncAccountApiKeysToCloud({ includeDiscogs: isDiscogsConnected(), includeAi: true });
+      }
+      if (!isDiscogsConnected() || !hasLocalAiApiConfig()) {
+        restoreAccountApiKeysFromCloud();
       }
       state.authProviderNotice = null;
       state.authPasswordDraft = "";
@@ -6536,6 +6648,9 @@
       handleAuthOAuthHash();
       if (!state.authUser) loadAuthSessionLocal();
       const discogsOAuthHandledOnBoot = handleDiscogsOAuthHash();
+      if (state.authUser && state.authToken && canCallCloudApi()) {
+        restoreAccountApiKeysFromCloud();
+      }
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("hashchange", () => {
           const authHandled = handleAuthOAuthHash();
@@ -12109,7 +12224,8 @@
       } catch {}
     }
 
-    function saveChatConfig() {
+    function saveChatConfig(opts) {
+      const options = opts && typeof opts === "object" ? opts : {};
       const storedInNative = hasNativeSecretBridge();
       if (storedInNative) {
         if (String(state.chatApiKey || "").trim()) {
@@ -12128,6 +12244,9 @@
           useForLookup: state.chatUseForLookup !== false
         }));
       } catch {}
+      if (!options.skipCloudSync && state.authToken && canCallCloudApi()) {
+        syncAccountApiKeysToCloud({ includeDiscogs: false, includeAi: true, debounceMs: options.immediate ? 0 : 400 });
+      }
     }
 
     function isNativeIOSApp() {
