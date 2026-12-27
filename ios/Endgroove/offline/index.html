@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.47";
+    const APP_VERSION = "0.1.48";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2331,6 +2331,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.48",
+        date: "2026-12-26",
+        notes: [
+          "Added codemagic.yaml for 100% zero-Mac Apple Silicon (M2) iOS + Widget TestFlight builds with automatic code signing, auto-incremented TestFlight build numbers, and direct App Store Connect upload"
+        ]
+      },
       {
         version: "0.1.47",
         date: "2026-12-26",

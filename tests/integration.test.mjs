@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.47", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.47-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.48", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.48-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.47"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.48"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.47"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "47"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.48"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "48"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8980,4 +8980,16 @@ test("141. Ground-up Turntable UI architecture renders full-bleed faceplate, spi
   assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), false, "classic disables ux-deck");
   const classicHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(!classicHtml.includes('id="deck-turntable-unit"'), "Classic view does not inject turntable unit");
+});
+
+test("142. Codemagic zero-Mac iOS TestFlight workflow (codemagic.yaml) configures M2 builds, XcodeGen, automatic signing, and TestFlight upload", () => {
+  assert.ok(fs.existsSync("codemagic.yaml"), "codemagic.yaml must exist at repo root");
+  const cm = fs.readFileSync("codemagic.yaml", "utf8");
+  assert.ok(cm.includes("instance_type: mac_mini_m2"));
+  assert.ok(cm.includes("bundle_identifier: app.endgroove.ios"));
+  assert.ok(cm.includes("distribution_type: app_store"));
+  assert.ok(cm.includes("xcodegen generate"));
+  assert.ok(cm.includes("xcode-project use-profiles"));
+  assert.ok(cm.includes("xcode-project build-ipa"));
+  assert.ok(cm.includes("submit_to_testflight: true"));
 });
