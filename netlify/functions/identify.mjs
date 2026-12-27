@@ -676,7 +676,11 @@ export default async (req) => {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
   }
 
-  const serverGeminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const isIosApp =
+    String(body?.clientPlatform || "").trim().toLowerCase() === "ios" ||
+    body?.requireUserAiKey === true ||
+    /EndgrooveiOS\//i.test(req.headers.get("user-agent") || "");
+  const serverGeminiKey = isIosApp ? "" : (process.env.GEMINI_API_KEY || "").trim();
   const userProvider = String(aiProvider || provider || "").trim().toLowerCase();
   const userApiKey = String(aiApiKey || apiKey || "").trim();
   const userModel = String(aiModel || model || "").trim();
@@ -689,9 +693,12 @@ export default async (req) => {
 
   // Photo scanning requires Gemini or a user AI vision key; sound scanning uses AudD and/or Gemini Audio; story mode falls back to Wikipedia + Discogs
   if (!geminiKey && !isStoryOnly && !(isSoundScan && auddToken) && !(hasUserNonGeminiKey && !isSoundScan)) {
+    const errMsg = isIosApp
+      ? "Add your own AI API key (Gemini, OpenAI, or Anthropic) in Settings → AI Chat Agent to use AI scanning on iOS."
+      : "GEMINI_API_KEY is not configured in Netlify Environment Variables.";
     return Response.json(
-      { ok: false, needsApiKey: true, error: "GEMINI_API_KEY is not configured in Netlify Environment Variables." },
-      { status: 501 }
+      { ok: false, needsApiKey: true, byokRequired: isIosApp, error: errMsg },
+      { status: isIosApp ? 401 : 501 }
     );
   }
 

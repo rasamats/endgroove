@@ -1,13 +1,17 @@
-// Netlify Function: Resolve direct Spotify & Tidal track/album deep links for autoplay handoff
-// Optional env vars:
-//   SPOTIFY_CLIENT_ID & SPOTIFY_CLIENT_SECRET (free Spotify Developer app — enables direct Spotify track autoplay ?go=1)
-//   TIDAL_CLIENT_ID & TIDAL_CLIENT_SECRET (optional Tidal Developer app — enables direct Tidal track links)
+// Netlify Function: Resolve direct playable track & album links across Apple Music, Spotify, Tidal, and YouTube
+// Supports both batch album hydration (`tracks: [...]`) and single-track on-demand resolution (`trackTitle: "..."`)
+// Works out-of-the-box with zero API keys via iTunes Search API + Odesli/Songlink + YouTube watch resolution,
+// and automatically upgrades to native Spotify / Tidal APIs when optional env vars are configured:
+//   SPOTIFY_CLIENT_ID & SPOTIFY_CLIENT_SECRET
+//   TIDAL_CLIENT_ID & TIDAL_CLIENT_SECRET
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Allow-Methods": "POST, OPTIONS"
 };
+
+const FETCH_UA = "Mozilla/5.0 (compatible; Endgroove/1.0; +https://endgroove.netlify.app)";
 
 let spotifyTokenCache = { token: "", expiresAt: 0 };
 let tidalTokenCache = { token: "", expiresAt: 0 };
@@ -19,12 +23,209 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-function normKey(str) {
+export function normKey(str) {
   return String(str || "")
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+export function matchesTrackTitle(candidate, wanted) {
+  const c = normKey(candidate);
+  const w = normKey(wanted);
+  if (!c || !w) return false;
+  if (c === w) return true;
+  if (w.length >= 4 && c.includes(w)) return true;
+  if (c.length >= 4 && w.includes(c)) return true;
+  return false;
+}
+
+export function matchesArtist(candidate, wanted) {
+  const c = normKey(candidate);
+  const w = normKey(wanted);
+  if (!c || !w) return false;
+  if (c === w || c.includes(w) || w.includes(c)) return true;
+  const stop = new Set(["the", "and", "with", "feat", "featuring", "his", "her", "orchestra", "quartet", "quintet", "trio", "band"]);
+  const wTokens = w.split(" ").filter((t) => t.length >= 3 && !stop.has(t));
+  const cTokens = new Set(c.split(" ").filter((t) => t.length >= 3 && !stop.has(t)));
+  if (!wTokens.length) return false;
+  return wTokens.some((t) => cTokens.has(t));
+}
+
+export function formatPlayableUrl(service, rawUrl) {
+  if (!rawUrl) return "";
+  const url = String(rawUrl).trim();
+  if (!url) return "";
+
+  if (service === "apple") {
+    const clean = url.replace("https://itunes.apple.com", "https://music.apple.com");
+    if (clean.includes("autoplay=")) return clean;
+    return clean.includes("?") ? `${clean}&autoplay=true` : `${clean}?autoplay=true`;
+  }
+
+  if (service === "spotify") {
+    const m = url.match(/open\.spotify\.com\/track\/([A-Za-z0-9]+)/);
+    if (m) return `https://open.spotify.com/track/${m[1]}?go=1`;
+    if (url.includes("open.spotify.com/track/") && !url.includes("go=1")) {
+      return url.includes("?") ? `${url}&go=1` : `${url}?go=1`;
+    }
+    return url;
+  }
+
+  if (service === "tidal") {
+    const m = url.match(/tidal\.com\/(?:browse\/)?track\/(\d+)/);
+    if (m) return `https://tidal.com/track/${m[1]}/u`;
+    return url;
+  }
+
+  if (service === "youtube") {
+    const watchMatch = url.match(/(?:youtube\.com\/watch\?[^#\s]*v=|youtu\.be\/|music\.youtube\.com\/watch\?[^#\s]*v=)([A-Za-z0-9_-]{11})/);
+    if (watchMatch) return `https://www.youtube.com/watch?v=${watchMatch[1]}`;
+    return url;
+  }
+
+  return url;
+}
+
+async function fetchJsonSafe(url, options = {}) {
+  try {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        "User-Agent": FETCH_UA,
+        ...(options.headers || {})
+      }
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function findItunesTrack(artist, title, trackTitle) {
+  const queries = [
+    `${artist} ${trackTitle}`.trim(),
+    `${artist} ${title} ${trackTitle}`.trim()
+  ];
+  for (const q of queries) {
+    if (!q) continue;
+    const data = await fetchJsonSafe(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=10`
+    );
+    const results = Array.isArray(data && data.results) ? data.results : [];
+    const exactAlbumHit = results.find(
+      (r) =>
+        r.trackViewUrl &&
+        matchesTrackTitle(r.trackName, trackTitle) &&
+        matchesArtist(r.artistName, artist) &&
+        (!title || matchesTrackTitle(r.collectionName, title))
+    );
+    if (exactAlbumHit) return exactAlbumHit;
+
+    const artistTrackHit = results.find(
+      (r) =>
+        r.trackViewUrl &&
+        matchesTrackTitle(r.trackName, trackTitle) &&
+        matchesArtist(r.artistName, artist)
+    );
+    if (artistTrackHit) return artistTrackHit;
+  }
+  return null;
+}
+
+async function findItunesAlbum(artist, title) {
+  const q = `${artist} ${title}`.trim();
+  if (!q) return null;
+  const data = await fetchJsonSafe(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&limit=5`
+  );
+  const results = Array.isArray(data && data.results) ? data.results : [];
+  return (
+    results.find(
+      (r) =>
+        r.collectionId &&
+        matchesTrackTitle(r.collectionName, title) &&
+        matchesArtist(r.artistName, artist)
+    ) ||
+    results.find((r) => r.collectionId && matchesArtist(r.artistName, artist)) ||
+    null
+  );
+}
+
+async function lookupOdesli(entityUrl) {
+  if (!entityUrl) return null;
+  const data = await fetchJsonSafe(
+    `https://api.song.link/v1-alpha.1/links?url=${encodeURIComponent(entityUrl)}&userCountry=US`
+  );
+  if (!data || typeof data !== "object" || !data.linksByPlatform) return null;
+  return data.linksByPlatform;
+}
+
+async function resolveApple(artist, title, trackTitles = [], singleTrackTitle = "") {
+  if (singleTrackTitle) {
+    const hit = await findItunesTrack(artist, title, singleTrackTitle);
+    if (hit && hit.trackViewUrl) {
+      const trackUrl = formatPlayableUrl("apple", hit.trackViewUrl);
+      const key = normKey(singleTrackTitle);
+      return {
+        configured: true,
+        albumUrl: hit.collectionViewUrl ? String(hit.collectionViewUrl).replace("https://itunes.apple.com", "https://music.apple.com") : "",
+        artistUrl: hit.artistViewUrl ? String(hit.artistViewUrl).replace("https://itunes.apple.com", "https://music.apple.com") : "",
+        tracks: key ? { [key]: trackUrl } : {},
+        missingTracks: [],
+        trackUrl,
+        found: true
+      };
+    }
+    const key = normKey(singleTrackTitle);
+    return {
+      configured: true,
+      albumUrl: "",
+      artistUrl: "",
+      tracks: {},
+      missingTracks: key ? [key] : [],
+      trackUrl: "",
+      found: false
+    };
+  }
+
+  const albumHit = await findItunesAlbum(artist, title);
+  const tracksMap = {};
+  const missingTracks = [];
+  let albumUrl = "";
+  let artistUrl = "";
+
+  if (albumHit && albumHit.collectionId) {
+    albumUrl = (albumHit.collectionViewUrl || `https://music.apple.com/us/album/${albumHit.collectionId}`).replace(
+      "https://itunes.apple.com",
+      "https://music.apple.com"
+    );
+    artistUrl = (albumHit.artistViewUrl || "").replace("https://itunes.apple.com", "https://music.apple.com");
+    const lookup = await fetchJsonSafe(`https://itunes.apple.com/lookup?id=${albumHit.collectionId}&entity=song`);
+    const songs = Array.isArray(lookup && lookup.results)
+      ? lookup.results.filter((r) => r.wrapperType === "track" && r.trackViewUrl)
+      : [];
+    for (const wanted of trackTitles) {
+      const target = normKey(wanted);
+      if (!target) continue;
+      const match = songs.find((r) => matchesTrackTitle(r.trackName, wanted));
+      if (match && match.trackViewUrl) {
+        tracksMap[target] = formatPlayableUrl("apple", match.trackViewUrl);
+      } else {
+        missingTracks.push(target);
+      }
+    }
+  } else {
+    for (const wanted of trackTitles) {
+      const target = normKey(wanted);
+      if (target) missingTracks.push(target);
+    }
+  }
+
+  return { configured: true, albumUrl, artistUrl, tracks: tracksMap, missingTracks, trackUrl: "", found: Object.keys(tracksMap).length > 0 };
 }
 
 async function getSpotifyToken() {
@@ -55,19 +256,99 @@ async function getSpotifyToken() {
   return spotifyTokenCache.token;
 }
 
-async function resolveSpotifyAlbum(artist, title, trackTitles = []) {
+async function resolveSpotifyAlbum(artist, title, trackTitles = [], singleTrackTitle = "") {
   const token = await getSpotifyToken();
-  if (!token) return { configured: false, albumUrl: "", artistUrl: "", tracks: {} };
+
+  // Keyless fallback via iTunes + Odesli/Songlink when Spotify developer credentials are not configured
+  if (!token) {
+    if (singleTrackTitle) {
+      const key = normKey(singleTrackTitle);
+      const itunesHit = await findItunesTrack(artist, title, singleTrackTitle);
+      if (itunesHit && itunesHit.trackViewUrl) {
+        const platforms = await lookupOdesli(itunesHit.trackViewUrl);
+        const spUrl = platforms && platforms.spotify && platforms.spotify.url;
+        if (spUrl) {
+          const trackUrl = formatPlayableUrl("spotify", spUrl);
+          return {
+            configured: true,
+            via: "odesli",
+            albumUrl: "",
+            artistUrl: "",
+            tracks: key ? { [key]: trackUrl } : {},
+            missingTracks: [],
+            trackUrl,
+            found: true
+          };
+        }
+      }
+      return {
+        configured: true,
+        via: "odesli",
+        albumUrl: "",
+        artistUrl: "",
+        tracks: {},
+        missingTracks: key ? [key] : [],
+        trackUrl: "",
+        found: false
+      };
+    }
+
+    // Batch album mode without Spotify API keys: resolve direct album URL via Odesli
+    const itunesAlbum = await findItunesAlbum(artist, title);
+    let albumUrl = "";
+    if (itunesAlbum && itunesAlbum.collectionViewUrl) {
+      const platforms = await lookupOdesli(itunesAlbum.collectionViewUrl);
+      albumUrl = (platforms && platforms.spotify && platforms.spotify.url) || "";
+    }
+    return { configured: Boolean(albumUrl), via: "odesli", albumUrl, artistUrl: "", tracks: {}, missingTracks: [] };
+  }
 
   const headers = { Authorization: `Bearer ${token}` };
+
+  if (singleTrackTitle) {
+    const key = normKey(singleTrackTitle);
+    const tq = encodeURIComponent(`track:${singleTrackTitle} artist:${artist}`);
+    const tRes = await fetch(`https://api.spotify.com/v1/search?q=${tq}&type=track&limit=5`, { headers });
+    if (tRes.ok) {
+      const tData = await tRes.json();
+      const items = (tData.tracks && tData.tracks.items) || [];
+      const match =
+        items.find((it) => matchesTrackTitle(it.name, singleTrackTitle) && it.artists && it.artists.some((a) => matchesArtist(a.name, artist))) ||
+        items.find((it) => matchesTrackTitle(it.name, singleTrackTitle));
+      if (match && match.id) {
+        const trackUrl = `https://open.spotify.com/track/${match.id}?go=1`;
+        const albumUrl = match.album && match.album.id ? `https://open.spotify.com/album/${match.album.id}` : "";
+        return {
+          configured: true,
+          albumUrl,
+          artistUrl: "",
+          tracks: key ? { [key]: trackUrl } : {},
+          missingTracks: [],
+          trackUrl,
+          found: true
+        };
+      }
+    }
+    return {
+      configured: true,
+      albumUrl: "",
+      artistUrl: "",
+      tracks: {},
+      missingTracks: key ? [key] : [],
+      trackUrl: "",
+      found: false
+    };
+  }
+
   const q = encodeURIComponent(`album:${title} artist:${artist}`);
   const searchRes = await fetch(`https://api.spotify.com/v1/search?q=${q}&type=album&limit=3`, { headers });
-  if (!searchRes.ok) return { configured: true, albumUrl: "", artistUrl: "", tracks: {} };
+  if (!searchRes.ok) return { configured: true, albumUrl: "", artistUrl: "", tracks: {}, missingTracks: [] };
 
   const searchData = await searchRes.json();
   const albumHit = (searchData.albums && searchData.albums.items && searchData.albums.items[0]) || null;
   if (!albumHit || !albumHit.id) {
-    return { configured: true, albumUrl: "", artistUrl: "", tracks: {} };
+    const missingTracks = trackTitles.map(normKey).filter(Boolean);
+    return { configured: true, albumUrl: "", artistUrl: "", tracks: {}, missingTracks };
   }
 
   const albumUrl = `https://open.spotify.com/album/${albumHit.id}`;
@@ -76,24 +357,24 @@ async function resolveSpotifyAlbum(artist, title, trackTitles = []) {
 
   const tracksRes = await fetch(`https://api.spotify.com/v1/albums/${albumHit.id}/tracks?limit=50`, { headers });
   const tracksMap = {};
+  const missingTracks = [];
   if (tracksRes.ok) {
     const tData = await tracksRes.json();
     const items = Array.isArray(tData.items) ? tData.items : [];
     for (const wanted of trackTitles) {
       const target = normKey(wanted);
       if (!target) continue;
-      const match = items.find((it) => {
-        const cand = normKey(it.name);
-        return cand === target || cand.includes(target) || target.includes(cand);
-      });
+      const match = items.find((it) => matchesTrackTitle(it.name, wanted));
       if (match && match.id) {
         // ?go=1 triggers direct track playback inside the Spotify iOS app
-        tracksMap[normKey(wanted)] = `https://open.spotify.com/track/${match.id}?go=1`;
+        tracksMap[target] = `https://open.spotify.com/track/${match.id}?go=1`;
+      } else {
+        missingTracks.push(target);
       }
     }
   }
 
-  return { configured: true, albumUrl, artistUrl, tracks: tracksMap };
+  return { configured: true, albumUrl, artistUrl, tracks: tracksMap, missingTracks };
 }
 
 async function getTidalToken() {
@@ -124,37 +405,217 @@ async function getTidalToken() {
   return tidalTokenCache.token;
 }
 
-async function resolveTidalAlbum(artist, title, trackTitles = []) {
+async function resolveTidalAlbum(artist, title, trackTitles = [], singleTrackTitle = "") {
   const token = await getTidalToken();
-  if (!token) return { configured: false, albumUrl: "", artistUrl: "", tracks: {} };
+
+  // Keyless fallback via iTunes + Odesli/Songlink when Tidal developer credentials are not configured
+  if (!token) {
+    if (singleTrackTitle) {
+      const key = normKey(singleTrackTitle);
+      const itunesHit = await findItunesTrack(artist, title, singleTrackTitle);
+      if (itunesHit && itunesHit.trackViewUrl) {
+        const platforms = await lookupOdesli(itunesHit.trackViewUrl);
+        const tidalUrl = platforms && platforms.tidal && platforms.tidal.url;
+        if (tidalUrl) {
+          const trackUrl = formatPlayableUrl("tidal", tidalUrl);
+          return {
+            configured: true,
+            via: "odesli",
+            albumUrl: "",
+            artistUrl: "",
+            tracks: key ? { [key]: trackUrl } : {},
+            missingTracks: [],
+            trackUrl,
+            found: true
+          };
+        }
+      }
+      return {
+        configured: true,
+        via: "odesli",
+        albumUrl: "",
+        artistUrl: "",
+        tracks: {},
+        missingTracks: key ? [key] : [],
+        trackUrl: "",
+        found: false
+      };
+    }
+
+    const itunesAlbum = await findItunesAlbum(artist, title);
+    let albumUrl = "";
+    if (itunesAlbum && itunesAlbum.collectionViewUrl) {
+      const platforms = await lookupOdesli(itunesAlbum.collectionViewUrl);
+      const rawAlbum = (platforms && platforms.tidal && platforms.tidal.url) || "";
+      const m = rawAlbum.match(/tidal\.com\/(?:browse\/)?album\/(\d+)/);
+      albumUrl = m ? `https://tidal.com/album/${m[1]}/u` : rawAlbum;
+    }
+    return { configured: Boolean(albumUrl), via: "odesli", albumUrl, artistUrl: "", tracks: {}, missingTracks: [] };
+  }
 
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.tidal.v1+json"
   };
-  const q = encodeURIComponent(`${artist} ${title}`);
+  const searchQuery = singleTrackTitle ? `${artist} ${singleTrackTitle}` : `${artist} ${title}`;
+  const q = encodeURIComponent(searchQuery);
   const res = await fetch(`https://openapi.tidal.com/v2/searchResults/${q}?countryCode=US&include=albums,tracks`, { headers });
-  if (!res.ok) return { configured: true, albumUrl: "", artistUrl: "", tracks: {} };
+  if (!res.ok) {
+    const key = normKey(singleTrackTitle);
+    return {
+      configured: true,
+      albumUrl: "",
+      artistUrl: "",
+      tracks: {},
+      missingTracks: key ? [key] : [],
+      trackUrl: "",
+      found: false
+    };
+  }
   const data = await res.json();
   const included = Array.isArray(data.included) ? data.included : [];
   const albumHit = included.find((x) => x.type === "albums");
   const trackHits = included.filter((x) => x.type === "tracks");
 
   const albumUrl = albumHit && albumHit.id ? `https://tidal.com/album/${albumHit.id}/u` : "";
+
+  if (singleTrackTitle) {
+    const target = normKey(singleTrackTitle);
+    const match = trackHits.find((it) => matchesTrackTitle(it.attributes && it.attributes.title, singleTrackTitle));
+    if (match && match.id) {
+      const trackUrl = `https://tidal.com/track/${match.id}/u`;
+      return {
+        configured: true,
+        albumUrl,
+        artistUrl: "",
+        tracks: target ? { [target]: trackUrl } : {},
+        missingTracks: [],
+        trackUrl,
+        found: true
+      };
+    }
+    return {
+      configured: true,
+      albumUrl,
+      artistUrl: "",
+      tracks: {},
+      missingTracks: target ? [target] : [],
+      trackUrl: "",
+      found: false
+    };
+  }
+
   const tracksMap = {};
+  const missingTracks = [];
   for (const wanted of trackTitles) {
     const target = normKey(wanted);
     if (!target) continue;
-    const match = trackHits.find((it) => {
-      const cand = normKey(it.attributes && it.attributes.title);
-      return cand === target || cand.includes(target) || target.includes(cand);
-    });
+    const match = trackHits.find((it) => matchesTrackTitle(it.attributes && it.attributes.title, wanted));
     if (match && match.id) {
       tracksMap[target] = `https://tidal.com/track/${match.id}/u`;
+    } else {
+      missingTracks.push(target);
     }
   }
 
-  return { configured: true, albumUrl, artistUrl: "", tracks: tracksMap };
+  return { configured: true, albumUrl, artistUrl: "", tracks: tracksMap, missingTracks };
+}
+
+async function searchYouTubeDirectVideo(artist, trackTitle) {
+  try {
+    const q = encodeURIComponent(`${artist} ${trackTitle}`.trim());
+    const res = await fetch(`https://www.youtube.com/results?search_query=${q}`, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9"
+      }
+    });
+    if (!res.ok) return "";
+    const html = await res.text();
+    const regex = /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,1200}?"title":\{"runs":\[\{"text":"([^"]+)"\}/g;
+    let m;
+    let fallbackId = "";
+    while ((m = regex.exec(html)) !== null) {
+      const videoId = m[1];
+      const videoTitle = m[2].replace(/\\u0026/g, "&").replace(/\\"/g, '"');
+      const titleMatches = matchesTrackTitle(videoTitle, trackTitle) || normKey(videoTitle).includes(normKey(trackTitle));
+      const artistMatches = matchesArtist(videoTitle, artist);
+      if (titleMatches && artistMatches) {
+        return `https://www.youtube.com/watch?v=${videoId}`;
+      }
+      if (!fallbackId && titleMatches) {
+        fallbackId = videoId;
+      }
+    }
+    return fallbackId ? `https://www.youtube.com/watch?v=${fallbackId}` : "";
+  } catch {
+    return "";
+  }
+}
+
+async function resolveYouTube(artist, title, trackTitles = [], singleTrackTitle = "") {
+  if (singleTrackTitle) {
+    const key = normKey(singleTrackTitle);
+    // 1. Try iTunes -> Odesli/Songlink for official YouTube / YouTube Music audio link
+    const itunesHit = await findItunesTrack(artist, title, singleTrackTitle);
+    if (itunesHit && itunesHit.trackViewUrl) {
+      const platforms = await lookupOdesli(itunesHit.trackViewUrl);
+      const rawYt =
+        (platforms && platforms.youtube && platforms.youtube.url) ||
+        (platforms && platforms.youtubeMusic && platforms.youtubeMusic.url) ||
+        "";
+      if (rawYt) {
+        const trackUrl = formatPlayableUrl("youtube", rawYt);
+        return {
+          configured: true,
+          via: "odesli",
+          albumUrl: "",
+          artistUrl: "",
+          tracks: key ? { [key]: trackUrl } : {},
+          missingTracks: [],
+          trackUrl,
+          found: true
+        };
+      }
+    }
+
+    // 2. Fallback to direct YouTube watch video lookup (great for vinyl-only/rare cuts)
+    const directYt = await searchYouTubeDirectVideo(artist, singleTrackTitle);
+    if (directYt) {
+      return {
+        configured: true,
+        via: "youtube-search",
+        albumUrl: "",
+        artistUrl: "",
+        tracks: key ? { [key]: directYt } : {},
+        missingTracks: [],
+        trackUrl: directYt,
+        found: true
+      };
+    }
+
+    return {
+      configured: true,
+      albumUrl: "",
+      artistUrl: "",
+      tracks: {},
+      missingTracks: key ? [key] : [],
+      trackUrl: "",
+      found: false
+    };
+  }
+
+  // Batch album mode: resolve album playlist/link via Odesli if available
+  const itunesAlbum = await findItunesAlbum(artist, title);
+  let albumUrl = "";
+  if (itunesAlbum && itunesAlbum.collectionViewUrl) {
+    const platforms = await lookupOdesli(itunesAlbum.collectionViewUrl);
+    albumUrl =
+      (platforms && platforms.youtube && platforms.youtube.url) ||
+      (platforms && platforms.youtubeMusic && platforms.youtubeMusic.url) ||
+      "";
+  }
+  return { configured: true, albumUrl, artistUrl: "", tracks: {}, missingTracks: [] };
 }
 
 export default async (req) => {
@@ -170,19 +631,28 @@ export default async (req) => {
     const service = String(body.service || "").toLowerCase();
     const artist = String(body.artist || "").trim();
     const title = String(body.title || "").trim();
+    const trackTitle = String(body.trackTitle || "").trim();
     const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 40) : [];
 
-    if (!artist || !title) {
+    if (!artist || (!title && !trackTitle)) {
       return jsonResponse({ ok: false, error: "Missing artist or title" }, 400);
     }
 
+    if (service === "apple") {
+      const resolved = await resolveApple(artist, title, tracks, trackTitle);
+      return jsonResponse({ ok: true, service: "apple", ...resolved });
+    }
     if (service === "spotify") {
-      const resolved = await resolveSpotifyAlbum(artist, title, tracks);
+      const resolved = await resolveSpotifyAlbum(artist, title, tracks, trackTitle);
       return jsonResponse({ ok: true, service: "spotify", ...resolved });
     }
     if (service === "tidal") {
-      const resolved = await resolveTidalAlbum(artist, title, tracks);
+      const resolved = await resolveTidalAlbum(artist, title, tracks, trackTitle);
       return jsonResponse({ ok: true, service: "tidal", ...resolved });
+    }
+    if (service === "youtube") {
+      const resolved = await resolveYouTube(artist, title, tracks, trackTitle);
+      return jsonResponse({ ok: true, service: "youtube", ...resolved });
     }
 
     return jsonResponse({ ok: false, error: "Unsupported streaming service" }, 400);

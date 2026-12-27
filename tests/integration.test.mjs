@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.34", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.34-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.51", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.51-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.34"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "34"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "51"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8440,4 +8440,697 @@ test("135. iOS includes PrivacyInfo.xcprivacy, ExportOptions.plist, TestFlight C
   assert.ok(exp.includes("app-store-connect"));
   assert.ok(wf.includes("xcrun altool --upload-app"));
   assert.ok(doc.includes("group.app.endgroove.ios"));
+});
+
+test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) while keeping free Wikipedia stories and Discogs search", async () => {
+  const { default: identifyHandler } = await import("../netlify/functions/identify.mjs");
+  const { default: chatHandler } = await import("../netlify/functions/chat.mjs");
+
+  const origGemKey = process.env.GEMINI_API_KEY;
+  const origAudd = process.env.AUDD_API_TOKEN;
+  const origFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS";
+  delete process.env.AUDD_API_TOKEN;
+
+  const calledUrls = [];
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    calledUrls.push(u);
+    if (u.includes("wikipedia.org/w/api.php") && u.includes("list=search")) {
+      return new Response(JSON.stringify({
+        query: { search: [{ title: "Kind of Blue", snippet: "Kind of Blue is a studio album by Miles Davis." }] }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("wikipedia.org/w/api.php") && u.includes("prop=extracts")) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            "999": {
+              title: "Kind of Blue",
+              fullurl: "https://en.wikipedia.org/wiki/Kind_of_Blue",
+              extract: "Kind of Blue is a studio album by American jazz trumpeter Miles Davis, recorded in March and April 1959 at Columbia's 30th Street Studio in New York City and released on August 17, 1959."
+            }
+          }
+        }
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("itunes.apple.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("api.discogs.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959" }) }] } }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    // 1. iOS photo scan without user key must NOT use server GEMINI_API_KEY
+    const iosPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosPhotoJson = await iosPhotoRes.json();
+    assert.equal(iosPhotoRes.status, 401);
+    assert.equal(iosPhotoJson.needsApiKey, true);
+    assert.equal(iosPhotoJson.byokRequired, true);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+
+    // 2. iOS story request without user key falls back cleanly to free Wikipedia + Discogs without touching server Gemini key
+    calledUrls.length = 0;
+    const iosStoryRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ action: "story", artist: "Miles Davis", title: "Kind of Blue", clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosStoryJson = await iosStoryRes.json();
+    assert.equal(iosStoryRes.status, 200);
+    assert.equal(iosStoryJson.ok, true);
+    assert.equal(calledUrls.some(u => u.includes("generativelanguage.googleapis.com")), false, "iOS story without user key must not call Gemini");
+
+    // 3. iOS photo scan WITH user's own Gemini key succeeds using the user's key
+    calledUrls.length = 0;
+    const iosUserKeyRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({
+        imageBase64: "AAAA",
+        mimeType: "image/jpeg",
+        clientPlatform: "ios",
+        requireUserAiKey: true,
+        aiProvider: "gemini",
+        aiApiKey: "USER_OWN_GEMINI_KEY_123"
+      })
+    }));
+    assert.equal(iosUserKeyRes.status, 200);
+    assert.equal(calledUrls.some(u => u.includes("USER_OWN_GEMINI_KEY_123")), true);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+
+    // 4. iOS Record Chat without user key refuses server fallback
+    const iosChatRes = await chatHandler(new Request("https://endgroove.netlify.app/.netlify/functions/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
+      body: JSON.stringify({ provider: "gemini", messages: [{ role: "user", text: "Recommend jazz LPs" }], clientPlatform: "ios", requireUserAiKey: true })
+    }));
+    const iosChatJson = await iosChatRes.json();
+    assert.equal(iosChatRes.status, 400);
+    assert.equal(iosChatJson.needsApiKey, true);
+    assert.equal(iosChatJson.byokRequired, true);
+
+    // 5. Web (non-iOS) still uses server GEMINI_API_KEY fallback
+    calledUrls.length = 0;
+    const webPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 Safari/605.1.15" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg" })
+    }));
+    assert.equal(webPhotoRes.status, 200);
+    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), true);
+  } finally {
+    global.fetch = origFetch;
+    if (origGemKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origGemKey;
+    if (origAudd === undefined) delete process.env.AUDD_API_TOKEN;
+    else process.env.AUDD_API_TOKEN = origAudd;
+  }
+
+  // 6. Client helpers in index.html detect iOS and attach clientPlatform + requireUserAiKey
+  const { evalInApp } = createClientHarness();
+  const webPayload = evalInApp("getUserAiPayload()");
+  assert.equal(webPayload.clientPlatform, undefined);
+  evalInApp('window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage() {} } } };');
+  assert.equal(evalInApp("isNativeIOSApp()"), true);
+  const iosPayload = evalInApp("getUserAiPayload()");
+  assert.equal(iosPayload.clientPlatform, "ios");
+  assert.equal(iosPayload.requireUserAiKey, true);
+  assert.ok(INDEX_HTML.includes("open-settings-ai-key-btn"));
+});
+
+test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Classic with persistence and theme-color sync", () => {
+  const { evalInApp } = createClientHarness();
+
+  // Instrument document.body.classList and meta[name="theme-color"] to verify live toggles
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+    window.__metaThemeColor = "#0c0c0f";
+    const origQS = document.querySelector;
+    document.querySelector = (sel) => {
+      if (sel === 'meta[name="theme-color"]') {
+        return { setAttribute(k, v) { if (k === "content") window.__metaThemeColor = v; } };
+      }
+      return origQS ? origQS(sel) : null;
+    };
+  `);
+
+  // Verify UX_STYLES registry contains Classic + all 6 mockup styles
+  const styleIds = Array.from(evalInApp("UX_STYLES.map(s => s.id)"));
+  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa", "turntable", "leather", "flatlight", "flatdark", "linn", "technics", "vpi", "yamaha", "pioneer", "marantz", "thorens"]);
+
+  // Navigate to Settings and verify all 7 style buttons render
+  evalInApp('state.activeTab = "settings"; render();');
+  const html = evalInApp("document.getElementById('app-viewport').innerHTML");
+  assert.ok(html.includes('id="settings-ux-style-grid"'), "UX style grid rendered in Settings");
+  for (const id of styleIds) {
+    assert.ok(html.includes(`data-ux-style="${id}"`), `UX style button rendered for ${id}`);
+  }
+
+  // Light mockup styles (hifi, editorial, crate, swiss) enable theme-day + their ux-* class + theme-color
+  const lightExpected = [
+    ["hifi", "#f4f1ea"],
+    ["editorial", "#faf6ee"],
+    ["crate", "#efe6d5"],
+    ["swiss", "#ffffff"],
+    ["turntable", "#dfdcd4"],
+    ["flatlight", "#f7f7f5"]
+  ];
+  for (const [lightId, expectedColor] of lightExpected) {
+    evalInApp(`setUxStyle("${lightId}")`);
+    assert.equal(evalInApp("state.uxStyle"), lightId);
+    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), lightId);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${lightId}")`), true, `body has ux-${lightId}`);
+    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true, `${lightId} inherits theme-day`);
+    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "light");
+    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
+  }
+
+  // Dark mockup styles (midnight, kissa) disable theme-day + enable their ux-* class + theme-color
+  const darkExpected = [
+    ["midnight", "#08090c"],
+    ["kissa", "#16120e"],
+    ["leather", "#271a13"],
+    ["flatdark", "#111113"]
+  ];
+  for (const [darkId, expectedColor] of darkExpected) {
+    evalInApp(`setUxStyle("${darkId}")`);
+    assert.equal(evalInApp("state.uxStyle"), darkId);
+    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), darkId);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${darkId}")`), true, `body has ux-${darkId}`);
+    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), false, `${darkId} uses dark base`);
+    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "dark");
+    assert.equal(evalInApp('document.body.classList.contains("ux-swiss")'), false, "previous ux-* class cleared");
+    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
+  }
+
+  // Switching Day / Night / Auto resets uxStyle back to classic cleanly
+  evalInApp('setThemeMode("day")');
+  assert.equal(evalInApp("state.uxStyle"), "classic");
+  assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), "classic");
+  assert.equal(evalInApp('document.body.classList.contains("ux-flatdark")'), false);
+  assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
+  assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
+  assert.equal(evalInApp('document.body.classList.contains("ux-custom")'), false, "classic disables ux-custom");
+
+  // Deep layout rules exist across styles (top masthead nav, floating dock, skeuomorphic bevels, borderless flat)
+  assert.ok(INDEX_HTML.includes("body.ux-editorial .phone-shell > nav.glass-bar"), "editorial top masthead nav rule");
+  assert.ok(INDEX_HTML.includes("body.ux-midnight .phone-shell > nav.glass-bar"), "midnight floating glass dock rule");
+  assert.ok(INDEX_HTML.includes("body.ux-turntable button:not(.tab-btn)"), "turntable tactile 3D button rule");
+  assert.ok(INDEX_HTML.includes("body.ux-leather :is(.bg-zinc-900"), "leather stitched seam rule");
+  assert.ok(INDEX_HTML.includes("body.ux-flatlight"), "super-flat light rule");
+});
+
+test("138. Redesigned Send Feedback dialog exposes Bug/Idea/Other tabs, What's affected? select, screenshot dropzone, view details preview, and Review report step", async () => {
+  const { evalInApp } = createClientHarness();
+  const { buildFeedbackEmailPayload } = await import("../netlify/functions/feedback.mjs");
+
+  evalInApp(`
+    state.activeTab = "crate";
+    state.uxStyle = "hifi";
+    state.showFeedbackModal = true;
+    state.feedbackType = "bug";
+    state.feedbackAffectedArea = getDefaultFeedbackAffectedArea();
+    state.feedbackIncludeDiagnostics = true;
+    state.feedbackReviewStep = false;
+  `);
+
+  const modalHtml = evalInApp("renderFeedbackModalHtml()");
+  assert.ok(modalHtml.includes("Send feedback"));
+  assert.ok(modalHtml.includes('data-feedback-type="bug"'));
+  assert.ok(modalHtml.includes('data-feedback-type="suggestion"'));
+  assert.ok(modalHtml.includes('data-feedback-type="other"'));
+  assert.ok(modalHtml.includes('id="feedback-affected-select"'));
+  assert.ok(modalHtml.includes("My Shelf &amp; 3D Crates"));
+  assert.ok(modalHtml.includes('id="feedback-screenshot-dropzone"'));
+  assert.ok(modalHtml.includes("Add a screenshot or photo"));
+  assert.ok(modalHtml.includes("Include this view&apos;s details"));
+  assert.ok(modalHtml.includes('id="feedback-view-details-preview"'));
+  assert.ok(modalHtml.includes("Review report"));
+  assert.ok(modalHtml.includes('id="feedback-privacy-note"'));
+
+  // Review step renders summary + attached screenshot + Edit & Send report buttons
+  const reviewHtml = evalInApp(`
+    state.feedbackType = "other";
+    state.feedbackDetailsDraft = "Love the new Hi-Fi Hardware theme!";
+    state.feedbackScreenshotName = "shelf.png";
+    state.feedbackScreenshotDataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    state.feedbackReviewStep = true;
+    renderFeedbackModalHtml();
+  `);
+  assert.ok(reviewHtml.includes('id="feedback-review-card"'));
+  assert.ok(reviewHtml.includes('id="feedback-edit-draft-btn"'));
+  assert.ok(reviewHtml.includes('id="feedback-confirm-send-btn"'));
+  assert.ok(reviewHtml.includes("Love the new Hi-Fi Hardware theme!"));
+
+  // Backend feedback.mjs supports type=other, affectedArea, and validated screenshotDataUrl
+  const payload = buildFeedbackEmailPayload({
+    type: "other",
+    affectedArea: "Settings & Themes",
+    details: "Love the new Hi-Fi Hardware theme!",
+    screenshotName: "shelf.png",
+    screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+    includeDiagnostics: true,
+    diagnostics: { uxStyle: "hifi", activeTab: "settings" }
+  });
+  assert.equal(payload.type, "other");
+  assert.equal(payload.affectedArea, "Settings & Themes");
+  assert.equal(payload.hasScreenshot, true);
+  assert.ok(payload.subject.startsWith("[Endgroove Other]"));
+  assert.ok(payload.text.includes("Affected area: Settings & Themes"));
+  assert.ok(payload.html.includes("data:image/png;base64,iVBORw0KGgo="));
+});
+
+test("139. Streaming track play auto-resolves direct playable URLs across all 4 platforms and clearly flags missing tracks", async () => {
+  // 1. Test stream-resolve.mjs directly for keyless Spotify/Tidal/YouTube Odesli + Apple + Not Found
+  const { default: resolveHandler } = await import(path.join(ROOT, "netlify/functions/stream-resolve.mjs"));
+  const origFetch = globalThis.fetch;
+  const origSpId = process.env.SPOTIFY_CLIENT_ID;
+  const origSpSec = process.env.SPOTIFY_CLIENT_SECRET;
+  const origTdId = process.env.TIDAL_CLIENT_ID;
+  const origTdSec = process.env.TIDAL_CLIENT_SECRET;
+  delete process.env.SPOTIFY_CLIENT_ID;
+  delete process.env.SPOTIFY_CLIENT_SECRET;
+  delete process.env.TIDAL_CLIENT_ID;
+  delete process.env.TIDAL_CLIENT_SECRET;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("itunes.apple.com/search")) {
+      if (u.includes("Obscure%20Vinyl%20Only")) {
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        results: [{
+          trackName: "So What",
+          artistName: "Miles Davis",
+          collectionName: "Kind of Blue",
+          trackViewUrl: "https://music.apple.com/us/album/so-what/268443092?i=268443097",
+          collectionViewUrl: "https://music.apple.com/us/album/kind-of-blue/268443092"
+        }]
+      }), { status: 200 });
+    }
+    if (u.includes("api.song.link/v1-alpha.1/links")) {
+      return new Response(JSON.stringify({
+        linksByPlatform: {
+          spotify: { url: "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq" },
+          tidal: { url: "https://listen.tidal.com/track/12345678" },
+          youtube: { url: "https://www.youtube.com/watch?v=ylXk1LBvIqU" }
+        }
+      }), { status: 200 });
+    }
+    if (u.includes("www.youtube.com/results")) {
+      return new Response("<html><body>no matching videos</body></html>", { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  };
+
+  try {
+    // Spotify keyless -> ?go=1
+    const spRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "spotify", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const spData = await spRes.json();
+    assert.equal(spData.ok, true);
+    assert.equal(spData.found, true);
+    assert.equal(spData.trackUrl, "https://open.spotify.com/track/4vLYewWIvqHfKtJDk8c8tq?go=1");
+
+    // Tidal keyless -> /u universal play link
+    const tdRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "tidal", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const tdData = await tdRes.json();
+    assert.equal(tdData.ok, true);
+    assert.equal(tdData.found, true);
+    assert.equal(tdData.trackUrl, "https://tidal.com/track/12345678/u");
+
+    // YouTube -> direct watch?v= link
+    const ytRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "youtube", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "So What" })
+    }));
+    const ytData = await ytRes.json();
+    assert.equal(ytData.ok, true);
+    assert.equal(ytData.found, true);
+    assert.equal(ytData.trackUrl, "https://www.youtube.com/watch?v=ylXk1LBvIqU");
+
+    // Missing track -> found: false + missingTracks
+    const nfRes = await resolveHandler(new Request("https://endgroove.netlify.app/.netlify/functions/stream-resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service: "spotify", artist: "Miles Davis", title: "Kind of Blue", trackTitle: "Obscure Vinyl Only" })
+    }));
+    const nfData = await nfRes.json();
+    assert.equal(nfData.ok, true);
+    assert.equal(nfData.found, false);
+    assert.equal(nfData.trackUrl, "");
+    assert.ok(nfData.missingTracks.includes("obscure vinyl only"));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origSpId !== undefined) process.env.SPOTIFY_CLIENT_ID = origSpId;
+    if (origSpSec !== undefined) process.env.SPOTIFY_CLIENT_SECRET = origSpSec;
+    if (origTdId !== undefined) process.env.TIDAL_CLIENT_ID = origTdId;
+    if (origTdSec !== undefined) process.env.TIDAL_CLIENT_SECRET = origTdSec;
+  }
+
+  // 2. Client playTrackOnService auto-opens resolved song AND renders clear Not Found banner when missing
+  const { evalInApp } = createClientHarness({
+    seedTestFixtures: true,
+    fetchHandler: async (url, options) => {
+      if (url === "/.netlify/functions/stream-resolve") {
+        const body = JSON.parse(options.body);
+        if (body.trackTitle === "So What" && body.service === "youtube") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              service: "youtube",
+              found: true,
+              trackUrl: "https://www.youtube.com/watch?v=ylXk1LBvIqU",
+              tracks: { "so what": "https://www.youtube.com/watch?v=ylXk1LBvIqU" },
+              missingTracks: []
+            })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            service: body.service,
+            found: false,
+            trackUrl: "",
+            tracks: {},
+            missingTracks: [body.trackTitle.toLowerCase()]
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    }
+  });
+
+  evalInApp(`
+    window.__openedUrls = [];
+    window.open = (u) => { window.__openedUrls.push(u); return {}; };
+    state.selectedAlbumId = "kind-of-blue";
+    state.activeTab = "story";
+    state.storySection = "tracks";
+    state.streamingService = "youtube";
+  `);
+
+  await evalInApp(`playTrackOnService("kind-of-blue", "So What")`);
+  const opened = Array.from(evalInApp("window.__openedUrls"));
+  assert.equal(opened[0], "https://www.youtube.com/watch?v=ylXk1LBvIqU", "YouTube track must auto-open direct watch URL");
+
+  // Now tap a missing track on Tidal and verify clear inline notice & row badge
+  evalInApp(`
+    state.streamingService = "tidal";
+    ALBUMS["kind-of-blue"].tracks.push({ side: "B4", title: "Vinyl Only Bonus", length: "4:12" });
+  `);
+  await evalInApp(`playTrackOnService("kind-of-blue", "Vinyl Only Bonus")`);
+  const trackHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(trackHtml.includes('id="track-not-found-banner"'), "Missing track must display inline Not Found banner");
+  assert.ok(trackHtml.includes("wasn&apos;t found on Tidal"), "Not Found banner must clearly name the chosen platform");
+  assert.ok(trackHtml.includes("Not on Tidal"), "Track row must show Not on Tidal badge");
+  assert.ok(trackHtml.includes('data-try-service="youtube"'), "Not Found banner must offer one-tap switch to other platforms");
+});
+
+test("140. Classic turntable & hi-fi deck skeuomorphic themes activate bold metal knobs, VU/Volt meters, and deck badges", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+  `);
+
+  // Verify the persistent skeuomorphic analog deck console markup exists in index.html
+  assert.ok(INDEX_HTML.includes('id="skeuo-deck-console"'), "Analog deck console container exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-knob-vol"'), "Machined metal GAIN knob exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-knob-bias"'), "Machined metal BIAS knob exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-vu-needle"'), "Analog VU meter needle exists");
+  assert.ok(INDEX_HTML.includes('id="skeuo-volt-needle"'), "Analog Volt meter needle exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="checkbox"]'), "Skeuomorphic mechanical toggle checkbox CSS exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="range"]'), "Skeuomorphic pitch-fader slider CSS exists");
+  assert.ok(INDEX_HTML.includes('body.ux-skeuo select'), "Skeuomorphic machined select dropdown CSS exists");
+  assert.ok(INDEX_HTML.includes('--skeuo-btn-skirt'), "Skeuomorphic 3D beveled button skirt CSS exists");
+  assert.ok(INDEX_HTML.includes('--skeuo-screw'), "Skeuomorphic 4-corner screw rivet chassis CSS exists");
+
+  const deckThemes = [
+    ["linn", "LINN SONDEK LP12", false],
+    ["technics", "TECHNICS SL-1200", true],
+    ["vpi", "VPI CLASSIC", false],
+    ["yamaha", "YAMAHA CA-2010", true],
+    ["pioneer", "PIONEER SX-1980", true],
+    ["marantz", "MARANTZ 2270", false],
+    ["thorens", "THORENS TD-124", true]
+  ];
+
+  for (const [id, badge, isDay] of deckThemes) {
+    evalInApp(`setUxStyle("${id}")`);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), true, `${id} enables ux-skeuo`);
+    assert.equal(evalInApp(`document.body.classList.contains("ux-${id}")`), true, `${id} enables ux-${id}`);
+    assert.equal(evalInApp(`document.body.classList.contains("theme-day")`), isDay, `${id} day/night base matches`);
+    assert.equal(evalInApp(`UX_STYLE_MAP["${id}"].deckBadge`), badge, `${id} exposes exact deck nameplate`);
+  }
+
+  // Switching to a non-skeuo theme removes ux-skeuo
+  evalInApp(`setUxStyle("flatdark")`);
+  assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), false, "flatdark clears ux-skeuo");
+});
+
+test("141. Ground-up Turntable UI architecture renders full-bleed faceplate, spinning platter, pivoting tonearm, pitch fader, and Xcode Cloud ci_post_clone.sh", () => {
+  assert.ok(fs.existsSync(path.join(ROOT, "deck/turntable.css")), "deck/turntable.css exists");
+  assert.ok(fs.existsSync(path.join(ROOT, "ios/Endgroove/offline/deck/turntable.css")), "offline deck/turntable.css synced");
+  assert.ok(fs.existsSync(path.join(ROOT, "ios/ci_scripts/ci_post_clone.sh")), "Xcode Cloud ci_post_clone.sh exists");
+  assert.ok(INDEX_HTML.includes('href="deck/turntable.css"'), "index.html links deck/turntable.css");
+  assert.ok(INDEX_HTML.includes('id="deck-faceplate"'), "Preamp faceplate exists");
+  assert.ok(INDEX_HTML.includes('id="deck-knob-source"'), "Real rotary source selector knob exists");
+  assert.ok(INDEX_HTML.includes('id="deck-meter-vu-needle"'), "Faceplate VU meter needle exists");
+  assert.ok(INDEX_HTML.includes('id="deck-meter-volt-needle"'), "Faceplate Volt meter needle exists");
+
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  evalInApp(`
+    window.__bodyClasses = new Set();
+    document.body.classList = {
+      add(c) { window.__bodyClasses.add(c); },
+      remove(c) { window.__bodyClasses.delete(c); },
+      toggle(c, force) {
+        if (force === true) { window.__bodyClasses.add(c); return true; }
+        if (force === false) { window.__bodyClasses.delete(c); return false; }
+        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
+        window.__bodyClasses.add(c); return true;
+      },
+      contains(c) { return window.__bodyClasses.has(c); }
+    };
+    setUxStyle("technics");
+    state.selectedAlbumId = "kind-of-blue";
+    state.activeTab = "story";
+    render();
+  `);
+
+  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), true, "technics activates ux-deck full-bleed architecture");
+  const storyHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(storyHtml.includes('id="deck-turntable-unit"'), "Record view renders physical turntable plinth unit");
+  assert.ok(storyHtml.includes('id="deck-vinyl-disc"'), "Record view renders spinning vinyl platter");
+  assert.ok(storyHtml.includes('id="deck-tonearm"'), "Record view renders pivoting tonearm");
+  assert.ok(storyHtml.includes('id="deck-start-stop-btn"'), "Record view renders START/STOP hardware button");
+  assert.ok(storyHtml.includes('id="deck-rpm-33"') && storyHtml.includes('id="deck-rpm-45"'), "Record view renders 33/45 RPM buttons");
+  assert.ok(storyHtml.includes('id="deck-pitch-fader"'), "Record view renders live pitch fader slider");
+
+  // Switching back to Classic removes ux-deck and hides the turntable unit
+  evalInApp(`setUxStyle("classic"); render();`);
+  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), false, "classic disables ux-deck");
+  const classicHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!classicHtml.includes('id="deck-turntable-unit"'), "Classic view does not inject turntable unit");
+});
+
+test("142. Codemagic zero-Mac iOS TestFlight workflow (codemagic.yaml) configures M2 builds, XcodeGen, automatic signing, and TestFlight upload", () => {
+  assert.ok(fs.existsSync("codemagic.yaml"), "codemagic.yaml must exist at repo root");
+  const cm = fs.readFileSync("codemagic.yaml", "utf8");
+  assert.ok(cm.includes("instance_type: mac_mini_m2"));
+  assert.ok(cm.includes("bundle_identifier: app.endgroove.ios"));
+  assert.ok(cm.includes("distribution_type: app_store"));
+  assert.ok(cm.includes("xcodegen generate"));
+  assert.ok(cm.includes("xcode-project use-profiles"));
+  assert.ok(cm.includes("xcode-project build-ipa"));
+  assert.ok(cm.includes("submit_to_testflight: true"));
+});
+
+test("143. Account API key persistence saves & restores Discogs + AI API keys behind Bearer auth and cleans up on account delete", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? mem.get(k) : null; },
+    async setJSON(k, v) { mem.set(k, v); },
+    async delete(k) { mem.delete(k); }
+  };
+  const makeReq = (body, headers = {}) => new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body)
+  });
+
+  // 1. Register user & get Bearer token
+  const regRes = await handleAuthRequest(
+    makeReq({ action: "signup", email: "vinylkeys@example.com", password: "StrongPassword123!", name: "Vinyl Keys" }),
+    { store: mockStore }
+  );
+  assert.ok(regRes.status === 200 || regRes.status === 201, `Unexpected signup status ${regRes.status}`);
+  const regData = await regRes.json();
+  const token = regData.token;
+  assert.ok(token);
+
+  // 2. Unauthenticated saveapikeys is rejected
+  const unauthRes = await handleAuthRequest(
+    makeReq({ action: "saveapikeys", ai: { provider: "openai", apiKey: "sk-test-123" } }),
+    { store: mockStore }
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // 3. Save both Discogs PAT (without username) and AI API key
+  const saveRes = await handleAuthRequest(
+    makeReq({
+      action: "saveapikeys",
+      discogs: { username: "", token: "discogs-pat-xyz987", oauthToken: "", oauthSecret: "" },
+      ai: { provider: "anthropic", apiKey: "sk-ant-test-999", model: "claude-3-5-haiku-latest", baseUrl: "", voiceReplies: true, useForLookup: true }
+    }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(saveRes.status, 200);
+
+  // 4. Fetch back via getapikeys
+  const getRes = await handleAuthRequest(
+    makeReq({ action: "getapikeys" }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(getRes.status, 200);
+  const getData = await getRes.json();
+  assert.equal(getData.apiKeys.discogs.token, "discogs-pat-xyz987");
+  assert.equal(getData.apiKeys.ai.provider, "anthropic");
+  assert.equal(getData.apiKeys.ai.apiKey, "sk-ant-test-999");
+  assert.equal(getData.apiKeys.ai.voiceReplies, true);
+
+  // 5. Verify client wiring in index.html
+  assert.ok(INDEX_HTML.includes("async function syncAccountApiKeysToCloud("));
+  assert.ok(INDEX_HTML.includes("async function restoreAccountApiKeysFromCloud("));
+  assert.ok(INDEX_HTML.includes('action: "saveapikeys"'));
+  assert.ok(INDEX_HTML.includes('action: "getapikeys"'));
+
+  // 6. Delete account wipes stored API keys & Discogs creds
+  const delRes = await handleAuthRequest(
+    makeReq({ action: "deleteaccount" }, { Authorization: `Bearer ${token}` }),
+    { store: mockStore }
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(mem.size, 0, "deleteaccount must wipe user, discogs, and apikeys entries");
+});
+
+test("144. Shelf persists directly with Endgroove account (Bearer account:<id>) and blocks accidental empty-shelf clobbering", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+
+  const authMem = new Map();
+  const authStore = {
+    async get(k) { return authMem.has(k) ? authMem.get(k) : null; },
+    async setJSON(k, v) { authMem.set(k, v); },
+    async delete(k) { authMem.delete(k); }
+  };
+  const shelfMem = new Map();
+  const shelfStore = {
+    async get(k) { return shelfMem.has(k) ? shelfMem.get(k) : null; },
+    async setJSON(k, v) { shelfMem.set(k, v); },
+    async delete(k) { shelfMem.delete(k); }
+  };
+
+  // 1. Create Endgroove account & obtain verified Bearer token
+  const suRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "shelfowner@example.com", password: "StrongPassword123!", name: "Shelf Owner" })
+  }), { store: authStore });
+  assert.ok(suRes.status === 200 || suRes.status === 201);
+  const { token } = await suRes.json();
+  assert.ok(token);
+
+  // 2. Save shelf under initial handle with Bearer token
+  const postRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=oldhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      crateIds: ["kind-of-blue", "a-love-supreme"],
+      crates: [{ id: "jazz", name: "Jazz" }],
+      albumCrateMap: { "kind-of-blue": "jazz" },
+      albumRatings: { "kind-of-blue": 5 }
+    })
+  }), { store: shelfStore });
+  assert.equal(postRes.status, 200);
+
+  // 3. Accidental empty POST (without allowEmptyOverwrite) must NOT wipe existing shelf
+  const clobberRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=oldhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ crateIds: [], streamingService: "spotify" })
+  }), { store: shelfStore });
+  assert.equal(clobberRes.status, 200);
+  const clobberData = await clobberRes.json();
+  assert.deepEqual(clobberData.crateIds, ["kind-of-blue", "a-love-supreme"], "Accidental empty POST must preserve saved shelf");
+  assert.equal(clobberData.streamingService, "spotify");
+
+  // 4. Fetching with a DIFFERENT handle using the same Endgroove account Bearer token still restores the account shelf
+  const getRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=brandnewhandle", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` }
+  }), { store: shelfStore });
+  assert.equal(getRes.status, 200);
+  const restored = await getRes.json();
+  assert.deepEqual(restored.crateIds, ["kind-of-blue", "a-love-supreme"]);
+  assert.equal(restored.albumRatings["kind-of-blue"], 5);
+
+  // 5. Explicit allowEmptyOverwrite: true still permits intentionally emptying the shelf
+  const clearRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=brandnewhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ crateIds: [], allowEmptyOverwrite: true })
+  }), { store: shelfStore });
+  assert.equal(clearRes.status, 200);
+  const cleared = await clearRes.json();
+  assert.deepEqual(cleared.crateIds, []);
 });

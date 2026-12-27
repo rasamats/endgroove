@@ -1,0 +1,72 @@
+workflows:
+  ios-testflight:
+    name: Endgroove iOS -> TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: endgroove_asc
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.endgroove.ios
+      vars:
+        BUNDLE_ID: "app.endgroove.ios"
+        XCODE_PROJECT: "ios/Endgroove.xcodeproj"
+        XCODE_SCHEME: "Endgroove"
+      xcode: latest
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "ios-v*"
+          include: true
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+      - name: Sync build number above latest TestFlight build & generate Xcode project
+        script: |
+          set -euo pipefail
+          LATEST_TF=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" 2>/dev/null || echo "0")
+          LATEST_TF=$(echo "$LATEST_TF" | tr -dc '0-9')
+          LATEST_TF="${LATEST_TF:-0}"
+          python3 - "$LATEST_TF" << 'PY'
+          import re, sys
+          from pathlib import Path
+
+          latest_tf = int(sys.argv[1]) if sys.argv[1].isdigit() else 0
+          yml_path = Path("ios/project.yml")
+          text = yml_path.read_text(encoding="utf-8")
+          m = re.search(r'CURRENT_PROJECT_VERSION:\s*"?(\d+)"?', text)
+          current = int(m.group(1)) if m else 1
+          next_build = max(current, latest_tf + 1)
+          updated = re.sub(
+              r'CURRENT_PROJECT_VERSION:\s*"?\d+"?',
+              f'CURRENT_PROJECT_VERSION: "{next_build}"',
+              text,
+              count=1,
+          )
+          yml_path.write_text(updated, encoding="utf-8")
+          print(f"Using CURRENT_PROJECT_VERSION={next_build} (latest TestFlight={latest_tf}, project.yml={current})")
+          PY
+          cd ios
+          xcodegen generate
+      - name: Configure code signing profiles for Endgroove & Widget
+        script: |
+          xcode-project use-profiles --project "$XCODE_PROJECT"
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

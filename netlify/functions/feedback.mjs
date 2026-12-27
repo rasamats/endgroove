@@ -54,6 +54,8 @@ function sanitizeDiagnostics(raw) {
     ["shelfCount", 12],
     ["userAgent", 240],
     ["appUrl", 200],
+    ["uxStyle", 32],
+    ["activeTab", 32],
   ];
   for (const [key, maxLen] of allowed) {
     if (raw[key] !== undefined && raw[key] !== null && raw[key] !== "") {
@@ -64,11 +66,19 @@ function sanitizeDiagnostics(raw) {
 }
 
 export function buildFeedbackEmailPayload(input = {}, { toEmail = DEFAULT_FEEDBACK_EMAIL } = {}) {
-  const ftype = String(input.type || "suggestion").toLowerCase() === "bug" ? "bug" : "suggestion";
+  const rawType = String(input.type || "suggestion").toLowerCase();
+  const ftype = rawType === "bug" ? "bug" : (rawType === "other" ? "other" : "suggestion");
   const isBug = ftype === "bug";
-  const rawTitle = sanitizeSingleLine(input.title, 120) || (isBug ? "Bug report" : "Feature suggestion");
-  const cleanTitle = rawTitle.replace(/^\[(endgroove\s+)?(bug|suggestion)\]\s*/i, "").trim() || (isBug ? "Bug report" : "Feature suggestion");
-  const subject = `[Endgroove ${isBug ? "Bug" : "Suggestion"}] ${cleanTitle}`;
+  const isOther = ftype === "other";
+  const categoryLabel = isBug ? "Bug" : (isOther ? "Other" : "Suggestion");
+  const affectedArea = sanitizeSingleLine(input.affectedArea, 80);
+  const rawTitle = sanitizeSingleLine(input.title, 120) || (affectedArea ? `${categoryLabel} — ${affectedArea}` : (isBug ? "Bug report" : (isOther ? "General feedback" : "Feature suggestion")));
+  const cleanTitle = rawTitle.replace(/^\[(endgroove\s+)?(bug|suggestion|other)\]\s*/i, "").trim() || (isBug ? "Bug report" : (isOther ? "General feedback" : "Feature suggestion"));
+  const subject = `[Endgroove ${categoryLabel}] ${cleanTitle}`;
+  const rawShot = typeof input.screenshotDataUrl === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(input.screenshotDataUrl) && input.screenshotDataUrl.length <= 750000
+    ? input.screenshotDataUrl
+    : "";
+  const screenshotName = rawShot ? (sanitizeSingleLine(input.screenshotName, 80) || "screenshot.jpg") : "";
 
   const details = String(input.details || "")
     .replace(/\r\n/g, "\n")
@@ -85,11 +95,13 @@ export function buildFeedbackEmailPayload(input = {}, { toEmail = DEFAULT_FEEDBA
   const to = sanitizeSingleLine(toEmail, 160) || DEFAULT_FEEDBACK_EMAIL;
 
   const textLines = [
-    `Endgroove ${isBug ? "Bug Report" : "User Suggestion"}`,
+    `Endgroove ${isBug ? "Bug Report" : (isOther ? "Feedback" : "User Suggestion")}`,
     "========================================",
-    `Category: ${isBug ? "Bug Report" : "Suggestion"}`,
+    `Category: ${isBug ? "Bug Report" : (isOther ? "Other" : "Suggestion")}`,
     `Title: ${cleanTitle}`,
   ];
+  if (affectedArea) textLines.push(`Affected area: ${affectedArea}`);
+  if (screenshotName) textLines.push(`Screenshot attached: ${screenshotName}`);
   if (senderName) textLines.push(`From: ${senderName}`);
   if (validReplyTo) textLines.push(`Reply-To: ${validReplyTo}`);
   textLines.push("", details);
@@ -130,7 +142,9 @@ export function buildFeedbackEmailPayload(input = {}, { toEmail = DEFAULT_FEEDBA
           ${senderName ? `<div><strong style="color:#e4e4e7;">From:</strong> ${escapeHtml(senderName)}</div>` : ""}
           ${validReplyTo ? `<div><strong style="color:#e4e4e7;">Reply-To:</strong> ${escapeHtml(validReplyTo)}</div>` : ""}
         </div>` : ""}
+      ${affectedArea ? `<div style="font-size:12px;color:#a1a1aa;margin-bottom:10px;"><strong style="color:#e4e4e7;">Affected area:</strong> ${escapeHtml(affectedArea)}</div>` : ""}
       <div style="white-space:pre-wrap;line-height:1.6;font-size:14px;color:#f4f4f5;background:#18181b;padding:16px;border-radius:12px;border:1px solid #27272a;">${escapeHtml(details)}</div>
+      ${rawShot ? `<div style="margin-top:14px;"><div style="font-size:11px;color:#a1a1aa;margin-bottom:6px;">Attached screenshot (${escapeHtml(screenshotName)}):</div><img src="${rawShot}" alt="Feedback screenshot" style="max-width:100%;border-radius:10px;border:1px solid #27272a;" /></div>` : ""}
       ${diagHtml}
     </div>`.trim();
 
@@ -140,6 +154,9 @@ export function buildFeedbackEmailPayload(input = {}, { toEmail = DEFAULT_FEEDBA
     type: ftype,
     to,
     title: cleanTitle,
+    affectedArea,
+    hasScreenshot: Boolean(rawShot),
+    screenshotName,
     subject,
     details,
     senderName,

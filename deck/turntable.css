@@ -1,0 +1,828 @@
+/* ============================================================================
+   Endgroove — Ground-Up Skeuomorphic Turntable & Hi-Fi Rack Architecture
+   Full-bleed responsive hardware UI for iconic classic turntable/amp decks:
+   Linn Sondek LP12 · Technics SL-1200 · VPI Classic · Yamaha CA-2010 ·
+   Pioneer SX-1980 · Marantz 2270 · Thorens TD-124 · Analog Turntable
+   ============================================================================ */
+
+/* Hide the dedicated hardware shell when Classic or non-deck themes are active */
+#deck-faceplate {
+  display: none;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 1. Full-Bleed Hardware Chassis Shell (Breaks out of 430px phone frame)     */
+/* -------------------------------------------------------------------------- */
+body.ux-deck {
+  --dk-chassis: linear-gradient(180deg, #d7dade 0%, #bfc4ca 100%);
+  --dk-chassis-grain: repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 3px);
+  --dk-faceplate: linear-gradient(180deg, #2d3138 0%, #191c21 100%);
+  --dk-plinth: #4b311f;
+  --dk-plinth-grain: repeating-linear-gradient(180deg, rgba(0,0,0,0.16) 0px, rgba(0,0,0,0.16) 2px, rgba(255,255,255,0.04) 2px, rgba(255,255,255,0.04) 6px);
+  --dk-panel: linear-gradient(180deg, #eef0f2 0%, #d4d8dd 100%);
+  --dk-well: linear-gradient(180deg, #12151a 0%, #1c2028 100%);
+  --dk-well-fg: #eef3f8;
+  --dk-fg: #14171c;
+  --dk-muted: #4b525c;
+  --dk-line: #838a94;
+  --dk-led: #ff2d55;
+  --dk-led-alt: #38bdf8;
+  --dk-meter-bg: linear-gradient(180deg, #fff2c6 0%, #ecc76b 100%);
+  --dk-meter-ink: #1e1912;
+  --dk-meter-peak: #d92d20;
+  --dk-needle: #1a1714;
+  --dk-btn-bg: linear-gradient(180deg, #f6f7f9 0%, #d5d9df 52%, #b8bec7 100%);
+  --dk-btn-fg: #14171c;
+  --dk-btn-border: #6c737d;
+  --dk-btn-skirt: #4c525a;
+  --dk-btn-radius: 5px;
+  --dk-platter-rim: linear-gradient(180deg, #f2f4f7 0%, #9ca3ad 45%, #5b626c 100%);
+  --dk-strobe-color: rgba(255, 45, 85, 0.85);
+  --dk-knob-face-hi: #f2f3f5;
+  --dk-knob-face-lo: #8c9199;
+  --dk-knob-notch: #16181c;
+  --dk-plate-fg: #f4f5f7;
+  --dk-plate-muted: #a6adb8;
+  background: #141416 !important;
+  padding: 0 !important;
+  align-items: stretch !important;
+}
+
+body.ux-deck .phone-shell {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--dk-chassis-grain), var(--dk-chassis) !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+@media (min-width: 820px) {
+  body.ux-deck .phone-shell {
+    border-left: 16px solid var(--dk-plinth) !important;
+    border-right: 16px solid var(--dk-plinth) !important;
+    box-shadow: inset 1px 0 0 rgba(255,255,255,0.22), inset -1px 0 0 rgba(0,0,0,0.4) !important;
+  }
+}
+
+/* Hide iOS phone mockup status bar & old small skeuo strip in full Deck Architecture */
+body.ux-deck .day-status-bar,
+body.ux-deck #skeuo-deck-console {
+  display: none !important;
+}
+
+body.ux-deck #app-viewport {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  background: transparent !important;
+  color: var(--dk-fg) !important;
+  padding-top: 0 !important;
+  padding-bottom: 92px !important;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 2. Top Brushed-Metal Preamp / Receiver Faceplate (#deck-faceplate)         */
+/* -------------------------------------------------------------------------- */
+body.ux-deck #deck-faceplate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: calc(8px + env(safe-area-inset-top)) clamp(12px, 2.4vw, 28px) 10px;
+  background: var(--dk-chassis-grain), var(--dk-faceplate);
+  border-bottom: 3px solid rgba(0,0,0,0.65);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 8px 24px rgba(0,0,0,0.45);
+  position: relative;
+  z-index: 30;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+body.ux-deck #deck-faceplate::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, var(--dk-strobe-color) 0px, var(--dk-strobe-color) 3px, transparent 3px, transparent 8px);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+/* Left: Brand + Model Nameplate + Power LED + Deck Switcher Pills */
+.dk-brand-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.dk-nameplate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dk-power-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--dk-led) 55%, rgba(0,0,0,0.7) 100%);
+  box-shadow: 0 0 10px var(--dk-led), 0 0 2px #000;
+  border: 1px solid rgba(0,0,0,0.6);
+  flex-shrink: 0;
+}
+.dk-model-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(11px, 1.25vw, 14px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dk-plate-fg);
+  text-shadow: 0 1px 2px rgba(0,0,0,0.65);
+  white-space: nowrap;
+}
+.dk-model-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dk-plate-muted);
+  white-space: nowrap;
+}
+.dk-quick-decks {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.dk-deck-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.28) 100%);
+  color: var(--dk-plate-muted);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.dk-deck-chip:hover {
+  color: var(--dk-plate-fg);
+  border-color: rgba(255,255,255,0.45);
+}
+.dk-deck-chip.is-active {
+  background: var(--dk-led);
+  color: #ffffff;
+  border-color: rgba(0,0,0,0.45);
+  box-shadow: 0 0 8px var(--dk-led), inset 0 1px 0 rgba(255,255,255,0.35);
+}
+
+/* Center: Dual Large Illuminated Analog VU & Volt Meters */
+.dk-meters-bank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dk-meter-box {
+  width: clamp(118px, 14vw, 168px);
+  height: clamp(46px, 5vw, 60px);
+  border-radius: 6px;
+  background: var(--dk-meter-bg);
+  border: 2.5px solid #1e1c1a;
+  box-shadow:
+    inset 0 4px 10px rgba(0,0,0,0.58),
+    inset 0 -1px 2px rgba(255,255,255,0.35),
+    0 2px 0 rgba(255,255,255,0.22),
+    0 6px 14px rgba(0,0,0,0.42);
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.dk-meter-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 38%, transparent 45%);
+  pointer-events: none;
+}
+.dk-meter-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dk-meter-tick { stroke: var(--dk-meter-ink); }
+.dk-meter-peak { stroke: var(--dk-meter-peak); }
+.dk-meter-txt {
+  fill: var(--dk-meter-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+}
+.dk-meter-needle {
+  stroke: var(--dk-needle);
+  transform-origin: 60px 52px;
+  transform: rotate(var(--dk-needle-deg, 6deg));
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Right: REAL Rotary Function Selector Knob + Detent Labels */
+.dk-selector-col {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dk-rotary-unit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dk-rotary-knob {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #2b2926;
+  background:
+    repeating-conic-gradient(from 0deg, rgba(255,255,255,0.38) 0deg 3.5deg, rgba(0,0,0,0.32) 3.5deg 7deg),
+    conic-gradient(from 0deg, #b8b6b0, #f4f2ec, #77756f, #e8e6e0, #696761, #f0eee8, #b8b6b0);
+  box-shadow:
+    0 6px 14px rgba(0,0,0,0.62),
+    0 1px 0 rgba(255,255,255,0.28),
+    inset 0 1px 2px rgba(255,255,255,0.85),
+    inset 0 -3px 5px rgba(0,0,0,0.5),
+    0 0 0 3px rgba(0,0,0,0.4);
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  transform: rotate(var(--dk-source-angle, -50deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+.dk-rotary-knob::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,0.68) 0%, transparent 48%),
+    radial-gradient(circle at 50% 50%, var(--dk-knob-face-hi) 0%, var(--dk-knob-face-lo) 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,0.78), inset 0 -2px 3px rgba(0,0,0,0.5);
+}
+.dk-rotary-knob::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 3.5px;
+  height: 15px;
+  margin-left: -1.75px;
+  border-radius: 2px;
+  background: var(--dk-knob-notch);
+  box-shadow: 0 0 4px var(--dk-led);
+  z-index: 2;
+}
+.dk-detent-list {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 4px;
+}
+.dk-detent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: linear-gradient(180deg, rgba(255,255,255,0.1) 0%, rgba(0,0,0,0.34) 100%);
+  color: var(--dk-plate-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 2px 4px rgba(0,0,0,0.4);
+  transition: all 0.14s ease;
+}
+.dk-detent-btn .dk-detent-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.18);
+  border: 1px solid rgba(0,0,0,0.5);
+}
+.dk-detent-btn.is-active {
+  background: linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(255,255,255,0.08) 100%);
+  color: var(--dk-plate-fg);
+  border-color: var(--dk-led);
+  box-shadow: inset 0 2px 5px rgba(0,0,0,0.6), 0 0 8px rgba(0,0,0,0.35);
+}
+.dk-detent-btn.is-active .dk-detent-led {
+  background: var(--dk-led);
+  box-shadow: 0 0 8px var(--dk-led);
+}
+
+@media (max-width: 980px) {
+  body.ux-deck #deck-faceplate {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .dk-meters-bank {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  .dk-detent-list {
+    display: none;
+  }
+  .dk-quick-decks {
+    display: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 3. Bottom Hardware Transport Bar (Mobile/Compact Navigation)               */
+/* -------------------------------------------------------------------------- */
+body.ux-deck .phone-shell > nav.glass-bar {
+  background: var(--dk-chassis-grain), var(--dk-faceplate) !important;
+  border-top: 2px solid rgba(0,0,0,0.65) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 -8px 24px rgba(0,0,0,0.45) !important;
+  padding: 8px clamp(10px, 2vw, 24px) max(12px, env(safe-area-inset-bottom)) !important;
+  gap: 8px !important;
+}
+body.ux-deck .phone-shell > nav.glass-bar .tab-btn {
+  background: var(--dk-btn-bg) !important;
+  color: var(--dk-btn-fg) !important;
+  border: 1.5px solid var(--dk-btn-border) !important;
+  border-radius: var(--dk-btn-radius) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255,255,255,0.6),
+    0 3px 0 var(--dk-btn-skirt),
+    0 5px 10px rgba(0,0,0,0.38) !important;
+  padding: 8px 4px !important;
+  position: relative;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+body.ux-deck .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+  transform: translateY(2px);
+  box-shadow: inset 0 3px 7px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.25) !important;
+}
+body.ux-deck .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dk-led);
+  box-shadow: 0 0 8px var(--dk-led);
+}
+@media (min-width: 981px) {
+  body.ux-deck .phone-shell > nav.glass-bar {
+    display: none !important;
+  }
+  body.ux-deck #app-viewport {
+    padding-bottom: 28px !important;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 4. GROUND-UP RECORD VIEW: Interactive Spinning Turntable Platter + Console */
+/* -------------------------------------------------------------------------- */
+.dk-stage {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(14px, 2.2vw, 28px);
+}
+.dk-record-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 460px) minmax(0, 1fr);
+  gap: clamp(18px, 2.6vw, 34px);
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .dk-record-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Physical Turntable Plinth Box */
+.dk-plinth-unit {
+  border-radius: 14px;
+  padding: 18px;
+  background: var(--dk-chassis-grain), var(--dk-panel);
+  border: 2px solid var(--dk-btn-border);
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,0.55),
+    inset 0 -3px 0 rgba(0,0,0,0.3),
+    0 18px 40px rgba(0,0,0,0.45);
+  position: relative;
+}
+
+/* Platter + Tonearm Arena */
+.dk-platter-arena {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 0.94;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+/* Heavy Die-Cast Aluminum Platter with Strobe Rim */
+.dk-platter-rim {
+  width: min(86%, 320px);
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  padding: 12px;
+  background:
+    repeating-conic-gradient(from 0deg, rgba(255,255,255,0.55) 0deg 2deg, rgba(0,0,0,0.42) 2deg 5deg),
+    var(--dk-platter-rim);
+  box-shadow:
+    0 14px 28px rgba(0,0,0,0.55),
+    inset 0 2px 4px rgba(255,255,255,0.7),
+    0 0 0 4px rgba(0,0,0,0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+/* Spinning Black Micro-Groove Vinyl Disc */
+@keyframes dk-vinyl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.dk-vinyl-disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0 33%, rgba(255,255,255,0.06) 33.5%, transparent 34.5%, rgba(255,255,255,0.05) 45%, transparent 46%, rgba(255,255,255,0.05) 58%, transparent 59%, rgba(255,255,255,0.05) 72%, transparent 73%, rgba(255,255,255,0.06) 86%, transparent 88%),
+    conic-gradient(from 40deg, #101012 0deg, #27272c 35deg, #0b0b0d 95deg, #242429 175deg, #0c0c0e 245deg, #27272c 310deg, #101012 360deg);
+  box-shadow: inset 0 0 14px rgba(0,0,0,0.9), 0 0 0 2px #050506;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  animation: dk-vinyl-spin var(--dk-spin-sec, 1.8s) linear infinite;
+  animation-play-state: paused;
+}
+.dk-vinyl-disc.is-spinning {
+  animation-play-state: running;
+}
+
+/* Center Album Art Record Label + Chrome Spindle */
+.dk-vinyl-label {
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(255,255,255,0.22);
+  box-shadow: 0 0 0 3px #09090b, inset 0 0 8px rgba(0,0,0,0.45);
+  position: relative;
+  cursor: pointer;
+}
+.dk-vinyl-label img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.dk-spindle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #9ca3af 55%, #27272a 100%);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.8);
+  z-index: 4;
+}
+
+/* Pivoting Machined Tonearm Assembly */
+.dk-tonearm-pivot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f4f5f7 0%, #8b919a 55%, #373b42 100%);
+  border: 2px solid #26292e;
+  box-shadow: 0 6px 14px rgba(0,0,0,0.58), inset 0 1px 2px rgba(255,255,255,0.8);
+  z-index: 6;
+}
+.dk-tonearm-arm {
+  position: absolute;
+  top: 26px;
+  left: 24px;
+  width: 7px;
+  height: 185px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #686d75 0%, #f3f5f8 45%, #555a61 100%);
+  box-shadow: 3px 6px 10px rgba(0,0,0,0.5);
+  transform-origin: 50% 0%;
+  transform: rotate(-10deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dk-tonearm-arm.is-playing {
+  transform: rotate(22deg);
+}
+.dk-tonearm-arm::after {
+  content: "";
+  position: absolute;
+  bottom: -10px;
+  left: -5px;
+  width: 17px;
+  height: 24px;
+  border-radius: 3px 3px 5px 5px;
+  background: linear-gradient(180deg, #272a30 0%, #111317 100%);
+  border: 1px solid rgba(255,255,255,0.28);
+  box-shadow: 0 3px 6px rgba(0,0,0,0.65);
+}
+
+/* Physical Transport Control Deck below Platter */
+.dk-transport-bar {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--dk-well);
+  color: var(--dk-well-fg);
+  border: 1.5px solid rgba(0,0,0,0.55);
+  box-shadow: inset 0 3px 8px rgba(0,0,0,0.65), 0 1px 0 rgba(255,255,255,0.22);
+}
+.dk-start-stop-btn {
+  min-width: 96px;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: var(--dk-btn-radius);
+  background: var(--dk-btn-bg);
+  color: var(--dk-btn-fg);
+  border: 1.5px solid var(--dk-btn-border);
+  box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.7), 0 4px 0 var(--dk-btn-skirt), 0 6px 12px rgba(0,0,0,0.5);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.dk-start-stop-btn:active,
+.dk-start-stop-btn.is-active {
+  transform: translateY(3px);
+  box-shadow: inset 0 3px 7px rgba(0,0,0,0.45), 0 1px 0 var(--dk-btn-skirt);
+}
+.dk-start-stop-led {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(0,0,0,0.35);
+}
+.dk-start-stop-btn.is-active .dk-start-stop-led {
+  background: var(--dk-led);
+  box-shadow: 0 0 8px var(--dk-led);
+}
+.dk-rpm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dk-rpm-btn {
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: var(--dk-btn-bg);
+  color: var(--dk-btn-fg);
+  border: 1px solid var(--dk-btn-border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 2px 0 var(--dk-btn-skirt);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dk-rpm-btn .dk-rpm-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.35);
+}
+.dk-rpm-btn.is-active .dk-rpm-led {
+  background: var(--dk-led);
+  box-shadow: 0 0 7px var(--dk-led);
+}
+.dk-pitch-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dk-pitch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--dk-plate-muted);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. Full-Bleed Multi-Column Shelf & Controls inside Deck Architecture       */
+/* -------------------------------------------------------------------------- */
+body.ux-deck #app-viewport > div {
+  max-width: 1320px;
+  margin-left: auto;
+  margin-right: auto;
+}
+body.ux-deck #crate-view .space-y-3,
+body.ux-deck #crate-records-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+body.ux-deck #crate-view .space-y-3 > * + * {
+  margin-top: 0 !important;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 6. Per-Deck Authentic Industrial Material Overrides (7 Iconic Decks)       */
+/* -------------------------------------------------------------------------- */
+
+/* Linn Sondek LP12 — Fluted Afrormosia Walnut, Dark Steel & Red Rocker */
+body.ux-deck.ux-linn {
+  --dk-chassis: linear-gradient(180deg, #23211e 0%, #151412 100%);
+  --dk-faceplate: linear-gradient(180deg, #2e2c28 0%, #191816 100%);
+  --dk-plinth: #6f4528;
+  --dk-panel: linear-gradient(180deg, #2f2c28 0%, #201e1b 100%);
+  --dk-fg: #f4f0e8;
+  --dk-muted: #b0a99d;
+  --dk-led: #ef4444;
+  --dk-strobe-color: rgba(239, 68, 68, 0.72);
+  --dk-meter-bg: linear-gradient(180deg, #ffe7a8 0%, #e0b052 100%);
+  --dk-btn-bg: linear-gradient(180deg, #3e3b37 0%, #292724 55%, #1d1b19 100%);
+  --dk-btn-fg: #f4f0e8;
+  --dk-btn-border: #5a544b;
+  --dk-btn-skirt: #0f0e0d;
+  --dk-knob-face-hi: #484542;
+  --dk-knob-face-lo: #1b1a19;
+  --dk-knob-notch: #ff453a;
+}
+
+/* Technics SL-1200 — Die-Cast Silver Aluminum, Strobe Red & Pitch Fader */
+body.ux-deck.ux-technics {
+  --dk-chassis: linear-gradient(180deg, #d7dade 0%, #bcc2c8 100%);
+  --dk-faceplate: linear-gradient(180deg, #2d3138 0%, #191c22 100%);
+  --dk-plinth: #383d45;
+  --dk-panel: linear-gradient(180deg, #eff1f3 0%, #d4d8dd 100%);
+  --dk-fg: #14171c;
+  --dk-muted: #454b54;
+  --dk-led: #ff2d55;
+  --dk-strobe-color: rgba(255, 45, 85, 0.85);
+  --dk-meter-bg: linear-gradient(180deg, #d8ecff 0%, #96c5f5 100%);
+  --dk-meter-ink: #0f1c2e;
+  --dk-needle: #e11d48;
+  --dk-btn-radius: 3px;
+}
+
+/* VPI Classic — Piano Black, Walnut Plinth, Machined Steel & Brass VU */
+body.ux-deck.ux-vpi {
+  --dk-chassis: linear-gradient(180deg, #171513 0%, #0c0b0a 100%);
+  --dk-faceplate: linear-gradient(180deg, #25221e 0%, #12100e 100%);
+  --dk-plinth: #78522d;
+  --dk-panel: linear-gradient(180deg, #25221e 0%, #181614 100%);
+  --dk-fg: #f7f3eb;
+  --dk-muted: #aba295;
+  --dk-led: #f59e0b;
+  --dk-strobe-color: rgba(212, 166, 84, 0.72);
+  --dk-meter-bg: linear-gradient(180deg, #ffecb8 0%, #d9a74a 100%);
+  --dk-btn-bg: linear-gradient(180deg, #322d27 0%, #1f1c19 55%, #141210 100%);
+  --dk-btn-fg: #f7f3eb;
+  --dk-btn-border: #7d623c;
+  --dk-btn-skirt: #090807;
+}
+
+/* Yamaha CA-2010 — Natural Sound Silver Aluminum & White VU Meters */
+body.ux-deck.ux-yamaha {
+  --dk-chassis: linear-gradient(180deg, #eaebe8 0%, #d2d5cf 100%);
+  --dk-faceplate: linear-gradient(180deg, #e9ebe7 0%, #cbcec8 100%);
+  --dk-plinth: #8d918a;
+  --dk-panel: linear-gradient(180deg, #f8f9f7 0%, #e1e4de 100%);
+  --dk-fg: #181a18;
+  --dk-muted: #50544f;
+  --dk-plate-fg: #1a1c1a;
+  --dk-plate-muted: #4b4f4a;
+  --dk-led: #e05a1b;
+  --dk-strobe-color: rgba(224, 90, 27, 0.75);
+  --dk-meter-bg: linear-gradient(180deg, #ffffff 0%, #f0f1ec 100%);
+  --dk-meter-ink: #171717;
+  --dk-meter-peak: #e05a1b;
+  --dk-btn-radius: 3px;
+}
+
+/* Pioneer SX-1980 — Champagne Silver, Walnut Cheeks & Amber Meters */
+body.ux-deck.ux-pioneer {
+  --dk-chassis: linear-gradient(180deg, #e2ddd2 0%, #c8c1b3 100%);
+  --dk-faceplate: linear-gradient(180deg, #ddd6c9 0%, #bbb4a4 100%);
+  --dk-plinth: #6e4523;
+  --dk-panel: linear-gradient(180deg, #f5f2ea 0%, #dfd9ce 100%);
+  --dk-fg: #1f1c17;
+  --dk-muted: #564f45;
+  --dk-plate-fg: #211d17;
+  --dk-plate-muted: #4f483e;
+  --dk-led: #f59e0b;
+  --dk-strobe-color: rgba(245, 158, 11, 0.75);
+  --dk-meter-bg: linear-gradient(180deg, #fff1c2 0%, #f0c064 100%);
+}
+
+/* Marantz 2270 — Iconic Gyro-Touch Cyan-Blue Dial & Meters */
+body.ux-deck.ux-marantz {
+  --dk-chassis: linear-gradient(180deg, #111824 0%, #090e16 100%);
+  --dk-faceplate: linear-gradient(180deg, #1b2432 0%, #0c121c 100%);
+  --dk-plinth: #8a7e6a;
+  --dk-panel: linear-gradient(180deg, #1b2535 0%, #121a26 100%);
+  --dk-fg: #eef7ff;
+  --dk-muted: #8cb2d4;
+  --dk-plate-fg: #7dd3fc;
+  --dk-plate-muted: #bae6fd;
+  --dk-led: #38bdf8;
+  --dk-strobe-color: rgba(56, 189, 248, 0.8);
+  --dk-meter-bg: linear-gradient(180deg, #0d4a7a 0%, #062540 100%);
+  --dk-meter-ink: #7dd3fc;
+  --dk-meter-peak: #fb7185;
+  --dk-needle: #f43f5e;
+  --dk-btn-bg: linear-gradient(180deg, #27364c 0%, #172233 55%, #0f1724 100%);
+  --dk-btn-fg: #e8f5ff;
+  --dk-btn-border: #3d6b8e;
+  --dk-btn-skirt: #070b12;
+}
+
+/* Thorens TD-124 — Swiss Ivory Enamel, Teak Wood & Red Speed Dial */
+body.ux-deck.ux-thorens {
+  --dk-chassis: linear-gradient(180deg, #efe9da 0%, #ddd3bd 100%);
+  --dk-faceplate: linear-gradient(180deg, #e7e0ce 0%, #ccc1aa 100%);
+  --dk-plinth: #7a4f2b;
+  --dk-panel: linear-gradient(180deg, #faf6ec 0%, #e9e0cc 100%);
+  --dk-fg: #221d17;
+  --dk-muted: #5c5347;
+  --dk-plate-fg: #231d16;
+  --dk-plate-muted: #5b5145;
+  --dk-led: #d93636;
+  --dk-strobe-color: rgba(217, 54, 54, 0.75);
+  --dk-meter-bg: linear-gradient(180deg, #fff6db 0%, #e7d29c 100%);
+  --dk-meter-peak: #c42828;
+  --dk-needle: #c42828;
+  --dk-btn-radius: 9px;
+}
+
+/* Analog Turntable — Classic Brushed Aluminum & Walnut */
+body.ux-deck.ux-turntable {
+  --dk-chassis: linear-gradient(180deg, #e2dfd7 0%, #cac5bb 100%);
+  --dk-faceplate: linear-gradient(180deg, #32302d 0%, #1c1b19 100%);
+  --dk-plinth: #6b4423;
+  --dk-panel: linear-gradient(180deg, #f5f3ed 0%, #e1ddd3 100%);
+  --dk-led: #f59e0b;
+}
+
+/* Saddle Leather Lounge — Stitched Hide & Brushed Brass */
+body.ux-deck.ux-leather {
+  --dk-chassis: linear-gradient(180deg, #281b13 0%, #19100a 100%);
+  --dk-faceplate: linear-gradient(180deg, #3b2619 0%, #1e120b 100%);
+  --dk-plinth: #61402a;
+  --dk-panel: linear-gradient(180deg, #352318 0%, #25170f 100%);
+  --dk-fg: #f4e9d8;
+  --dk-muted: #c2aa8e;
+  --dk-led: #e0ad68;
+  --dk-strobe-color: rgba(224, 173, 104, 0.72);
+  --dk-btn-bg: linear-gradient(180deg, #4b3120 0%, #311f14 55%, #23150d 100%);
+  --dk-btn-fg: #f6ead7;
+  --dk-btn-border: #8a5e34;
+  --dk-btn-skirt: #140b06;
+  --dk-knob-face-hi: #e2b872;
+  --dk-knob-face-lo: #8b5b26;
+}

@@ -1,21 +1,62 @@
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import { verifyToken } from "./auth.mjs";
 
 const DIRECTORY_KEY = "_public_directory";
 
-export async function handleShelfRequest(req, { store: injectedStore, storeFactory = null } = {}) {
+function looksLikeJwt(token) {
+  return typeof token === "string" && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token.trim());
+}
+
+async function resolveShelfAccountId(req, { fetchImpl = null, isOfflineMockOnly = false } = {}) {
+  const authHeader = req.headers.get("authorization") || "";
+  const token = String(authHeader).replace(/^Bearer\s+/i, "").trim();
+  if (!token) return "";
+  const verified = verifyToken(token);
+  if (verified && verified.sub) {
+    return String(verified.sub).trim().toLowerCase();
+  }
+  if (!isOfflineMockOnly && looksLikeJwt(token)) {
+    try {
+      const url = new URL(req.url);
+      const origin = `${url.protocol}//${url.host}`;
+      const activeFetch = fetchImpl || fetch;
+      const res = await activeFetch(`${origin}/.netlify/identity/user`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res && res.ok) {
+        const userObj = await res.json().catch(() => null);
+        if (userObj && (userObj.id || userObj.email)) {
+          return String(userObj.id || userObj.email).trim().toLowerCase();
+        }
+      }
+    } catch {}
+  }
+  return "";
+}
+
+export async function handleShelfRequest(req, { store: injectedStore, storeFactory = null, fetchImpl = null } = {}) {
   const url = new URL(req.url);
   const rawUser = url.searchParams.get("user") || "";
   const isPublicLookup = url.searchParams.get("public") === "1";
   const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+  const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl);
+  const accountId = isPublicLookup ? "" : await resolveShelfAccountId(req, { fetchImpl, isOfflineMockOnly });
+  const accountKey = accountId ? `account:${accountId}` : "";
 
-  if (!user) {
+  if (!user && !accountKey) {
     return Response.json({ error: "Missing user identifier" }, { status: 400 });
   }
 
   const store = await openScopedBlobStore("endgroove-shelves", { reqUrl: req.url, injectedStore, storeFactory });
 
   if (req.method === "GET") {
-    const existing = await store.get(user, { type: "json" });
+    let existing = null;
+    if (!isPublicLookup && accountKey) {
+      existing = await store.get(accountKey, { type: "json" });
+    }
+    if (!existing && user) {
+      existing = await store.get(user, { type: "json" });
+    }
     if (isPublicLookup) {
       if (!existing || !existing.profilePublic) {
         return Response.json({ error: "This profile is private.", isPrivate: true }, { status: 403 });
@@ -38,21 +79,52 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
 
   if (req.method === "POST") {
     const body = await req.json();
-    const crateIds = Array.isArray(body.crateIds) ? body.crateIds : [];
-    const crates = Array.isArray(body.crates) ? body.crates : [];
-    const importedAlbums = body.importedAlbums && typeof body.importedAlbums === "object" ? body.importedAlbums : {};
+    let existing = null;
+    if (accountKey) {
+      existing = await store.get(accountKey, { type: "json" });
+    }
+    if (!existing && user) {
+      existing = await store.get(user, { type: "json" });
+    }
+
+    let crateIds = Array.isArray(body.crateIds) ? body.crateIds : [];
+    let discogsCollectionIds = Array.isArray(body.discogsCollectionIds) ? body.discogsCollectionIds : [];
+    let crates = Array.isArray(body.crates) ? body.crates : undefined;
+    let albumCrateMap = body.albumCrateMap && typeof body.albumCrateMap === "object" ? body.albumCrateMap : {};
+    let albumRatings = body.albumRatings && typeof body.albumRatings === "object" ? body.albumRatings : {};
+    let importedAlbums = body.importedAlbums && typeof body.importedAlbums === "object" ? body.importedAlbums : {};
+
+    // Prevent accidental empty-shelf clobbering before a new device/session hydrates from cloud
+    const allowEmptyOverwrite = Boolean(body.allowEmptyOverwrite);
+    if (
+      crateIds.length === 0 &&
+      !allowEmptyOverwrite &&
+      existing &&
+      Array.isArray(existing.crateIds) &&
+      existing.crateIds.length > 0
+    ) {
+      crateIds = existing.crateIds;
+      discogsCollectionIds = Array.isArray(existing.discogsCollectionIds) ? existing.discogsCollectionIds : discogsCollectionIds;
+      if (Array.isArray(existing.crates)) crates = existing.crates;
+      if (existing.albumCrateMap && typeof existing.albumCrateMap === "object") albumCrateMap = existing.albumCrateMap;
+      if (existing.albumRatings && typeof existing.albumRatings === "object") albumRatings = existing.albumRatings;
+      if (existing.importedAlbums && typeof existing.importedAlbums === "object") importedAlbums = existing.importedAlbums;
+    }
+
+    const effectiveUser = user || (existing && existing.username) || accountId.replace(/[^a-z0-9._-]/g, "").slice(0, 28);
     const nickname = String(body.nickname || "").trim().slice(0, 40);
     const avatarUrl = String(body.avatarUrl || "").trim().slice(0, 260000);
     const payload = {
-      username: user,
-      nickname: nickname || user,
+      accountId: accountId || (existing && existing.accountId) || "",
+      username: effectiveUser,
+      nickname: nickname || effectiveUser,
       avatarUrl,
       profilePublic: Boolean(body.profilePublic),
       crateIds,
-      discogsCollectionIds: Array.isArray(body.discogsCollectionIds) ? body.discogsCollectionIds : [],
-      crates: Array.isArray(body.crates) ? body.crates : undefined,
-      albumCrateMap: body.albumCrateMap && typeof body.albumCrateMap === "object" ? body.albumCrateMap : {},
-      albumRatings: body.albumRatings && typeof body.albumRatings === "object" ? body.albumRatings : {},
+      discogsCollectionIds,
+      crates,
+      albumCrateMap,
+      albumRatings,
       following: Array.isArray(body.following) ? body.following.filter(Boolean) : [],
       streamingService: body.streamingService || "apple",
       feedClearedAt: Math.max(0, Number(body.feedClearedAt) || 0),
@@ -60,47 +132,55 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       importedAlbums,
       updatedAt: Date.now()
     };
-    await store.setJSON(user, payload);
+
+    if (accountKey) {
+      await store.setJSON(accountKey, payload);
+    }
+    if (effectiveUser) {
+      await store.setJSON(effectiveUser, payload);
+    }
 
     // Keep public collector directory in sync
-    try {
-      const dir = (await store.get(DIRECTORY_KEY, { type: "json" })) || {};
-      if (payload.profilePublic) {
-        const firstId = crateIds[0] || "";
-        const firstAlbum = firstId && importedAlbums[firstId] ? importedAlbums[firstId] : null;
-        dir[user] = {
-          username: user,
-          nickname: payload.nickname,
-          avatarUrl: payload.avatarUrl,
-          profilePublic: true,
-          recordCount: crateIds.length,
-          crateNames: crates.slice(0, 6).map(c => c && c.name).filter(Boolean),
-          topAlbumTitle: firstAlbum ? firstAlbum.title : "",
-          topAlbumArtist: firstAlbum ? firstAlbum.artist : "",
-          updatedAt: payload.updatedAt
-        };
-      } else {
-        delete dir[user];
-      }
-      await store.setJSON(DIRECTORY_KEY, dir);
-    } catch {}
+    if (effectiveUser) {
+      try {
+        const dir = (await store.get(DIRECTORY_KEY, { type: "json" })) || {};
+        if (payload.profilePublic) {
+          const firstId = crateIds[0] || "";
+          const firstAlbum = firstId && importedAlbums[firstId] ? importedAlbums[firstId] : null;
+          dir[effectiveUser] = {
+            username: effectiveUser,
+            nickname: payload.nickname,
+            avatarUrl: payload.avatarUrl,
+            profilePublic: true,
+            recordCount: crateIds.length,
+            crateNames: (Array.isArray(crates) ? crates : []).slice(0, 6).map(c => c && c.name).filter(Boolean),
+            topAlbumTitle: firstAlbum ? firstAlbum.title : "",
+            topAlbumArtist: firstAlbum ? firstAlbum.artist : "",
+            updatedAt: payload.updatedAt
+          };
+        } else {
+          delete dir[effectiveUser];
+        }
+        await store.setJSON(DIRECTORY_KEY, dir);
+      } catch {}
 
-    // Keep lightweight follow graph in sync so Community can list followers & following
-    try {
-      const graph = (await store.get("_follow_graph", { type: "json" })) || {};
-      const cleanFollowing = Array.from(new Set(
-        (payload.following || [])
-          .map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28))
-          .filter(h => h && h !== user)
-      ));
-      graph[user] = cleanFollowing;
-      await store.setJSON("_follow_graph", graph);
-    } catch {}
+      // Keep lightweight follow graph in sync so Community can list followers & following
+      try {
+        const graph = (await store.get("_follow_graph", { type: "json" })) || {};
+        const cleanFollowing = Array.from(new Set(
+          (payload.following || [])
+            .map(h => String(h || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28))
+            .filter(h => h && h !== effectiveUser)
+        ));
+        graph[effectiveUser] = cleanFollowing;
+        await store.setJSON("_follow_graph", graph);
+      } catch {}
+    }
 
     return Response.json({ ok: true, ...payload });
   }
 
   return new Response("Method Not Allowed", { status: 405 });
-};
+}
 
 export default async (req) => handleShelfRequest(req);
