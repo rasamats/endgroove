@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.49";
+    const APP_VERSION = "0.1.50";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2331,6 +2331,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.50",
+        date: "2026-12-27",
+        notes: [
+          "Pointed iOS Endgroove WebView base URL (ENDGROOVE_BASE_URL) to https://dev--endgroove.netlify.app so TestFlight builds load the dev environment directly"
+        ]
+      },
       {
         version: "0.1.49",
         date: "2026-12-27",
