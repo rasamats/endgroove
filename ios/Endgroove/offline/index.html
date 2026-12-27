@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.50";
+    const APP_VERSION = "0.1.51";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2331,6 +2331,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.51",
+        date: "2026-12-27",
+        notes: [
+          "Bound cloud shelf persistence directly to the signed-in Endgroove account (account:<id> behind Bearer auth) so your shelf follows your account across devices, browsers, and handle changes",
+          "Added empty-shelf clobber protection on both client and server so opening a fresh device or changing view preferences before cloud hydration can never overwrite your saved shelf with an empty list"
+        ]
+      },
       {
         version: "0.1.50",
         date: "2026-12-27",
@@ -3335,7 +3343,8 @@
       feedbackSubmitResult: null,
       albumPricesCache: {}, // { [albumId]: { checkedAt, discogs, ebay, amazon, retailers } }
       albumPricesBusyId: null,
-      syncStatus: "local", // 'local' | 'syncing' | 'synced'
+      syncStatus: "local",
+      cloudShelfHydrated: false, // 'local' | 'syncing' | 'synced'
       crateIds: [],
       selectedCrateIds: [],
       discogsCollectionIds: [],
@@ -3940,10 +3949,14 @@
       state.syncStatus = "syncing";
       render();
       try {
-        const res = await fetch(`/.netlify/functions/shelf?user=${encodeURIComponent(user)}`);
+        const headers = {};
+        if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
+        const res = await fetch(`/.netlify/functions/shelf?user=${encodeURIComponent(user)}`, { headers });
         if (res.ok) {
           const data = await res.json();
-          if (data && Array.isArray(data.crateIds)) {
+          const cloudHasRecords = Boolean(data && Array.isArray(data.crateIds) && data.crateIds.length > 0);
+          const localHasRecords = Array.isArray(state.crateIds) && state.crateIds.length > 0;
+          if (data && Array.isArray(data.crateIds) && (cloudHasRecords || !localHasRecords)) {
             if (data.importedAlbums) registerImportedAlbums(data.importedAlbums);
             state.crateIds = data.crateIds.filter(id => Boolean(ALBUMS[id]));
             state.discogsCollectionIds = Array.isArray(data.discogsCollectionIds)
@@ -3985,10 +3998,12 @@
               }
             }
             saveLocalShelfFor(user);
+            state.cloudShelfHydrated = true;
             state.syncStatus = "synced";
             if (!silent) showToast(`Synced @${user}'s shelf from cloud`);
           } else {
-            // New cloud user: push current local shelf up
+            // New cloud user (or local records not yet in cloud): push current local shelf up
+            state.cloudShelfHydrated = true;
             await pushCloudShelf(user);
           }
         } else {
@@ -4916,6 +4931,7 @@
       state.authProviderNotice = null;
       state.authPasswordDraft = "";
       state.selectedCrateIds = [];
+      state.cloudShelfHydrated = false;
       saveAuthSessionLocal();
 
       const hadLocal = loadLocalShelfFor(handle);
@@ -4929,6 +4945,7 @@
         showToast(`Signed in with ${provLabel} as ${cleanUser.nickname}`);
       }
       render();
+      state.cloudShelfHydrated = false;
       if (canCallCloudApi()) {
         pullCloudShelf(handle, true);
       }
@@ -5888,8 +5905,12 @@
       return false;
     }
 
-    async function pushCloudShelf(user) {
+    async function pushCloudShelf(user, opts) {
       if (!user || !canCallCloudApi()) return;
+      const allowEmptyOverwrite = Boolean(opts && opts.allowEmptyOverwrite);
+      if (!state.cloudShelfHydrated && (!Array.isArray(state.crateIds) || state.crateIds.length === 0) && !allowEmptyOverwrite) {
+        return;
+      }
       state.syncStatus = "syncing";
       try {
         const headers = { "Content-Type": "application/json" };
@@ -5898,6 +5919,7 @@
           method: "POST",
           headers,
           body: JSON.stringify({
+            allowEmptyOverwrite,
             nickname: getCurrentDisplayName(),
             avatarUrl: getCurrentAvatarUrl(),
             crateIds: state.crateIds,
@@ -7156,10 +7178,10 @@
       render();
     }
 
-    function persistCrate() {
+    function persistCrate(opts) {
       saveLocalShelfFor(state.username);
       if (state.username) {
-        pushCloudShelf(state.username);
+        pushCloudShelf(state.username, opts);
       }
     }
 

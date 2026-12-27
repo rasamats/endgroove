@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.50", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.50-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.51", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.51-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.50"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.50"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "50"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "51"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9061,4 +9061,76 @@ test("143. Account API key persistence saves & restores Discogs + AI API keys be
   );
   assert.equal(delRes.status, 200);
   assert.equal(mem.size, 0, "deleteaccount must wipe user, discogs, and apikeys entries");
+});
+
+test("144. Shelf persists directly with Endgroove account (Bearer account:<id>) and blocks accidental empty-shelf clobbering", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+
+  const authMem = new Map();
+  const authStore = {
+    async get(k) { return authMem.has(k) ? authMem.get(k) : null; },
+    async setJSON(k, v) { authMem.set(k, v); },
+    async delete(k) { authMem.delete(k); }
+  };
+  const shelfMem = new Map();
+  const shelfStore = {
+    async get(k) { return shelfMem.has(k) ? shelfMem.get(k) : null; },
+    async setJSON(k, v) { shelfMem.set(k, v); },
+    async delete(k) { shelfMem.delete(k); }
+  };
+
+  // 1. Create Endgroove account & obtain verified Bearer token
+  const suRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "signup", email: "shelfowner@example.com", password: "StrongPassword123!", name: "Shelf Owner" })
+  }), { store: authStore });
+  assert.ok(suRes.status === 200 || suRes.status === 201);
+  const { token } = await suRes.json();
+  assert.ok(token);
+
+  // 2. Save shelf under initial handle with Bearer token
+  const postRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=oldhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      crateIds: ["kind-of-blue", "a-love-supreme"],
+      crates: [{ id: "jazz", name: "Jazz" }],
+      albumCrateMap: { "kind-of-blue": "jazz" },
+      albumRatings: { "kind-of-blue": 5 }
+    })
+  }), { store: shelfStore });
+  assert.equal(postRes.status, 200);
+
+  // 3. Accidental empty POST (without allowEmptyOverwrite) must NOT wipe existing shelf
+  const clobberRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=oldhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ crateIds: [], streamingService: "spotify" })
+  }), { store: shelfStore });
+  assert.equal(clobberRes.status, 200);
+  const clobberData = await clobberRes.json();
+  assert.deepEqual(clobberData.crateIds, ["kind-of-blue", "a-love-supreme"], "Accidental empty POST must preserve saved shelf");
+  assert.equal(clobberData.streamingService, "spotify");
+
+  // 4. Fetching with a DIFFERENT handle using the same Endgroove account Bearer token still restores the account shelf
+  const getRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=brandnewhandle", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` }
+  }), { store: shelfStore });
+  assert.equal(getRes.status, 200);
+  const restored = await getRes.json();
+  assert.deepEqual(restored.crateIds, ["kind-of-blue", "a-love-supreme"]);
+  assert.equal(restored.albumRatings["kind-of-blue"], 5);
+
+  // 5. Explicit allowEmptyOverwrite: true still permits intentionally emptying the shelf
+  const clearRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=brandnewhandle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ crateIds: [], allowEmptyOverwrite: true })
+  }), { store: shelfStore });
+  assert.equal(clearRes.status, 200);
+  const cleared = await clearRes.json();
+  assert.deepEqual(cleared.crateIds, []);
 });
