@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.56", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.56-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.57", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.57-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.56"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.57"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.56"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "56"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.57"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "57"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9305,4 +9305,84 @@ test("154. auth.mjs ios_identity_start sets eg_ios_oauth=1 cookie, index.html bo
 
   const wvSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wvSwift.includes('"ios_identity_start"'), "EndgrooveWebView.swift must route Netlify Identity authorize through ios_identity_start");
+});
+
+
+// ============================================================================
+// 155. Basic vs Advanced Settings Drawer & 3-Layer Cross-Device Preference Sync
+// ============================================================================
+test("155. Settings collapses Advanced controls by default and persists all user preferences across cloud & iOS Keychain", async () => {
+  const { handleAuthRequest, signToken } = await import("../netlify/functions/auth.mjs");
+  const mockStoreData = new Map();
+  const mockStore = {
+    async get(k) { return mockStoreData.has(k) ? mockStoreData.get(k) : null; },
+    async setJSON(k, v) { mockStoreData.set(k, v); },
+    async delete(k) { mockStoreData.delete(k); }
+  };
+  const tok = signToken({ sub: "Emil@Endgroove.app", email: "Emil@Endgroove.app", handle: "emil" });
+
+  const saveRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+    body: JSON.stringify({
+      action: "saveprefs",
+      prefs: {
+        themeMode: "day",
+        language: "ru",
+        streamingService: "spotify",
+        cameraAutoCapture: true,
+        crateViewMode: "crate",
+        guidedTourDone: true,
+        updatedAt: 1735300000000
+      }
+    })
+  }), { store: mockStore });
+  assert.equal(saveRes.status, 200);
+
+  const tok2 = signToken({ sub: "emil@endgroove.app", email: "emil@endgroove.app", handle: "emil" });
+  const getRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok2}` },
+    body: JSON.stringify({ action: "getprefs" })
+  }), { store: mockStore });
+  const getJson = await getRes.json();
+  assert.equal(getRes.status, 200);
+  assert.equal(getJson.prefs.themeMode, "day");
+  assert.equal(getJson.prefs.language, "ru");
+  assert.equal(getJson.prefs.streamingService, "spotify");
+  assert.equal(getJson.prefs.cameraAutoCapture, true);
+  assert.equal(getJson.prefs.guidedTourDone, true);
+
+  const { evalInApp } = createClientHarness();
+  const ui = evalInApp(`(() => {
+    state.activeTab = "settings";
+    state.showAdvancedSettings = false;
+    render();
+    const collapsedHtml = document.getElementById("app-viewport").innerHTML;
+    openAiKeySettings();
+    const expandedHtml = document.getElementById("app-viewport").innerHTML;
+
+    const posted = [];
+    window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage(m) { posted.push(m); } } } };
+    applyUserPreferences({
+      themeMode: "day",
+      language: "ru",
+      streamingService: "spotify",
+      cameraAutoCapture: true,
+      guidedTourDone: true,
+      updatedAt: 1735300000000
+    }, { fromCloud: true });
+    const kcWrite = posted.find(m => m && m.action === "setSecret" && m.key === "endgroove_user_prefs_v1");
+
+    return {
+      hasDrawerCollapsed: collapsedHtml.includes('id="settings-advanced-drawer"') && !collapsedHtml.includes('id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" open'),
+      drawerExpandedOnAiKey: expandedHtml.includes('id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" open'),
+      appliedPrefsOk: state.themeMode === "day" && state.language === "ru" && state.streamingService === "spotify" && state.cameraAutoCapture === true,
+      mirroredToKeychain: Boolean(kcWrite && kcWrite.value && kcWrite.value.includes('"streamingService":"spotify"'))
+    };
+  })()`);
+  assert.equal(ui.hasDrawerCollapsed, true, "Advanced Settings drawer must be collapsed by default");
+  assert.equal(ui.drawerExpandedOnAiKey, true, "openAiKeySettings() must auto-expand Advanced Settings");
+  assert.equal(ui.appliedPrefsOk, true, "applyUserPreferences must hydrate theme, language, streaming & camera settings");
+  assert.equal(ui.mirroredToKeychain, true, "Preferences must mirror to iOS Keychain to survive app updates & reinstalls");
 });

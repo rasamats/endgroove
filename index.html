@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.56";
+    const APP_VERSION = "0.1.57";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.57",
+        date: "2026-12-27",
+        notes: [
+          "Decluttered Settings into Basic (Account, Guided Setup, Discogs, Streaming, Theme & Language) and a collapsible Advanced Settings drawer (AI API Keys, Tips, Feedback & Build Info)",
+          "Added 3-layer cross-device & cross-update preferences persistence (localStorage + iOS Keychain + cloud account sync) so theme, language, streaming, camera, shelf layout, and tour state survive updates and new device installs"
+        ]
+      },
       {
         version: "0.1.56",
         date: "2026-12-27",
@@ -3437,6 +3445,8 @@
       planByokKeyDraft: "",
       showGuidedTour: false,
       guidedTourStep: 0,
+      showAdvancedSettings: false,
+      prefsUpdatedAt: 0,
       feedbackType: "suggestion", // 'bug' | 'suggestion' | 'other'
       feedbackAffectedArea: "Something else",
       feedbackScreenshotDataUrl: "",
@@ -3770,6 +3780,172 @@
         return changed;
       } catch (e) {
         return false;
+      }
+    }
+
+
+    let _userPrefsSyncTimer = null;
+    const USER_PREFS_STORAGE_KEY = "endgroove_user_prefs_v1";
+
+    function collectUserPreferences() {
+      let tourDone = false;
+      try { tourDone = Boolean(localStorage.getItem("endgroove_tour_done_v1")); } catch (_) {}
+      return {
+        themeMode: state.themeMode || "auto",
+        language: state.language || "auto",
+        streamingService: state.streamingService || "apple",
+        cameraAutoCapture: Boolean(state.cameraAutoCapture),
+        crateViewMode: state.crateViewMode || "list",
+        shelfGroupBy: state.shelfGroupBy || "none",
+        shelfSortBy: state.shelfSortBy || "recent",
+        chatProvider: state.chatProvider || "gemini",
+        chatModel: String(state.chatModel || "").trim(),
+        chatVoiceReplies: Boolean(state.chatVoiceReplies),
+        chatUseForLookup: state.chatUseForLookup !== false,
+        guidedTourDone: tourDone,
+        blockedUsers: Array.isArray(state.blockedUsers) ? state.blockedUsers.slice(0, 100) : [],
+        githubRepoUrl: String(state.githubRepoUrl || "").trim(),
+        updatedAt: state.prefsUpdatedAt || Date.now()
+      };
+    }
+
+    function applyUserPreferences(prefs, { fromCloud = false } = {}) {
+      if (!prefs || typeof prefs !== "object") return false;
+      const incomingTs = Number(prefs.updatedAt) || 0;
+      const localTs = Number(state.prefsUpdatedAt) || 0;
+      if (fromCloud && localTs > 0 && incomingTs > 0 && incomingTs < localTs) {
+        return false;
+      }
+      let changed = false;
+      if (["auto", "day", "night"].includes(prefs.themeMode) && state.themeMode !== prefs.themeMode) {
+        state.themeMode = prefs.themeMode;
+        changed = true;
+      }
+      if (typeof prefs.language === "string" && prefs.language.trim() && state.language !== prefs.language.trim()) {
+        state.language = prefs.language.trim();
+        changed = true;
+      }
+      if (prefs.streamingService && STREAMING_SERVICES[prefs.streamingService] && state.streamingService !== prefs.streamingService) {
+        state.streamingService = prefs.streamingService;
+        changed = true;
+      }
+      if (typeof prefs.cameraAutoCapture === "boolean" && state.cameraAutoCapture !== prefs.cameraAutoCapture) {
+        state.cameraAutoCapture = prefs.cameraAutoCapture;
+        changed = true;
+      }
+      if (["list", "crate"].includes(prefs.crateViewMode) && state.crateViewMode !== prefs.crateViewMode) {
+        state.crateViewMode = prefs.crateViewMode;
+        changed = true;
+      }
+      if (typeof prefs.shelfGroupBy === "string" && prefs.shelfGroupBy && state.shelfGroupBy !== prefs.shelfGroupBy) {
+        state.shelfGroupBy = prefs.shelfGroupBy;
+        changed = true;
+      }
+      if (typeof prefs.shelfSortBy === "string" && prefs.shelfSortBy && state.shelfSortBy !== prefs.shelfSortBy) {
+        state.shelfSortBy = prefs.shelfSortBy;
+        changed = true;
+      }
+      if (prefs.chatProvider && AI_CHAT_PROVIDERS[prefs.chatProvider]) state.chatProvider = prefs.chatProvider;
+      if (typeof prefs.chatModel === "string" && prefs.chatModel) state.chatModel = prefs.chatModel;
+      if (typeof prefs.chatVoiceReplies === "boolean") state.chatVoiceReplies = prefs.chatVoiceReplies;
+      if (typeof prefs.chatUseForLookup === "boolean") state.chatUseForLookup = prefs.chatUseForLookup;
+      if (prefs.guidedTourDone) {
+        try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
+        if (state.showGuidedTour && fromCloud) {
+          state.showGuidedTour = false;
+          changed = true;
+        }
+      }
+      if (Array.isArray(prefs.blockedUsers) && prefs.blockedUsers.length && (!state.blockedUsers || !state.blockedUsers.length)) {
+        state.blockedUsers = [...prefs.blockedUsers];
+        changed = true;
+      }
+      if (typeof prefs.githubRepoUrl === "string" && prefs.githubRepoUrl && !state.githubRepoUrl) {
+        state.githubRepoUrl = prefs.githubRepoUrl;
+        changed = true;
+      }
+      if (incomingTs > 0) state.prefsUpdatedAt = incomingTs;
+      try { localStorage.setItem(USER_PREFS_STORAGE_KEY, JSON.stringify(collectUserPreferences())); } catch (_) {}
+      if (typeof saveSecretToNative === "function") {
+        saveSecretToNative(USER_PREFS_STORAGE_KEY, JSON.stringify(collectUserPreferences()));
+      }
+      return changed;
+    }
+
+    async function syncUserPreferencesToCloud(opts) {
+      const options = opts && typeof opts === "object" ? opts : {};
+      state.prefsUpdatedAt = Date.now();
+      const prefs = collectUserPreferences();
+      try { localStorage.setItem(USER_PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch (_) {}
+      if (typeof saveSecretToNative === "function") {
+        saveSecretToNative(USER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+      }
+      const run = async () => {
+        try {
+          if (!state.authToken || !canCallCloudApi()) return false;
+          const res = await fetch("/.netlify/functions/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+            body: JSON.stringify({ action: "saveprefs", token: state.authToken, prefs })
+          });
+          return Boolean(res && res.ok);
+        } catch (_) {
+          return false;
+        }
+      };
+      if (options.debounceMs && options.debounceMs > 0) {
+        clearTimeout(_userPrefsSyncTimer);
+        _userPrefsSyncTimer = setTimeout(() => { run(); }, options.debounceMs);
+        return true;
+      }
+      clearTimeout(_userPrefsSyncTimer);
+      return run();
+    }
+
+    async function restoreUserPreferencesFromCloud() {
+      try {
+        if (!state.authToken || !canCallCloudApi()) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+          body: JSON.stringify({ action: "getprefs", token: state.authToken })
+        });
+        if (!res || !res.ok) return false;
+        const data = await res.json().catch(() => null);
+        if (data && data.prefs) {
+          const changed = applyUserPreferences(data.prefs, { fromCloud: true });
+          if (changed && typeof render === "function") render();
+          return changed;
+        }
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function loadUserPreferencesLocalAndNative() {
+      let loadedLocal = false;
+      try {
+        const raw = localStorage.getItem(USER_PREFS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            applyUserPreferences(parsed, { fromCloud: false });
+            loadedLocal = true;
+          }
+        }
+      } catch (_) {}
+      if (!loadedLocal && typeof loadSecretFromNative === "function") {
+        loadSecretFromNative(USER_PREFS_STORAGE_KEY).then((rawKc) => {
+          if (!rawKc) return;
+          try {
+            const parsed = JSON.parse(rawKc);
+            if (parsed && typeof parsed === "object") {
+              const changed = applyUserPreferences(parsed, { fromCloud: false });
+              if (changed && typeof render === "function") render();
+            }
+          } catch (_) {}
+        }).catch(() => {});
       }
     }
 
@@ -5070,6 +5246,7 @@
       if (!hasAnyDiscogsCredential() || !hasLocalAiApiConfig()) {
         restoreAccountApiKeysFromCloud();
       }
+      restoreUserPreferencesFromCloud();
       state.authProviderNotice = null;
       state.authPasswordDraft = "";
       state.selectedCrateIds = [];
@@ -7343,6 +7520,9 @@
 
     function persistCrate(opts) {
       saveLocalShelfFor(state.username);
+      if (typeof syncUserPreferencesToCloud === "function") {
+        syncUserPreferencesToCloud({ debounceMs: 500 });
+      }
       if (state.username) {
         pushCloudShelf(state.username, opts);
       }
@@ -13152,6 +13332,7 @@
 
     function openAiKeySettings() {
       state.activeTab = "settings";
+      state.showAdvancedSettings = true;
       render();
       setTimeout(() => {
         try {
@@ -13224,6 +13405,7 @@
       state.showGuidedTour = false;
       if (markDone) {
         try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
+        syncUserPreferencesToCloud({ debounceMs: 0 });
       }
       render();
     }
@@ -18268,7 +18450,26 @@
               </div>
             </div>
 
-            ${renderSettingsAiChatCard()}
+          </section>
+
+          <!-- ==================== ADVANCED SETTINGS (Collapsed by default) ==================== -->
+          <details id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" ${state.showAdvancedSettings ? "open" : ""}>
+            <summary id="settings-advanced-toggle" class="list-none cursor-pointer select-none px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-zinc-900/90 transition">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span class="text-xs font-bold uppercase tracking-wider text-zinc-200">Advanced Settings</span>
+                </div>
+                <p class="text-[10.5px] text-zinc-400 mt-0.5">AI API Keys (BYOK), Tips, Feedback, Moderation &amp; Build Info</p>
+              </div>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-400 shrink-0 transition-transform group-open:rotate-180"></i>
+            </summary>
+            <div class="px-3 pb-4 pt-2 space-y-4 border-t border-zinc-800/70">
+              <div class="px-3 py-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-zinc-400">Prefer a simple step-by-step setup?</span>
+                <button type="button" id="settings-advanced-tour-btn" class="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition">Run Guided Tour →</button>
+              </div>
+              ${renderSettingsAiChatCard()}
 
             ${renderSettingsTipsCard()}
 
@@ -18421,6 +18622,11 @@
               `;
             })()}
           </section>
+            </div>
+          </details>
+          <p id="settings-sync-footer" class="text-[10.5px] text-center text-zinc-500 pt-1">
+            ${state.authUser ? "All settings, Discogs &amp; API keys sync automatically across your devices and app updates." : "Settings are saved on this device (and iOS Keychain). Sign in to sync across devices."}
+          </p>
         </div>
       `;
     }
@@ -18429,6 +18635,14 @@
       if (openPlanBtn) openPlanBtn.addEventListener("click", () => openPlanModal("settings"));
       const runTourBtn = document.getElementById("settings-run-tour-btn");
       if (runTourBtn) runTourBtn.addEventListener("click", () => openGuidedTour(0));
+      const advTourBtn = document.getElementById("settings-advanced-tour-btn");
+      if (advTourBtn) advTourBtn.addEventListener("click", () => openGuidedTour(0));
+      const advDrawer = document.getElementById("settings-advanced-drawer");
+      if (advDrawer) {
+        advDrawer.addEventListener("toggle", () => {
+          state.showAdvancedSettings = Boolean(advDrawer.open);
+        });
+      }
       const closePlanBtn = document.getElementById("close-plan-modal-btn");
       if (closePlanBtn) closePlanBtn.addEventListener("click", () => closePlanModal());
       const planProBtn = document.getElementById("plan-upgrade-pro-btn");
@@ -21865,6 +22079,7 @@
     // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
+    loadUserPreferencesLocalAndNative();
     if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {
       loadSecretFromNative("endgroove_discogs_creds_v1").then((rawKc) => {
         if (!rawKc || hasAnyDiscogsCredential()) return;
@@ -21886,6 +22101,7 @@
     render();
     if (canCallCloudApi()) {
       refreshPlanQuota().then(() => { if (state.activeTab === "settings") render(); });
+      if (state.authToken) restoreUserPreferencesFromCloud();
     }
     if (state.username && canCallCloudApi()) {
       Promise.resolve(pullCloudShelf(state.username, true)).finally(() => {

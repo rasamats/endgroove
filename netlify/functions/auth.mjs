@@ -854,8 +854,8 @@ export async function handleAuthRequest(
       const store = await getUserStore(injectedStore, req.url, storeFactory);
       const keysToClear = [...new Set([
         rawSub, lowerSub,
-        `discogs:${lowerSub}`, `apikeys:${lowerSub}`,
-        `discogs:${rawSub}`, `apikeys:${rawSub}`
+        `discogs:${lowerSub}`, `apikeys:${lowerSub}`, `prefs:${lowerSub}`,
+        `discogs:${rawSub}`, `apikeys:${rawSub}`, `prefs:${rawSub}`
       ])];
       for (const k of keysToClear) {
         if (typeof store.delete === "function") {
@@ -889,6 +889,7 @@ export async function handleAuthRequest(
           if (typeof store.delete === "function") {
             await store.delete(`discogs:${idAccountId}`);
             await store.delete(`apikeys:${idAccountId}`);
+            await store.delete(`prefs:${idAccountId}`);
           } else {
             await store.setJSON(`discogs:${idAccountId}`, null);
             await store.setJSON(`apikeys:${idAccountId}`, null);
@@ -902,7 +903,8 @@ export async function handleAuthRequest(
 
   if (
     action === "savediscogscreds" || action === "getdiscogscreds" || action === "cleardiscogscreds" ||
-    action === "saveapikeys" || action === "getapikeys" || action === "clearapikeys"
+    action === "saveapikeys" || action === "getapikeys" || action === "clearapikeys" ||
+    action === "saveprefs" || action === "getprefs"
   ) {
     const token = String(body.token || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) {
@@ -933,9 +935,38 @@ export async function handleAuthRequest(
     const store = await getUserStore(injectedStore, req.url, storeFactory);
     const credKey = `discogs:${accountId}`;
     const apiKeysKey = `apikeys:${accountId}`;
+    const prefsKey = `prefs:${accountId}`;
     const legacyCredKey = rawAccountId && rawAccountId !== accountId ? `discogs:${rawAccountId}` : "";
     const legacyApiKeysKey = rawAccountId && rawAccountId !== accountId ? `apikeys:${rawAccountId}` : "";
 
+    if (action === "getprefs") {
+      const storedPrefs = (await store.get(prefsKey, { type: "json" })) || null;
+      return Response.json({ ok: true, prefs: storedPrefs });
+    }
+    if (action === "saveprefs") {
+      const incoming = body.prefs && typeof body.prefs === "object" ? body.prefs : {};
+      const existing = (await store.get(prefsKey, { type: "json" })) || {};
+      const cleanPrefs = {
+        ...existing,
+        themeMode: ["auto", "day", "night"].includes(incoming.themeMode) ? incoming.themeMode : (existing.themeMode || "auto"),
+        language: typeof incoming.language === "string" && incoming.language.trim() ? incoming.language.trim().slice(0, 20) : (existing.language || "auto"),
+        streamingService: ["apple", "spotify", "tidal", "youtube"].includes(incoming.streamingService) ? incoming.streamingService : (existing.streamingService || "apple"),
+        cameraAutoCapture: typeof incoming.cameraAutoCapture === "boolean" ? incoming.cameraAutoCapture : Boolean(existing.cameraAutoCapture),
+        crateViewMode: ["list", "crate"].includes(incoming.crateViewMode) ? incoming.crateViewMode : (existing.crateViewMode || "list"),
+        shelfGroupBy: typeof incoming.shelfGroupBy === "string" ? incoming.shelfGroupBy.slice(0, 24) : (existing.shelfGroupBy || "none"),
+        shelfSortBy: typeof incoming.shelfSortBy === "string" ? incoming.shelfSortBy.slice(0, 24) : (existing.shelfSortBy || "recent"),
+        chatProvider: typeof incoming.chatProvider === "string" ? incoming.chatProvider.slice(0, 24) : (existing.chatProvider || "gemini"),
+        chatModel: typeof incoming.chatModel === "string" ? incoming.chatModel.slice(0, 80) : (existing.chatModel || ""),
+        chatVoiceReplies: typeof incoming.chatVoiceReplies === "boolean" ? incoming.chatVoiceReplies : Boolean(existing.chatVoiceReplies),
+        chatUseForLookup: typeof incoming.chatUseForLookup === "boolean" ? incoming.chatUseForLookup : (existing.chatUseForLookup !== false),
+        guidedTourDone: typeof incoming.guidedTourDone === "boolean" ? incoming.guidedTourDone : Boolean(existing.guidedTourDone),
+        blockedUsers: Array.isArray(incoming.blockedUsers) ? incoming.blockedUsers.slice(0, 100).map(u => String(u).trim().slice(0, 60)).filter(Boolean) : (Array.isArray(existing.blockedUsers) ? existing.blockedUsers : []),
+        githubRepoUrl: typeof incoming.githubRepoUrl === "string" ? incoming.githubRepoUrl.trim().slice(0, 160) : (existing.githubRepoUrl || ""),
+        updatedAt: Number(incoming.updatedAt) || Date.now()
+      };
+      await store.setJSON(prefsKey, cleanPrefs);
+      return Response.json({ ok: true, saved: true, prefs: cleanPrefs });
+    }
     if (action === "getdiscogscreds") {
       let stored = await store.get(credKey, { type: "json" });
       if (!stored && legacyCredKey) stored = await store.get(legacyCredKey, { type: "json" });
