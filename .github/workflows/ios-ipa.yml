@@ -1,13 +1,7 @@
 name: Build iOS App
 
 on:
-  push:
-    branches: [main, dev]
-    paths:
-      - "ios/**"
-      - "index.html"
-      - "icon-512.png"
-      - ".github/workflows/ios-ipa.yml"
+  # Disabled automatic push builds; use Codemagic for ios-v* tag builds
   workflow_dispatch:
 
 jobs:

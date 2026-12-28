@@ -8052,8 +8052,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.70", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.70-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.71", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.71-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8080,7 +8080,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.70"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.71"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8199,8 +8199,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.70"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "70"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.71"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "71"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9635,4 +9635,48 @@ test("158. Large and XL font sizes apply root scale, un-truncate titles, and kee
   assert.equal(res.heroWraps, true, "Record hero action bar must wrap cleanly at Large/XL font sizes");
   assert.equal(res.gradeRowWraps, true, "Visual Surface Check play-grade row must wrap cleanly at Large/XL font sizes");
   assert.equal(res.feedToolbarWraps, true, "Community feed toolbar must wrap cleanly at Large/XL font sizes");
+});
+
+// 159. Record Store Mode never auto-enables without a real nearby store and omits "Local Record Store" placeholder
+test("159. Record Store Mode stays off when no nearby store is found and manual mode renders Record Store Mode without placeholder", async () => {
+  assert.equal(INDEX_HTML.includes("Local Record Store"), false, "index.html must not contain generic 'Local Record Store' placeholder");
+
+  const { evalInApp, ctx } = createClientHarness();
+  const prevFetch = ctx.fetch;
+  ctx.fetch = async (url) => {
+    if (String(url).includes("/.netlify/functions/nearby-stores")) {
+      return new Response(JSON.stringify({ ok: true, currentStore: null, stores: [] }), { status: 200 });
+    }
+    return prevFetch ? prevFetch(url) : new Response("{}", { status: 200 });
+  };
+
+  await evalInApp(`(async () => {
+    canCallCloudApi = () => true;
+    await lookupNearbyStoresAtCoords(26.1224, -80.1373);
+  })()`);
+
+  const afterEmptyLookup = evalInApp(`({ storeMode: state.storeMode, storeName: state.storeName, detecting: state.storeDetecting })`);
+  assert.equal(afterEmptyLookup.storeMode, false, "Store Mode must stay off when no nearby record store is found");
+  assert.equal(afterEmptyLookup.detecting, false, "Detecting flag must reset after empty lookup");
+
+  const manual = evalInApp(`(() => {
+    enableStoreMode({ name: "", address: "" });
+    state.activeTab = "scan";
+    render();
+    const html = document.getElementById("app-viewport").innerHTML;
+    return {
+      storeMode: state.storeMode,
+      storeName: state.storeName,
+      showsGenericLabel: html.includes("Record Store Mode"),
+      hasRenameBtn: html.includes('id="edit-store-name-btn"'),
+      hasExitBtn: html.includes('id="exit-store-mode-btn"'),
+      hasPlaceholder: html.includes("Local Record Store")
+    };
+  })()`);
+  assert.equal(manual.storeMode, true);
+  assert.equal(manual.storeName, "");
+  assert.equal(manual.showsGenericLabel, true, "Manual Store Mode banner must read 'Record Store Mode'");
+  assert.equal(manual.hasRenameBtn, true, "Manual Store Mode must keep Rename button");
+  assert.equal(manual.hasExitBtn, true, "Manual Store Mode must keep Exit button");
+  assert.equal(manual.hasPlaceholder, false, "Manual Store Mode must not render 'Local Record Store'");
 });

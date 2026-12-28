@@ -2345,7 +2345,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.70";
+    const APP_VERSION = "0.1.71";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2394,6 +2394,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.71",
+        date: "2026-12-28",
+        notes: [
+          "Record Store Mode no longer turns on automatically when no nearby record shop is detected or location is unavailable",
+          "Dropped the generic placeholder store name — manual Store Mode now displays Record Store Mode with optional Rename and Exit"
+        ]
+      },
       {
         version: "0.1.70",
         date: "2026-12-28",
@@ -10955,16 +10963,21 @@
 
     function enableStoreMode(storeObj) {
       state.storeMode = true;
-      state.storeName = (storeObj && storeObj.name) ? String(storeObj.name).trim() : (state.storeName || "Local Record Store");
+      const incomingName = (storeObj && typeof storeObj.name === "string") ? storeObj.name.trim() : "";
+      state.storeName = incomingName;
       state.storeAddress = (storeObj && storeObj.address) ? String(storeObj.address).trim() : "";
       refreshNativeAudioRoute();
       triggerNativeHaptic("success");
-      const prev = getPreviousVisitsToStore(state.storeName);
-      const prevCount = prev.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
-      if (prevCount > 0) {
-        showToast(`Record Store Mode: ${state.storeName} · ${prevCount} spotted on past visits`);
+      if (state.storeName) {
+        const prev = getPreviousVisitsToStore(state.storeName);
+        const prevCount = prev.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
+        if (prevCount > 0) {
+          showToast(`Record Store Mode: ${state.storeName} · ${prevCount} spotted on past visits`);
+        } else {
+          showToast(`Record Store Mode active · ${state.storeName}`);
+        }
       } else {
-        showToast(`Record Store Mode active · ${state.storeName}`);
+        showToast("Record Store Mode active");
       }
       render();
     }
@@ -10979,7 +10992,8 @@
     async function lookupNearbyStoresAtCoords(lat, lng) {
       if (!canCallCloudApi()) {
         state.storeDetecting = false;
-        enableStoreMode({ name: "Local Record Store", address: "" });
+        showToast("Store lookup unavailable offline — tap In Store to turn on manually");
+        render();
         return;
       }
       try {
@@ -10996,11 +11010,10 @@
         } else if (stores.length > 0) {
           enableStoreMode(stores[0]);
         } else {
-          enableStoreMode({ name: "Local Record Store", address: "" });
-          showToast("No mapped record shop within 400m — Store Mode enabled manually");
+          showToast("No mapped record shop within 400m — tap In Store to turn on manually");
         }
       } catch (e) {
-        enableStoreMode({ name: "Local Record Store", address: "" });
+        showToast("Couldn't check nearby record shops — tap In Store to turn on manually");
       } finally {
         state.storeDetecting = false;
         render();
@@ -11078,14 +11091,15 @@
           },
           () => {
             state.storeDetecting = false;
-            enableStoreMode({ name: "Local Record Store", address: "" });
-            showToast("Location blocked — enabled Store Mode manually");
+            showToast("Location blocked — tap In Store to turn on manually");
+            render();
           },
           { enableHighAccuracy: false, timeout: 6500, maximumAge: 60000 }
         );
       } else {
         state.storeDetecting = false;
-        enableStoreMode({ name: "Local Record Store", address: "" });
+        showToast("Location unavailable — tap In Store to turn on manually");
+        render();
       }
     }
 
@@ -15213,10 +15227,11 @@
           <!-- Record Store Mode Bar (Location Detection + Manual Toggle) -->
           <div id="store-mode-bar" class="mb-3">
             ${state.storeMode ? (() => {
-              const prevVisits = getPreviousVisitsToStore(state.storeName);
+              const prevVisits = state.storeName ? getPreviousVisitsToStore(state.storeName) : [];
               const prevSavedCount = prevVisits.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
               const todayKey = new Date().toISOString().slice(0, 10);
-              const todaySess = (state.storeSessions || []).find(s => s && s.dateKey === todayKey && (s.storeName || "").toLowerCase() === (state.storeName || "").toLowerCase());
+              const activeSessionLabel = (state.storeName || "Record Store").toLowerCase();
+              const todaySess = (state.storeSessions || []).find(s => s && s.dateKey === todayKey && (s.storeName || "").toLowerCase() === activeSessionLabel);
               const todayScanned = todaySess && Array.isArray(todaySess.scannedIds) ? todaySess.scannedIds.length : 0;
               const todaySaved = todaySess && Array.isArray(todaySess.savedIds) ? todaySess.savedIds.length : 0;
               return `
@@ -15225,7 +15240,7 @@
                     <div class="flex items-center gap-2 min-w-0">
                       <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
                       <div class="min-w-0">
-                        <p class="text-[11px] font-bold text-emerald-300 truncate">In Store · ${escapeStoryText(state.storeName || 'Record Store')}</p>
+                        <p class="text-[11px] font-bold text-emerald-300 truncate">${state.storeName ? `In Store · ${escapeStoryText(state.storeName)}` : 'Record Store Mode'}</p>
                         <p class="text-[10px] text-zinc-400 truncate">${todayScanned} scanned · ${todaySaved} wantlisted${state.storeHeadphonesConnected === false ? ' · Speaker guard on' : ''}</p>
                       </div>
                     </div>
@@ -21688,7 +21703,7 @@
       }
       const manualStoreBtn = document.getElementById("manual-store-mode-btn");
       if (manualStoreBtn) {
-        manualStoreBtn.addEventListener("click", () => enableStoreMode({ name: state.storeName || "Local Record Store", address: "" }));
+        manualStoreBtn.addEventListener("click", () => enableStoreMode({ name: state.storeName || "", address: "" }));
       }
       const exitStoreBtn = document.getElementById("exit-store-mode-btn");
       if (exitStoreBtn) {
@@ -21698,7 +21713,7 @@
       if (editStoreNameBtn) {
         editStoreNameBtn.addEventListener("click", () => {
           const next = typeof window.prompt === "function" ? window.prompt("Record store name:", state.storeName || "") : "";
-          if (next && next.trim()) {
+          if (next !== null) {
             state.storeName = next.trim().slice(0, 60);
             render();
           }
