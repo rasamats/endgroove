@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.66";
+    const APP_VERSION = "0.1.67";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.67",
+        date: "2026-12-28",
+        notes: [
+          "Simplified the Gemini provider label in AI Key settings to 'Google Gemini'.",
+          "Changed Enable Location in the Interactive Guide to grant location permission only without immediately searching for nearby stores, and added a clear explanation of what Record Store Mode does."
+        ]
+      },
       {
         version: "0.1.66",
         date: "2026-12-28",
@@ -10867,8 +10875,21 @@
       }
     }
 
+    let _locationPermissionOnlyMode = false;
     window.endgrooveNativeLocation = function(payload) {
+      if (_locationPermissionOnlyMode) {
+        _locationPermissionOnlyMode = false;
+        if (payload && payload.ok) {
+          state.locationPermissionGranted = true;
+          showToast("Location enabled for Record Store Mode!");
+        } else {
+          showToast((payload && payload.error) || "Location access denied — enable it in iOS Settings → Endgroove.");
+        }
+        render();
+        return;
+      }
       if (payload && payload.ok && Number.isFinite(Number(payload.lat)) && Number.isFinite(Number(payload.lng))) {
+        state.locationPermissionGranted = true;
         lookupNearbyStoresAtCoords(Number(payload.lat), Number(payload.lng));
       } else {
         state.storeDetecting = false;
@@ -10876,6 +10897,37 @@
         render();
       }
     };
+
+    function requestLocationPermissionOnly() {
+      _locationPermissionOnlyMode = true;
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "requestLocation" });
+          showToast("Requesting location permission…");
+          return;
+        }
+      } catch (e) {}
+      if (typeof navigator !== "undefined" && navigator.geolocation && typeof navigator.geolocation.getCurrentPosition === "function") {
+        showToast("Requesting location permission…");
+        navigator.geolocation.getCurrentPosition(
+          () => {
+            _locationPermissionOnlyMode = false;
+            state.locationPermissionGranted = true;
+            showToast("Location enabled for Record Store Mode!");
+            render();
+          },
+          () => {
+            _locationPermissionOnlyMode = false;
+            showToast("Location access denied — enable it in browser or device settings.");
+            render();
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+        );
+        return;
+      }
+      _locationPermissionOnlyMode = false;
+      showToast("Location is not supported on this device.");
+    }
 
     function detectNearbyRecordStore() {
       if (state.storeDetecting) return;
@@ -19778,10 +19830,7 @@
       const tourEnableLocBtn = document.getElementById("tour-enable-location-btn");
       if (tourEnableLocBtn) {
         tourEnableLocBtn.addEventListener("click", () => {
-          if (typeof detectNearbyRecordStore === "function") {
-            detectNearbyRecordStore();
-            showToast("Requesting location for Record Store Mode…");
-          }
+          requestLocationPermissionOnly();
         });
       }
       document.querySelectorAll(".tour-sample-album-btn").forEach(btn => {
@@ -22924,11 +22973,11 @@
                   <span class="text-sm font-bold text-white">Bring Your Own AI Key</span>
                   <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[10.5px] font-bold">Any Provider · Unlimited</span>
                 </div>
-                <p class="text-[11.5px] text-zinc-400 leading-relaxed">Use any Google Gemini (free or paid), OpenAI, Anthropic Claude, or OpenAI-compatible API key (OpenRouter, Groq, Ollama, etc.). Stored in iOS Keychain &amp; synced to your account.</p>
+                <p class="text-[11.5px] text-zinc-400 leading-relaxed">Use any Google Gemini, OpenAI, Anthropic Claude, or OpenAI-compatible API key (OpenRouter, Groq, Ollama, etc.). Stored in iOS Keychain &amp; synced to your account.</p>
                 <form id="plan-byok-form" class="space-y-2">
                   <div class="flex items-center gap-2">
                     <select id="plan-byok-provider" class="px-2.5 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-400">
-                      <option value="gemini" ${selectedProv === "gemini" ? "selected" : ""}>Google Gemini (Free or Paid)</option>
+                      <option value="gemini" ${selectedProv === "gemini" ? "selected" : ""}>Google Gemini</option>
                       <option value="openai" ${selectedProv === "openai" ? "selected" : ""}>OpenAI (GPT-4o / Mini)</option>
                       <option value="anthropic" ${selectedProv === "anthropic" ? "selected" : ""}>Anthropic Claude</option>
                       <option value="custom" ${selectedProv === "custom" ? "selected" : ""}>Custom (OpenAI-compatible)</option>
@@ -23071,11 +23120,18 @@
                 </button>
               </div>
               <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
-                <p class="font-semibold text-white">Location (Optional)</p>
-                <p class="text-[11.5px] text-zinc-300 leading-relaxed">Detects nearby record shops for Record Store Mode, sticker-price verdicts &amp; headphone-safe playback.</p>
+                <p class="font-semibold text-white">Record Store Mode &amp; Location (Optional)</p>
+                <p class="text-[11.5px] text-zinc-300 leading-relaxed">When you're crate-digging in a physical vinyl shop, <strong class="text-white">Record Store Mode</strong> turns Endgroove into an in-store shopping companion:</p>
+                <ul class="text-[11px] text-zinc-300 space-y-1 pl-3.5 list-disc leading-snug">
+                  <li><strong class="text-zinc-100">Already-Own Alerts:</strong> Warns you right away if a scanned pressing is already on your shelf or in Discogs.</li>
+                  <li><strong class="text-zinc-100">Sticker Price Check:</strong> Compares the shop's price tag against live Discogs Low / Median / High values.</li>
+                  <li><strong class="text-zinc-100">Speaker Guard:</strong> Keeps audio previews quiet in a shop unless headphones are connected.</li>
+                  <li><strong class="text-zinc-100">Shop Digging Log:</strong> Saves the store name on Wantlist finds so you remember where you saw a copy.</li>
+                </ul>
+                <p class="text-[10.5px] text-zinc-400 leading-snug">Tapping below only enables location permission so Endgroove can detect a record shop later—it won't search for stores right now.</p>
                 <button type="button" id="tour-enable-location-btn" class="w-full py-2 px-3 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/35 text-xs font-semibold text-purple-300 transition inline-flex items-center justify-center gap-1.5">
                   <i data-lucide="map-pin" class="w-3.5 h-3.5 shrink-0"></i>
-                  <span>Enable Location for Record Store Mode</span>
+                  <span>${state.locationPermissionGranted ? "Location Enabled ✓" : "Enable Location for Record Store Mode"}</span>
                 </button>
               </div>
             </div>

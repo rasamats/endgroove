@@ -939,4 +939,6 @@ test("CUJ 12: Popup toast messages wrap cleanly inside viewport, sit above modal
   assert.ok(INDEX_HTML.includes("Math.min(6000, Math.max(2400"), "showToast should extend reading duration for longer messages");
   assert.ok(INDEX_HTML.includes("function renderStreamingServiceIcon"), "Streaming service icon helper should exist");
   assert.ok(INDEX_HTML.includes("renderStreamingServiceIcon(sc.id"), "Choose Your Streaming Service buttons should render icons next to service names");
+  assert.ok(!INDEX_HTML.includes("Google Gemini (Free or Paid)"), "Gemini label should omit (Free or Paid)");
+  assert.ok(INDEX_HTML.includes("function requestLocationPermissionOnly()"), "Enable Location button should request permission without immediate store lookup");
 });
