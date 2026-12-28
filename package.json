@@ -1,15 +1,16 @@
 {
   "name": "endgroove",
-  "version": "0.1.63",
+  "version": "0.1.64",
   "type": "module",
   "dependencies": {
     "@netlify/blobs": "^8.0.0",
     "@netlify/identity": "latest"
   },
   "scripts": {
-    "test": "node --test tests/integration.test.mjs tests/cuj.test.mjs tests/cache.test.mjs",
+    "test": "node --test tests/integration.test.mjs tests/cuj.test.mjs tests/cache.test.mjs tests/apns.test.mjs",
     "build": "node scripts/stamp-build-sha.mjs",
     "test:cuj": "node --test tests/cuj.test.mjs",
-    "test:cache": "node --test tests/cache.test.mjs"
+    "test:cache": "node --test tests/cache.test.mjs",
+    "test:apns": "node --test tests/apns.test.mjs"
   }
 }

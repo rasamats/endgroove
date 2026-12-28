@@ -84,6 +84,10 @@ struct EndgrooveWebView: UIViewRepresentable {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "EndgrooveiOS")
         coordinator.progressObservation?.invalidate()
         coordinator.loadingObservation?.invalidate()
+        if let obs = coordinator.apnsTokenObserver {
+            NotificationCenter.default.removeObserver(obs)
+            coordinator.apnsTokenObserver = nil
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding, CLLocationManagerDelegate {
@@ -107,9 +111,26 @@ struct EndgrooveWebView: UIViewRepresentable {
         var lastRequestedURL: URL?
         var lastReloadTrigger: Int = 0
         var lastOfflineTrigger: Int = 0
+        var apnsTokenObserver: NSObjectProtocol?
 
         init(parent: EndgrooveWebView) {
             self.parent = parent
+            super.init()
+            self.apnsTokenObserver = NotificationCenter.default.addObserver(
+                forName: .endgrooveAPNsTokenUpdated,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let token = note.userInfo?["token"] as? String, !token.isEmpty else { return }
+                let env = note.userInfo?["environment"] as? String ?? EndgroovePushManager.shared.apnsEnvironment
+                self?.emitApnsTokenToWeb(token: token, environment: env)
+            }
+        }
+
+        deinit {
+            if let obs = apnsTokenObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
         }
 
         func observe(webView: WKWebView) {
@@ -194,6 +215,9 @@ struct EndgrooveWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let url = webView.url, url.absoluteString != "about:blank" {
                 parent.isOffline = false
+                if let token = EndgroovePushManager.shared.currentDeviceToken, !token.isEmpty {
+                    emitApnsTokenToWeb(token: token, environment: EndgroovePushManager.shared.apnsEnvironment)
+                }
             }
         }
 
@@ -369,6 +393,25 @@ struct EndgrooveWebView: UIViewRepresentable {
                 let callbackId = body["callbackId"] as? String ?? ""
                 let audioBase64 = body["audioBase64"] as? String ?? ""
                 self.recognizeAudioWithShazam(callbackId: callbackId, audioBase64: audioBase64)
+            case "requestPushPermission":
+                let callbackId = body["callbackId"] as? String ?? ""
+                EndgroovePushManager.shared.requestPermission { [weak self] granted, status in
+                    self?.emitPushCallbackToWeb(callbackId: callbackId, payload: [
+                        "granted": granted,
+                        "status": status,
+                        "token": EndgroovePushManager.shared.currentDeviceToken ?? "",
+                        "environment": EndgroovePushManager.shared.apnsEnvironment
+                    ])
+                }
+            case "getPushStatus":
+                let callbackId = body["callbackId"] as? String ?? ""
+                EndgroovePushManager.shared.getAuthorizationStatus { [weak self] status in
+                    self?.emitPushCallbackToWeb(callbackId: callbackId, payload: [
+                        "status": status,
+                        "token": EndgroovePushManager.shared.currentDeviceToken ?? "",
+                        "environment": EndgroovePushManager.shared.apnsEnvironment
+                    ])
+                }
             default:
                 break
             }
@@ -461,6 +504,27 @@ struct EndgrooveWebView: UIViewRepresentable {
                   let json = String(data: data, encoding: .utf8) else { return }
             DispatchQueue.main.async { [weak self] in
                 self?.webView?.evaluateJavaScript("window.endgrooveNativeAudioRoute && window.endgrooveNativeAudioRoute(\(json));", completionHandler: nil)
+            }
+        }
+
+        private func emitApnsTokenToWeb(token: String, environment: String) {
+            let payload: [String: Any] = [
+                "token": token,
+                "environment": environment
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript("window.__endgrooveOnApnsToken && window.__endgrooveOnApnsToken(\(json));", completionHandler: nil)
+            }
+        }
+
+        private func emitPushCallbackToWeb(callbackId: String, payload: [String: Any]) {
+            guard !callbackId.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: [callbackId, payload]),
+                  let argsJson = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript("window.__endgrooveNativePushCallback && window.__endgrooveNativePushCallback.apply(null, \(argsJson));", completionHandler: nil)
             }
         }
 

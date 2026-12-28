@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import { dispatchPushToUser } from "./notifications.mjs";
 
 const TRANSFERS_KEY = "all_transfers";
 
@@ -27,7 +28,7 @@ function sanitizeAlbumSnapshot(alb) {
   };
 }
 
-export async function handleTransfersRequest(req, { transferStore: injectedTransferStore, shelfStore: injectedShelfStore, storeFactory = null } = {}) {
+export async function handleTransfersRequest(req, { transferStore: injectedTransferStore, shelfStore: injectedShelfStore, pushStore: injectedPushStore = null, pushTransport = null, pushEnv = process.env, storeFactory = null } = {}) {
   const url = new URL(req.url);
   const transferStore = await openScopedBlobStore("endgroove-transfers", {
     reqUrl: req.url,
@@ -99,6 +100,24 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
 
       const next = [ticket, ...list].slice(0, 300);
       await transferStore.setJSON(TRANSFERS_KEY, next);
+      try {
+        const verb = type === "offer" ? "offered you" : "requested";
+        const artistSuffix = albumSnapshot.artist && albumSnapshot.artist !== "Unknown Artist" ? ` by ${albumSnapshot.artist}` : "";
+        await dispatchPushToUser({
+          reqUrl: req.url,
+          store: injectedPushStore,
+          storeFactory,
+          transport: pushTransport,
+          env: pushEnv,
+          userId: counterparty,
+          category: "crateTransfers",
+          title: type === "offer" ? "Record Transfer Offer" : "Record Transfer Request",
+          body: `@${initiator} ${verb} "${albumSnapshot.title}"${artistSuffix}.`,
+          deepLink: "endgroove://?tab=community",
+          collapseId: `transfer-${ticket.id}`,
+          data: { transferId: ticket.id, type, fromUser, toUser }
+        });
+      } catch {}
       const userTransfers = next.filter(t => t.fromUser === initiator || t.toUser === initiator);
       return Response.json({ ok: true, transfer: ticket, transfers: userTransfers });
     }
@@ -184,6 +203,26 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
 
       list[idx] = ticket;
       await transferStore.setJSON(TRANSFERS_KEY, list);
+      if ((decision === "accept" || decision === "decline") && ticket.initiator && ticket.initiator !== actor) {
+        try {
+          const title = decision === "accept" ? "Transfer Accepted" : "Transfer Declined";
+          const albumTitle = (ticket.albumSnapshot && ticket.albumSnapshot.title) || "your record";
+          await dispatchPushToUser({
+            reqUrl: req.url,
+            store: injectedPushStore,
+            storeFactory,
+            transport: pushTransport,
+          env: pushEnv,
+            userId: ticket.initiator,
+            category: "crateTransfers",
+            title,
+            body: `@${actor} ${decision === "accept" ? "accepted" : "declined"} "${albumTitle}".`,
+            deepLink: "endgroove://?tab=community",
+            collapseId: `transfer-${ticket.id}`,
+            data: { transferId: ticket.id, status: ticket.status }
+          });
+        } catch {}
+      }
       const userTransfers = list.filter(t => t.fromUser === actor || t.toUser === actor);
       return Response.json({ ok: true, transfer: ticket, transfers: userTransfers });
     }

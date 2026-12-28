@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import { dispatchPushToUser } from "./notifications.mjs";
 
 const DIRECTORY_KEY = "_public_directory";
 const FEED_KEY = "recent_posts";
@@ -14,7 +15,7 @@ export function isGarbageCollectorHandle(raw) {
 }
 
 
-export async function handleSocialRequest(req, { shelfStore: injectedShelfStore, feedStore: injectedFeedStore, storeFactory = null } = {}) {
+export async function handleSocialRequest(req, { shelfStore: injectedShelfStore, feedStore: injectedFeedStore, pushStore: injectedPushStore = null, pushTransport = null, pushEnv = process.env, storeFactory = null } = {}) {
   const url = new URL(req.url);
   const shelfStore = await openScopedBlobStore("endgroove-shelves", { reqUrl: req.url, injectedStore: injectedShelfStore, storeFactory });
   const feedStore = await openScopedBlobStore("endgroove-social-feed", { reqUrl: req.url, injectedStore: injectedFeedStore, storeFactory });
@@ -312,6 +313,33 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const existing = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
       const next = [post, ...(Array.isArray(existing) ? existing : [])].slice(0, 100);
       await feedStore.setJSON(FEED_KEY, next);
+      try {
+        const rawGraph = (await shelfStore.get("_follow_graph", { type: "json" })) || {};
+        const followers = [];
+        for (const [other, followingList] of Object.entries(rawGraph)) {
+          if (!other || other === user || !Array.isArray(followingList)) continue;
+          if (followingList.some(h => String(h || "").toLowerCase() === user)) {
+            followers.push(other);
+          }
+        }
+        const artistSuffix = post.artist && post.artist !== "Unknown Artist" ? ` — ${post.artist}` : "";
+        for (const follower of followers.slice(0, 25)) {
+          await dispatchPushToUser({
+            reqUrl: req.url,
+            store: injectedPushStore,
+            storeFactory,
+            transport: pushTransport,
+            env: pushEnv,
+            userId: follower,
+            category: "communityActivity",
+            title: `${nickname} shared a record`,
+            body: `${post.title}${artistSuffix}`,
+            deepLink: "endgroove://?tab=community",
+            collapseId: `post-${post.id}`,
+            data: { postId: post.id, author: user }
+          });
+        }
+      } catch {}
       return Response.json({ ok: true, post, posts: next });
     }
 

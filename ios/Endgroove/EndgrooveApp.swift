@@ -1,7 +1,143 @@
 import SwiftUI
+import UIKit
+import UserNotifications
+
+extension Notification.Name {
+    static let endgrooveAPNsTokenUpdated = Notification.Name("EndgrooveAPNsTokenUpdated")
+    static let endgrooveAPNsDeepLink = Notification.Name("EndgrooveAPNsDeepLink")
+}
+
+final class EndgroovePushManager: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = EndgroovePushManager()
+
+    private(set) var currentDeviceToken: String?
+    private(set) var lastRegistrationError: String?
+
+    var apnsEnvironment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
+
+    func configure() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.getNotificationSettings { settings in
+            if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+                DispatchQueue.main.async {
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+            }
+        }
+    }
+
+    func requestPermission(completion: @escaping (Bool, String) -> Void) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+            if let error {
+                self.lastRegistrationError = error.localizedDescription
+            }
+            if granted {
+                DispatchQueue.main.async {
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+                completion(true, "authorized")
+            } else {
+                center.getNotificationSettings { settings in
+                    completion(false, Self.statusString(settings.authorizationStatus))
+                }
+            }
+        }
+    }
+
+    func getAuthorizationStatus(completion: @escaping (String) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            completion(Self.statusString(settings.authorizationStatus))
+        }
+    }
+
+    func didRegisterForRemoteNotifications(deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        currentDeviceToken = token
+        lastRegistrationError = nil
+        NotificationCenter.default.post(
+            name: .endgrooveAPNsTokenUpdated,
+            object: nil,
+            userInfo: [
+                "token": token,
+                "environment": apnsEnvironment
+            ]
+        )
+    }
+
+    func didFailToRegisterForRemoteNotifications(error: Error) {
+        lastRegistrationError = error.localizedDescription
+    }
+
+    static func statusString(_ status: UNAuthorizationStatus) -> String {
+        switch status {
+        case .authorized: return "authorized"
+        case .denied: return "denied"
+        case .provisional: return "provisional"
+        case .ephemeral: return "ephemeral"
+        case .notDetermined: return "notDetermined"
+        @unknown default: return "unknown"
+        }
+    }
+
+    // Show banners/sound even while Endgroove is in the foreground
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound, .badge])
+    }
+
+    // Route deep link when the user taps a push notification
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let userInfo = response.notification.request.content.userInfo
+        if let deepLink = userInfo["deepLink"] as? String,
+           let url = URL(string: deepLink) {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .endgrooveAPNsDeepLink,
+                    object: nil,
+                    userInfo: ["url": url]
+                )
+            }
+        }
+        completionHandler()
+    }
+}
+
+final class EndgrooveAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        EndgroovePushManager.shared.configure()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        EndgroovePushManager.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        EndgroovePushManager.shared.didFailToRegisterForRemoteNotifications(error: error)
+    }
+}
 
 @main
 struct EndgrooveApp: App {
+    @UIApplicationDelegateAdaptor(EndgrooveAppDelegate.self) private var appDelegate
     @StateObject private var navigator = EndgrooveNavigator()
 
     var body: some Scene {
@@ -11,6 +147,11 @@ struct EndgrooveApp: App {
                 .background(Color(hex: 0x0C0C0F).ignoresSafeArea())
                 .onOpenURL { url in
                     navigator.handleIncomingURL(url)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .endgrooveAPNsDeepLink)) { note in
+                    if let url = note.userInfo?["url"] as? URL {
+                        navigator.handleIncomingURL(url)
+                    }
                 }
         }
     }

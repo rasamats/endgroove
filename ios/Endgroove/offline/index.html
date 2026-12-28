@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.63";
+    const APP_VERSION = "0.1.64";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.64",
+        date: "2026-12-27",
+        notes: [
+          "Added end-to-end Apple Push Notifications (APNs) with HTTP/2 ES256 JWT backend delivery, device token registration, automatic dead-token pruning, and push triggers for Crate Transfers and Community shares.",
+          "Added native iOS APNs registration, foreground notification banners, tap deep-link routing, and a Push Notifications Settings card with per-category toggles and Send Test Push."
+        ]
+      },
       {
         version: "0.1.63",
         date: "2026-12-27",
@@ -3377,6 +3385,14 @@
       historyRetentionDays: 7,
       historyMaxCount: 100,
       contextRefreshBusyId: null,
+      pushPrefs: { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
+      pushDeviceToken: "",
+      pushEnvironment: "production",
+      pushPermissionStatus: "unknown",
+      pushRegistered: false,
+      pushBusy: false,
+      pushStatusMsg: "",
+      pushServerConfigured: null,
       chatProvider: "gemini", // 'gemini' | 'openai' | 'anthropic' | 'custom'
       chatApiKey: "",
       chatUseForLookup: true,
@@ -3864,6 +3880,12 @@
         blockedUsers: Array.isArray(state.blockedUsers) ? state.blockedUsers.slice(0, 100) : [],
         historyRetentionDays: Number.isFinite(Number(state.historyRetentionDays)) ? Number(state.historyRetentionDays) : 7,
         historyMaxCount: Number.isFinite(Number(state.historyMaxCount)) ? Number(state.historyMaxCount) : 100,
+        pushPrefs: state.pushPrefs && typeof state.pushPrefs === "object" ? {
+          wantlistPrices: state.pushPrefs.wantlistPrices !== false,
+          communityActivity: state.pushPrefs.communityActivity !== false,
+          crateTransfers: state.pushPrefs.crateTransfers !== false,
+          discogsSync: state.pushPrefs.discogsSync !== false
+        } : { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
         githubRepoUrl: String(state.githubRepoUrl || "").trim(),
         updatedAt: state.prefsUpdatedAt || Date.now()
       };
@@ -3920,6 +3942,18 @@
         const m = Number(prefs.historyMaxCount);
         if ([25, 50, 100, 250, 500].includes(m) && state.historyMaxCount !== m) {
           state.historyMaxCount = m;
+          changed = true;
+        }
+      }
+      if (prefs.pushPrefs && typeof prefs.pushPrefs === "object") {
+        const nextPush = {
+          wantlistPrices: prefs.pushPrefs.wantlistPrices !== false,
+          communityActivity: prefs.pushPrefs.communityActivity !== false,
+          crateTransfers: prefs.pushPrefs.crateTransfers !== false,
+          discogsSync: prefs.pushPrefs.discogsSync !== false
+        };
+        if (JSON.stringify(state.pushPrefs) !== JSON.stringify(nextPush)) {
+          state.pushPrefs = nextPush;
           changed = true;
         }
       }
@@ -12532,6 +12566,208 @@
       return sanitizeUsername(state.username || state.currentUser || "");
     }
 
+    // ==================== iOS APNs PUSH NOTIFICATIONS BRIDGE ====================
+    const _pendingNativePushCallbacks = new Map();
+    const APNS_TOKEN_STORAGE_KEY = "endgroove_apns_token_v1";
+
+    function isIosPushBridgeAvailable() {
+      return Boolean(
+        typeof window !== "undefined" &&
+        window.webkit &&
+        window.webkit.messageHandlers &&
+        window.webkit.messageHandlers.EndgrooveiOS
+      );
+    }
+
+    window.__endgrooveNativePushCallback = function(callbackId, payload) {
+      const resolver = _pendingNativePushCallbacks.get(callbackId);
+      if (!resolver) return;
+      _pendingNativePushCallbacks.delete(callbackId);
+      resolver(payload || {});
+    };
+
+    function callNativePushBridge(action, timeoutMs = 8000) {
+      if (!isIosPushBridgeAvailable()) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        const cbId = `push_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const timer = setTimeout(() => {
+          _pendingNativePushCallbacks.delete(cbId);
+          resolve(null);
+        }, timeoutMs);
+        _pendingNativePushCallbacks.set(cbId, (payload) => {
+          clearTimeout(timer);
+          resolve(payload || {});
+        });
+        try {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action, callbackId: cbId });
+        } catch (_) {
+          clearTimeout(timer);
+          _pendingNativePushCallbacks.delete(cbId);
+          resolve(null);
+        }
+      });
+    }
+
+    async function registerApnsDeviceWithBackend(token, environment = "production") {
+      const cleanToken = String(token || "").trim().replace(/[<\s>]/g, "").toLowerCase();
+      if (!/^[a-f0-9]{64,200}$/.test(cleanToken)) return { ok: false, error: "Invalid device token" };
+      state.pushDeviceToken = cleanToken;
+      state.pushEnvironment = environment === "sandbox" ? "sandbox" : "production";
+      try {
+        localStorage.setItem(APNS_TOKEN_STORAGE_KEY, JSON.stringify({
+          token: cleanToken,
+          environment: state.pushEnvironment,
+          updatedAt: Date.now()
+        }));
+      } catch (_) {}
+      const me = getMyTransferHandle();
+      if (!me || !canCallCloudApi()) {
+        return { ok: false, deferred: true, reason: "missing_user_or_offline" };
+      }
+      try {
+        const res = await fetch("/.netlify/functions/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "register",
+            userId: me,
+            deviceToken: cleanToken,
+            environment: state.pushEnvironment,
+            appVersion: APP_VERSION,
+            prefs: state.pushPrefs
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          state.pushRegistered = true;
+          state.pushPermissionStatus = "authorized";
+          if (data.prefs) state.pushPrefs = { ...state.pushPrefs, ...data.prefs };
+          if (typeof data.configured === "boolean") state.pushServerConfigured = data.configured;
+          state.pushStatusMsg = "Device registered for iOS push notifications.";
+          if (state.activeTab === "settings") render();
+          return data;
+        }
+        return { ok: false, error: data.error || `HTTP ${res.status}` };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : "Network error" };
+      }
+    }
+
+    window.__endgrooveOnApnsToken = function(payload) {
+      if (!payload || typeof payload !== "object") return;
+      const token = String(payload.token || "").trim();
+      const env = payload.environment === "sandbox" ? "sandbox" : "production";
+      if (!token) return;
+      registerApnsDeviceWithBackend(token, env);
+    };
+
+    async function requestIosPushPermission() {
+      if (!isIosPushBridgeAvailable()) {
+        state.pushStatusMsg = "Open Endgroove in the iOS app to enable Apple Push Notifications.";
+        showToast("Push notifications require the Endgroove iOS app");
+        render();
+        return;
+      }
+      state.pushBusy = true;
+      state.pushStatusMsg = "Requesting iOS notification permission…";
+      render();
+      try {
+        const nativeRes = await callNativePushBridge("requestPushPermission");
+        if (nativeRes && nativeRes.status) {
+          state.pushPermissionStatus = nativeRes.status;
+        }
+        if (nativeRes && nativeRes.granted) {
+          if (nativeRes.token) {
+            await registerApnsDeviceWithBackend(nativeRes.token, nativeRes.environment || "production");
+            showToast("Push notifications enabled!");
+          } else {
+            state.pushStatusMsg = "Permission granted — waiting for APNs device token…";
+            showToast("Notification permission granted");
+          }
+        } else if (nativeRes && nativeRes.status === "denied") {
+          state.pushStatusMsg = "Notifications are disabled in iOS Settings → Endgroove.";
+          showToast("Enable notifications in iOS Settings → Endgroove");
+        } else {
+          state.pushStatusMsg = "Notification permission was not granted.";
+        }
+      } finally {
+        state.pushBusy = false;
+        render();
+      }
+    }
+
+    async function updatePushPreference(category, enabled) {
+      if (!["wantlistPrices", "communityActivity", "crateTransfers", "discogsSync"].includes(category)) return;
+      state.pushPrefs = {
+        ...state.pushPrefs,
+        [category]: Boolean(enabled)
+      };
+      saveUserPreferences({ syncCloud: true });
+      const me = getMyTransferHandle();
+      if (me && canCallCloudApi()) {
+        try {
+          await fetch("/.netlify/functions/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "prefs",
+              userId: me,
+              prefs: state.pushPrefs
+            })
+          });
+        } catch (_) {}
+      }
+      render();
+    }
+
+    async function sendTestPushNotification() {
+      const me = getMyTransferHandle();
+      if (!me) {
+        showToast("Sign in with a collector handle first");
+        return;
+      }
+      if (!canCallCloudApi()) {
+        showToast("Connect to the internet to send a test push");
+        return;
+      }
+      state.pushBusy = true;
+      state.pushStatusMsg = "Sending test notification via APNs…";
+      render();
+      try {
+        // Ensure cached token is registered first if present
+        if (state.pushDeviceToken && !state.pushRegistered) {
+          await registerApnsDeviceWithBackend(state.pushDeviceToken, state.pushEnvironment);
+        }
+        const res = await fetch("/.netlify/functions/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "test", userId: me })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.notConfigured) {
+          state.pushServerConfigured = false;
+          state.pushStatusMsg = "APNs server credentials (APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY) are not configured on Netlify yet.";
+          showToast("APNs keys not configured on server yet");
+        } else if (data.reason === "no_registered_devices") {
+          state.pushStatusMsg = "No registered iOS device found yet — tap Enable Push on your iPhone first.";
+          showToast("Tap Enable Push on your iPhone first");
+        } else if (res.ok && data.ok && data.sent > 0) {
+          state.pushServerConfigured = true;
+          state.pushStatusMsg = `Test push sent to ${data.sent} device${data.sent === 1 ? "" : "s"}!`;
+          showToast("Test push sent!");
+        } else {
+          state.pushStatusMsg = data.error || "Could not send test notification.";
+          showToast(state.pushStatusMsg);
+        }
+      } catch (err) {
+        state.pushStatusMsg = "Network error sending test push.";
+        showToast(state.pushStatusMsg);
+      } finally {
+        state.pushBusy = false;
+        render();
+      }
+    }
+
     function loadLocalTransfersFor(user = getMyTransferHandle()) {
       const u = sanitizeUsername(user);
       if (!u) return;
@@ -19125,6 +19361,43 @@
               </div>
             </div>
 
+            <!-- Push Notifications (iOS APNs) -->
+            <div id="settings-notifications-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="bell" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Push Notifications</span>
+                </div>
+                <span id="settings-push-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${state.pushRegistered || state.pushPermissionStatus === "authorized" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : (isIosPushBridgeAvailable() ? "bg-zinc-800 text-zinc-300 border border-zinc-700" : "bg-zinc-800 text-zinc-400 border border-zinc-700")}">${state.pushRegistered || state.pushPermissionStatus === "authorized" ? "Active (iOS)" : (isIosPushBridgeAvailable() ? "Off" : "iOS App")}</span>
+              </div>
+              <p class="text-[11px] text-zinc-400 leading-snug">Get Apple Push Notifications (APNs) on your iPhone for wantlist deals, crate transfers, and followed collectors.</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="settings-push-enable-btn" ${state.pushBusy ? "disabled" : ""} class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-zinc-950 text-[11px] font-bold transition">
+                  ${state.pushRegistered || state.pushPermissionStatus === "authorized" ? "Refresh Push Token" : "Enable Push Notifications"}
+                </button>
+                <button type="button" id="settings-push-test-btn" ${state.pushBusy ? "disabled" : ""} class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
+                  Send Test Push
+                </button>
+              </div>
+              ${state.pushStatusMsg ? `<p id="settings-push-status-msg" class="text-[11px] text-amber-300/90 leading-snug">${escapeHtml(state.pushStatusMsg)}</p>` : ""}
+              <div class="space-y-2 pt-1 border-t border-zinc-800/70">
+                ${[
+                  { key: "wantlistPrices", label: "Wantlist Price Drops", desc: "Alerts when wanted pressings hit your target price" },
+                  { key: "crateTransfers", label: "Crate Transfers", desc: "Incoming transfer offers, requests, and acceptances" },
+                  { key: "communityActivity", label: "Community Activity", desc: "New record shares from collectors you follow" },
+                  { key: "discogsSync", label: "Discogs Sync", desc: "Sync completions and token expiration reminders" }
+                ].map(item => `
+                  <label class="flex items-start justify-between gap-3 cursor-pointer">
+                    <span class="min-w-0">
+                      <span class="block text-xs font-medium text-zinc-200">${item.label}</span>
+                      <span class="block text-[10.5px] text-zinc-400 leading-snug">${item.desc}</span>
+                    </span>
+                    <input type="checkbox" class="settings-push-pref-toggle mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-950 text-amber-400 focus:ring-amber-400" data-push-pref="${item.key}" ${(state.pushPrefs && state.pushPrefs[item.key] !== false) ? "checked" : ""} />
+                  </label>
+                `).join("")}
+              </div>
+            </div>
+
             <!-- Recent Record History Depth (Default: 1 week / 100 records) -->
             <div id="settings-history-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -19721,6 +19994,20 @@
           showToast("Cleared local cache — next load will refresh live context");
         });
       }
+      const settingsPushEnableBtn = document.getElementById("settings-push-enable-btn");
+      if (settingsPushEnableBtn) {
+        settingsPushEnableBtn.addEventListener("click", () => requestIosPushPermission());
+      }
+      const settingsPushTestBtn = document.getElementById("settings-push-test-btn");
+      if (settingsPushTestBtn) {
+        settingsPushTestBtn.addEventListener("click", () => sendTestPushNotification());
+      }
+      document.querySelectorAll(".settings-push-pref-toggle").forEach(input => {
+        input.addEventListener("change", (e) => {
+          const key = input.dataset.pushPref;
+          if (key) updatePushPreference(key, Boolean(e.target.checked));
+        });
+      });
       const lookupTipsBtn = document.getElementById("lookup-tips-btn");
       if (lookupTipsBtn) {
         lookupTipsBtn.addEventListener("click", () => {
