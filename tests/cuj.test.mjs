@@ -927,3 +927,14 @@ test("CUJ 11: Opening records logs Recent History, prunes by configurable days/c
   assert.equal(res.prefsMax, 50, "Updated max count must serialize in user preferences");
   assert.equal(res.hasHistorySettingsCard, true, "Settings must render Recent Record History depth controls");
 });
+
+test("CUJ 12: Popup toast messages wrap cleanly inside viewport, sit above modals, and scale display duration", () => {
+  const toastMatch = INDEX_HTML.match(/<div id="toast"[^>]*>/);
+  assert.ok(toastMatch, "#toast element should exist");
+  const tag = toastMatch[0];
+  assert.ok(!tag.includes("whitespace-nowrap"), "#toast must not use whitespace-nowrap");
+  assert.ok(tag.includes("whitespace-normal") && tag.includes("break-words"), "#toast should wrap long text");
+  assert.ok(tag.includes("max-w-[calc(100vw-2rem)]"), "#toast should stay within mobile viewport margins");
+  assert.ok(tag.includes("z-[100]"), "#toast should layer above z-50 modals");
+  assert.ok(INDEX_HTML.includes("Math.min(6000, Math.max(2400"), "showToast should extend reading duration for longer messages");
+});

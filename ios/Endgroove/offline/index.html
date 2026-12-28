@@ -2282,9 +2282,9 @@
     <input type="file" id="shelf-csv-file-input" accept=".csv,text/csv,application/vnd.ms-excel" class="hidden" />
 
     <!-- Toast Notification -->
-    <div id="toast" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 border border-zinc-700 text-xs font-medium text-zinc-100 shadow-xl whitespace-nowrap flex items-center gap-2">
-      <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-amber-400"></i>
-      <span id="toast-text">Copied</span>
+    <div id="toast" role="status" aria-live="polite" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-2rem)] sm:max-w-md px-4 py-2.5 rounded-2xl bg-zinc-900/95 border border-zinc-700 text-xs font-medium text-zinc-100 leading-snug shadow-xl whitespace-normal break-words flex items-start gap-2">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+      <span id="toast-text" class="min-w-0 break-words">Copied</span>
     </div>
 
     <!-- iOS Bottom Tab Bar -->
@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.64";
+    const APP_VERSION = "0.1.65";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.65",
+        date: "2026-12-28",
+        notes: [
+          "Fixed popup toast notifications so long messages wrap cleanly across multiple lines inside the viewport, stay above modals, and remain visible longer for comfortable reading.",
+          "Toned down bright neon-green action buttons and switches to a subtler deep-emerald palette."
+        ]
+      },
       {
         version: "0.1.64",
         date: "2026-12-27",
@@ -8107,10 +8115,11 @@
       toast.classList.remove("opacity-0", "translate-y-2");
       toast.classList.add("opacity-100", "translate-y-0");
       if (toastTimer) clearTimeout(toastTimer);
+      const durationMs = Math.min(6000, Math.max(2400, String(msg || "").length * 48));
       toastTimer = setTimeout(() => {
         toast.classList.add("opacity-0", "translate-y-2");
         toast.classList.remove("opacity-100", "translate-y-0");
-      }, 2200);
+      }, durationMs);
     }
 
     function copyText(str, label) {
@@ -15190,7 +15199,7 @@
                 </div>
                 ${state.cameraLive ? `
                   <div class="pointer-events-auto flex items-center gap-1.5">
-                    <button type="button" id="camera-autocapture-btn" aria-label="Toggle auto capture on good focus" class="px-2 h-7 rounded-full ${state.cameraAutoCapture ? 'bg-emerald-400 text-zinc-950 font-bold' : 'bg-black/70 text-zinc-200 border border-white/15 font-medium'} backdrop-blur-md text-[10px] flex items-center gap-1 transition">
+                    <button type="button" id="camera-autocapture-btn" aria-label="Toggle auto capture on good focus" class="px-2 h-7 rounded-full ${state.cameraAutoCapture ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40 font-semibold' : 'bg-black/70 text-zinc-200 border border-white/15 font-medium'} backdrop-blur-md text-[10px] flex items-center gap-1 transition">
                       <i data-lucide="sparkles" class="w-3 h-3"></i>
                       <span>Auto</span>
                     </button>
@@ -16279,7 +16288,7 @@
                         <p class="text-[10.5px] text-zinc-300 truncate">${wantMeta.storeName ? `Spotted at ${escapeStoryText(wantMeta.storeName)}` : 'Saved for later'}${wantMeta.storePrice ? ` · $${escapeStoryText(wantMeta.storePrice)}` : ''}${wantMeta.condition ? ` · ${escapeStoryText(wantMeta.condition)}` : ''}</p>
                       </div>
                     </div>
-                    <button type="button" id="story-wantlist-bought-btn" class="px-2.5 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-[10.5px] font-bold shrink-0">Bought → Shelf</button>
+                    <button type="button" id="story-wantlist-bought-btn" class="px-2.5 py-1 rounded-full bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/35 text-emerald-50 text-[10.5px] font-semibold shrink-0 transition">Bought → Shelf</button>
                   </div>
                 `;
               }
@@ -17682,7 +17691,7 @@
                     <button type="button" data-wantlist-filter="all" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">All (${wIds.length})</button>
                     <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">Spotted in Store</button>
                     ${storeNames.slice(0, 4).map(sn => `
-                      <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
+                      <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
                     `).join('')}
                   </div>
                   ${isDiscogsConnected() ? `
@@ -17731,7 +17740,7 @@
                             </div>
                           </div>
                           <div class="flex flex-col gap-1.5 shrink-0">
-                            <button type="button" data-move-wantlist-shelf="${a.id}" class="move-wantlist-shelf-btn px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-[10.5px] font-bold transition">→ Shelf</button>
+                            <button type="button" data-move-wantlist-shelf="${a.id}" class="move-wantlist-shelf-btn px-2.5 py-1 rounded-lg bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/35 text-emerald-50 text-[10.5px] font-semibold transition">→ Shelf</button>
                             <button type="button" data-remove-wantlist="${a.id}" class="remove-wantlist-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-rose-300 text-[10px] font-medium transition">Remove</button>
                           </div>
                         </div>
@@ -19111,7 +19120,7 @@
                       : 'Only visible on your own signed-in devices.'}
                   </p>
                 </div>
-                <button type="button" id="toggle-profile-public-btn" role="switch" aria-checked="${state.profilePublic ? 'true' : 'false'}" aria-label="Make profile public" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${state.profilePublic ? 'bg-emerald-500' : 'bg-zinc-700'}">
+                <button type="button" id="toggle-profile-public-btn" role="switch" aria-checked="${state.profilePublic ? 'true' : 'false'}" aria-label="Make profile public" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${state.profilePublic ? 'bg-emerald-600/90' : 'bg-zinc-700'}">
                   <span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${state.profilePublic ? 'translate-x-6' : 'translate-x-1'}"></span>
                 </button>
               </div>
@@ -22912,7 +22921,7 @@
                     <input id="plan-byok-baseurl-input" type="url" value="${String(state.planByokBaseUrlDraft || "").replace(/"/g, '&quot;')}" placeholder="Base URL (e.g. https://openrouter.ai/api/v1)" class="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   ` : ""}
                   <input id="plan-byok-model-input" type="text" value="${String(state.planByokModelDraft || "").replace(/"/g, '&quot;')}" placeholder="Optional model override (leave blank for default)" class="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <button type="submit" id="plan-save-byok-btn" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition">
+                  <button type="submit" id="plan-save-byok-btn" class="w-full py-2 rounded-xl bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/35 text-emerald-50 text-xs font-semibold transition">
                     Save Key &amp; Unlock Unlimited Scans
                   </button>
                 </form>
@@ -22997,7 +23006,7 @@
                   <p class="text-[11px] font-semibold text-zinc-300">Or paste a Personal Access Token:</p>
                   <form id="tour-discogs-pat-form" class="flex items-center gap-2">
                     <input id="tour-discogs-pat-input" type="password" value="${String(state.tourDiscogsPatDraft || "").replace(/"/g, '&quot;')}" placeholder="Discogs Personal Token…" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                    <button type="submit" id="tour-discogs-pat-submit" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">Connect</button>
+                    <button type="submit" id="tour-discogs-pat-submit" class="px-3 py-2 rounded-xl bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/35 text-emerald-50 text-xs font-semibold shrink-0 transition">Connect</button>
                   </form>
                   <p id="tour-discogs-pat-hint" class="text-[10.5px] text-zinc-400 leading-relaxed">
                     Get yours in <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener noreferrer" class="text-amber-300 underline hover:text-amber-200 font-semibold">Discogs Developer Settings</a> → tap <span class="text-zinc-200 font-medium">Generate new token</span>, then paste it above.
