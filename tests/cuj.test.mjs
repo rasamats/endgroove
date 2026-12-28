@@ -72,9 +72,11 @@ function bootEndgrooveApp({
   const noop = () => {};
   const elements = new Map();
   const hapticsFired = [];
+  const locationRequests = [];
 
   function getMockEl(id = "") {
     if (id && elements.has(id)) return elements.get(id);
+    const listeners = {};
     const el = {
       id,
       innerHTML: "",
@@ -84,11 +86,20 @@ function bootEndgrooveApp({
       dataset: {},
       scrollTop: 0,
       classList: { add: noop, remove: noop, toggle: noop },
-      addEventListener: noop,
+      addEventListener: (ev, fn) => {
+        if (!listeners[ev]) listeners[ev] = [];
+        listeners[ev].push(fn);
+      },
+      _clearListeners: () => {
+        Object.keys(listeners).forEach(k => delete listeners[k]);
+      },
       querySelectorAll: () => [],
       setAttribute: noop,
       focus: noop,
-      click: noop,
+      click: () => {
+        const list = (listeners.click || []).slice();
+        list.forEach(fn => fn({ preventDefault: noop, stopPropagation: noop, target: el, currentTarget: el }));
+      },
       scrollIntoView: noop,
       setSelectionRange: noop
     };
@@ -236,6 +247,8 @@ function bootEndgrooveApp({
             const kind = msg.action || msg.type || "";
             if (kind === "haptic") {
               hapticsFired.push(msg.style || "medium");
+            } else if (kind === "requestLocation") {
+              locationRequests.push(true);
             } else if (kind === "setSecret") {
               if (msg.value) iosKeychain.set(msg.key, String(msg.value));
               else iosKeychain.delete(msg.key);
@@ -263,7 +276,8 @@ function bootEndgrooveApp({
     storage,
     iosKeychain,
     cloud,
-    hapticsFired
+    hapticsFired,
+    locationRequests
   };
 }
 
@@ -653,4 +667,64 @@ test("CUJ 7: Settings shows Basic view with Advanced collapsed by default, lets 
     return renderSettingsView();
   })()`);
   assert.ok(/<details id="settings-advanced-drawer"[^>]*\bopen\b/.test(expandedHtml), "openAiKeySettings() must auto-expand Advanced Settings drawer");
+});
+
+// ============================================================================
+// CUJ 8: Clicking Create Account / Sign In in Interactive Guide + Close Return + CI Build Hygiene
+// ============================================================================
+test("CUJ 8: Clicking Create Account / Sign In button in Interactive Guide opens Auth modal, closing returns to Guide, and guide notes settings can be changed later", () => {
+  const app = bootEndgrooveApp();
+
+  // Open Step 1 of Interactive Guide and render + bindEvents
+  const step1Html = app.evalInApp(`(() => {
+    openGuidedTour(1);
+    return renderGuidedTourModalHtml();
+  })()`);
+  assert.ok(step1Html.includes('id="tour-create-account-btn"'));
+  assert.ok(step1Html.includes("All settings can be reviewed and changed later in Settings."), "Guide must explain all settings can be reviewed and changed later");
+
+  // Actually click the real #tour-create-account-btn listener registered by bindEvents()
+  const afterClick = app.evalInApp(`(() => {
+    document.getElementById("tour-create-account-btn").click();
+    return {
+      showAuthModal: state.showAuthModal,
+      authPanelMode: state.authPanelMode,
+      showGuidedTour: state.showGuidedTour,
+      returnToTourStep: state.returnToTourStep
+    };
+  })()`);
+  assert.equal(afterClick.showAuthModal, true, "Clicking Create Account / Sign In in guide must open Auth modal");
+  assert.equal(afterClick.authPanelMode, "signup", "Auth modal must open in signup mode");
+  assert.equal(afterClick.showGuidedTour, false, "Guide must temporarily hide while Auth modal is open");
+  assert.equal(afterClick.returnToTourStep, 1, "Must remember Step 1 to return to");
+
+  // Closing Auth modal without signing in must return the user right back to Guide Step 1
+  const afterClose = app.evalInApp(`(() => {
+    document.getElementById("close-auth-modal-btn").click();
+    return {
+      showAuthModal: state.showAuthModal,
+      showGuidedTour: state.showGuidedTour,
+      guidedTourStep: state.guidedTourStep,
+      returnToTourStep: state.returnToTourStep
+    };
+  })()`);
+  assert.equal(afterClose.showAuthModal, false);
+  assert.equal(afterClose.showGuidedTour, true, "Closing Auth modal must return to Interactive Guide");
+  assert.equal(afterClose.guidedTourStep, 1);
+  assert.equal(afterClose.returnToTourStep, null);
+
+  // Step 4: Actually click #tour-test-haptic-btn and #tour-enable-location-btn and verify both fire native iOS bridge calls
+  app.evalInApp(`(() => {
+    openGuidedTour(4);
+    document.getElementById("tour-test-haptic-btn").click();
+    document.getElementById("tour-enable-location-btn").click();
+  })()`);
+  assert.ok(app.hapticsFired.length >= 1, "Clicking Test Haptic Pulse in guide must trigger native haptic bridge");
+  assert.ok(app.locationRequests.length >= 1, "Clicking Enable Location in guide must call detectNearbyRecordStore() and request iOS location");
+
+  // Verify Codemagic uses numeric App Apple ID (6851972877) and GHA workflow does not duplicate ios-v* tag uploads
+  const cm = fs.readFileSync(path.join(ROOT, "codemagic.yaml"), "utf8");
+  const gha = fs.readFileSync(path.join(ROOT, ".github/workflows/ios-testflight.yml"), "utf8");
+  assert.ok(cm.includes('APP_STORE_APPLE_ID: "6851972877"') && cm.includes('get-latest-testflight-build-number "$APP_STORE_APPLE_ID"'));
+  assert.ok(!/tags:\s*\n\s*-\s*"ios-v\*"/.test(gha), "GitHub Actions iOS workflow must not duplicate Codemagic ios-v* tag uploads");
 });

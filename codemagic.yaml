@@ -11,6 +11,7 @@ workflows:
         bundle_identifier: app.endgroove.ios
       vars:
         BUNDLE_ID: "app.endgroove.ios"
+        APP_STORE_APPLE_ID: "6851972877"
         XCODE_PROJECT: "ios/Endgroove.xcodeproj"
         XCODE_SCHEME: "Endgroove"
       xcode: latest
@@ -29,7 +30,7 @@ workflows:
       - name: Sync build number above latest TestFlight build & generate Xcode project
         script: |
           set -euo pipefail
-          LATEST_TF=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" 2>/dev/null || echo "0")
+          LATEST_TF=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo "0")
           LATEST_TF=$(echo "$LATEST_TF" | tr -dc '0-9')
           LATEST_TF="${LATEST_TF:-0}"
           python3 - "$LATEST_TF" << 'PY'

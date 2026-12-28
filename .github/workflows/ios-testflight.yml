@@ -1,9 +1,7 @@
 name: Deploy iOS to TestFlight
 
 on:
-  push:
-    tags:
-      - "ios-v*"
+  # Manual-only fallback; Codemagic handles automatic ios-v* tag builds to prevent duplicate ITMS-90189 uploads
   workflow_dispatch:
     inputs:
       upload_to_testflight:

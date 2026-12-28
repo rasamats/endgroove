@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.58";
+    const APP_VERSION = "0.1.59";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.59",
+        date: "2026-12-27",
+        notes: [
+          "Fixed Create Account / Sign In button in the Interactive Guide (defined openAuthModal and auto-return to guide on modal close or sign-in)",
+          "Fixed duplicate TestFlight uploads (ITMS-90189) by passing App Apple ID 6851972877 to Codemagic build-number auto-increment and making GitHub Actions iOS upload manual-only"
+        ]
+      },
       {
         version: "0.1.58",
         date: "2026-12-27",
@@ -13514,6 +13522,15 @@
       render();
     }
 
+    function openAuthModal(mode = "signin") {
+      state.authPanelMode = mode === "signup" ? "signup" : "signin";
+      state.authError = "";
+      state.authInfoNotice = "";
+      state.authProviderNotice = null;
+      state.showAuthModal = true;
+      render();
+    }
+
     function openGuidedTour(step = 0) {
       state.showGuidedTour = true;
       state.returnToTourStep = null;
@@ -18887,9 +18904,9 @@
       const tourEnableLocBtn = document.getElementById("tour-enable-location-btn");
       if (tourEnableLocBtn) {
         tourEnableLocBtn.addEventListener("click", () => {
-          if (typeof detectNearbyRecordStores === "function") {
-            detectNearbyRecordStores({ userInitiated: true });
-            showToast("Checking nearby record stores…");
+          if (typeof detectNearbyRecordStore === "function") {
+            detectNearbyRecordStore();
+            showToast("Requesting location for Record Store Mode…");
           }
         });
       }
@@ -20651,6 +20668,11 @@
         closeAuthModalBtn.addEventListener("click", () => {
           state.showAuthModal = false;
           state.authProviderNotice = null;
+          if (state.returnToTourStep !== null && state.returnToTourStep !== undefined) {
+            state.showGuidedTour = true;
+            state.guidedTourStep = Math.max(0, Math.min(5, Number(state.returnToTourStep) || 0));
+            state.returnToTourStep = null;
+          }
           render();
         });
       }
@@ -21984,7 +22006,7 @@
             <p class="text-xs text-zinc-300 leading-relaxed">Scan vinyl covers, deadwax runouts, or barcodes to inspect pressing details, liner notes, and live Discogs values.</p>
             <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-300 space-y-1.5">
               <p><strong class="text-amber-300">15 Free AI Scans / Month</strong> included right out of the box — or bring any AI key (Gemini, OpenAI, Claude, or Custom) anytime.</p>
-              <p class="text-zinc-400">Let's set up your account and favorite services right here in 30 seconds — you can skip any step or re-run this guide anytime from Settings.</p>
+              <p class="text-zinc-400">Let's set up your account and favorite services right here in 30 seconds — every setting can be reviewed and changed later in Settings, and you can skip any step or re-run this guide anytime.</p>
             </div>
           </div>
         `;
@@ -22065,16 +22087,25 @@
             </div>
             <h2 class="text-lg font-bold text-white">Record Store Mode, Haptics &amp; Privacy</h2>
             <p class="text-xs text-zinc-300 leading-relaxed">Just like the camera, Endgroove only asks for permissions when you actually use them:</p>
-            <ul class="space-y-2 text-xs text-zinc-300">
-              <li class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-1.5">
-                <div><strong class="text-white">Camera &amp; Haptic Focus Lock:</strong> Feel a crisp tap when a round deadwax label or barcode locks in. On iPhone, make sure <span class="text-amber-300">Settings → Sounds &amp; Haptics → System Haptics</span> is turned on.</div>
-                <button type="button" id="tour-test-haptic-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-amber-300 transition">Test Haptic Pulse</button>
-              </li>
-              <li class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-1.5">
-                <div><strong class="text-white">Location (Optional):</strong> Detects nearby record shops for Record Store Mode, sticker-price verdicts &amp; headphone-safe playback.</div>
-                <button type="button" id="tour-enable-location-btn" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-purple-300 transition">Enable Location for Record Store Mode</button>
-              </li>
-            </ul>
+            <div class="space-y-2.5 text-xs text-zinc-300">
+              <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                <p class="font-semibold text-white">Camera &amp; Haptic Focus Lock</p>
+                <p class="text-[11.5px] text-zinc-300 leading-relaxed">Feel a crisp tap when a round deadwax label or barcode locks in. On iPhone, make sure System Haptics is enabled:</p>
+                <p class="px-2.5 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-800/80 text-[11px] font-medium text-amber-300 leading-snug">Settings → Sounds &amp; Haptics → System Haptics</p>
+                <button type="button" id="tour-test-haptic-btn" class="w-full py-2 px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition inline-flex items-center justify-center gap-1.5">
+                  <i data-lucide="vibrate" class="w-3.5 h-3.5 shrink-0"></i>
+                  <span>Test Haptic Pulse</span>
+                </button>
+              </div>
+              <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                <p class="font-semibold text-white">Location (Optional)</p>
+                <p class="text-[11.5px] text-zinc-300 leading-relaxed">Detects nearby record shops for Record Store Mode, sticker-price verdicts &amp; headphone-safe playback.</p>
+                <button type="button" id="tour-enable-location-btn" class="w-full py-2 px-3 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/35 text-xs font-semibold text-purple-300 transition inline-flex items-center justify-center gap-1.5">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 shrink-0"></i>
+                  <span>Enable Location for Record Store Mode</span>
+                </button>
+              </div>
+            </div>
           </div>
         `;
       } else {
@@ -22122,7 +22153,8 @@
               <button type="button" id="tour-skip-btn" class="text-[11px] font-medium text-zinc-400 hover:text-white transition">Skip</button>
             </div>
             ${stepHtml}
-            <div class="flex items-center justify-between gap-2 pt-2">
+            <p class="text-[10.5px] text-zinc-500 text-center">All settings can be reviewed and changed later in Settings.</p>
+            <div class="flex items-center justify-between gap-2 pt-1">
               ${step > 0 ? `<button type="button" id="tour-prev-btn" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-300 transition">Back</button>` : `<span></span>`}
               ${step < 5
                 ? `<button type="button" id="tour-next-btn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Next</button>`
