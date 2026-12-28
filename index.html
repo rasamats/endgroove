@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.62";
+    const APP_VERSION = "0.1.63";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.63",
+        date: "2026-12-27",
+        notes: [
+          "Added a direct hint and link to Discogs Developer Settings inside the Interactive Guide's Discogs step so users know where to generate a Personal Access Token."
+        ]
+      },
       {
         version: "0.1.62",
         date: "2026-12-27",
@@ -22705,6 +22712,9 @@
                     <input id="tour-discogs-pat-input" type="password" value="${String(state.tourDiscogsPatDraft || "").replace(/"/g, '&quot;')}" placeholder="Discogs Personal Token…" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <button type="submit" id="tour-discogs-pat-submit" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">Connect</button>
                   </form>
+                  <p id="tour-discogs-pat-hint" class="text-[10.5px] text-zinc-400 leading-relaxed">
+                    Get yours in <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener noreferrer" class="text-amber-300 underline hover:text-amber-200 font-semibold">Discogs Developer Settings</a> → tap <span class="text-zinc-200 font-medium">Generate new token</span>, then paste it above.
+                  </p>
                 </div>
               </div>
             `}

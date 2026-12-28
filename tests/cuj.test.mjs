@@ -713,6 +713,11 @@ test("CUJ 8: Clicking Create Account / Sign In button in Interactive Guide opens
   assert.equal(afterClose.guidedTourStep, 1);
   assert.equal(afterClose.returnToTourStep, null);
 
+  // Step 2: Verify Discogs Personal Access Token hint links to Discogs Developer Settings
+  const step2Html = app.evalInApp(`(() => { openGuidedTour(2); return renderGuidedTourModalHtml(); })()`);
+  assert.ok(step2Html.includes('id="tour-discogs-pat-hint"'), "Step 2 must render Discogs PAT hint");
+  assert.ok(step2Html.includes("https://www.discogs.com/settings/developers"), "Step 2 hint must link to Discogs Developer Settings");
+
   // Step 4: Actually click #tour-test-haptic-btn and #tour-enable-location-btn and verify both fire native iOS bridge calls
   app.evalInApp(`(() => {
     openGuidedTour(4);
