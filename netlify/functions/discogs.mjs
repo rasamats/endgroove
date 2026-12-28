@@ -169,7 +169,7 @@ export async function enrichMissingReleaseInfo({ artist = "", title = "", master
   return out;
 }
 
-export default async (req) => {
+export async function handleDiscogsRequest(req, options = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -551,9 +551,9 @@ export default async (req) => {
 
       const forceRefresh = Boolean(body.forceRefresh);
       const searchCacheKey = `discogs:search:v1:${hashCacheKey(params.toString())}`;
-      const cacheStore = await openSharedCacheStore(req.url);
+      const cacheStore = await openSharedCacheStore(req.url, options.cacheStore || null);
       if (!forceRefresh) {
-        const hit = await readCacheEntry(cacheStore, searchCacheKey);
+        const hit = await readCacheEntry(cacheStore, searchCacheKey, { useMemoryL1: !options.cacheStore });
         if (hit.hit && hit.value && Array.isArray(hit.value.results)) {
           return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
         }
@@ -596,7 +596,7 @@ export default async (req) => {
       });
       const payload = { ok: true, results };
       if (results.length > 0) {
-        await writeCacheEntry(cacheStore, searchCacheKey, payload, { ttlMs: CACHE_TTL_MS.DISCOGS_SEARCH });
+        await writeCacheEntry(cacheStore, searchCacheKey, payload, { ttlMs: CACHE_TTL_MS.DISCOGS_SEARCH, useMemoryL1: !options.cacheStore });
       }
       return Response.json({ ...payload, cached: false });
     }
@@ -609,9 +609,9 @@ export default async (req) => {
       }
       const forceRefresh = Boolean(body.forceRefresh);
       const relCacheKey = `discogs:release:v1:${releaseId ? `r-${String(releaseId).trim()}` : hashCacheKey(normalizeCacheToken(reqArtist), normalizeCacheToken(reqTitle))}`;
-      const cacheStore = await openSharedCacheStore(req.url);
+      const cacheStore = await openSharedCacheStore(req.url, options.cacheStore || null);
       if (!forceRefresh) {
-        const hit = await readCacheEntry(cacheStore, relCacheKey);
+        const hit = await readCacheEntry(cacheStore, relCacheKey, { useMemoryL1: !options.cacheStore });
         if (hit.hit && hit.value && hit.value.ok) {
           return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
         }
@@ -715,7 +715,7 @@ export default async (req) => {
 
       const relPayload = { ok: true, release: baseRelease };
       if (baseRelease.title || baseRelease.tracks.length > 0) {
-        await writeCacheEntry(cacheStore, relCacheKey, relPayload, { ttlMs: CACHE_TTL_MS.DISCOGS_RELEASE });
+        await writeCacheEntry(cacheStore, relCacheKey, relPayload, { ttlMs: CACHE_TTL_MS.DISCOGS_RELEASE, useMemoryL1: !options.cacheStore });
       }
       return Response.json({ ...relPayload, cached: false });
     }
@@ -725,3 +725,5 @@ export default async (req) => {
     return Response.json({ error: err.message || "Discogs proxy error" }, { status: 502 });
   }
 };
+
+export default async (req) => handleDiscogsRequest(req);

@@ -626,7 +626,7 @@ async function resolveYouTube(artist, title, trackTitles = [], singleTrackTitle 
   return { configured: true, albumUrl, artistUrl: "", tracks: {}, missingTracks: [] };
 }
 
-export default async (req) => {
+export async function handleStreamResolveRequest(req, options = {}) {
   if (req.method === "OPTIONS") {
     return new Response("", { status: 204, headers: CORS_HEADERS });
   }
@@ -648,9 +648,9 @@ export default async (req) => {
 
     const forceRefresh = Boolean(body.forceRefresh);
     const streamCacheKey = `stream:v1:${hashCacheKey(service, normalizeCacheToken(artist), normalizeCacheToken(title), normalizeCacheToken(trackTitle), tracks.map(normalizeCacheToken).join("|"))}`;
-    const cacheStore = await openSharedCacheStore(req.url);
+    const cacheStore = await openSharedCacheStore(req.url, options.cacheStore || null);
     if (!forceRefresh && ["apple", "spotify", "tidal", "youtube"].includes(service)) {
-      const hit = await readCacheEntry(cacheStore, streamCacheKey);
+      const hit = await readCacheEntry(cacheStore, streamCacheKey, { useMemoryL1: !options.cacheStore });
       if (hit.hit && hit.value && hit.value.ok) {
         return jsonResponse({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
       }
@@ -661,7 +661,7 @@ export default async (req) => {
       const payload = { ok: true, service: svc, ...resolved };
       const hasUsefulLink = Boolean(resolved && (resolved.albumUrl || resolved.trackUrl || Object.keys(resolved.tracks || {}).length > 0));
       if (hasUsefulLink) {
-        await writeCacheEntry(cacheStore, streamCacheKey, payload, { ttlMs: CACHE_TTL_MS.STREAM });
+        await writeCacheEntry(cacheStore, streamCacheKey, payload, { ttlMs: CACHE_TTL_MS.STREAM, useMemoryL1: !options.cacheStore });
       }
       return jsonResponse({ ...payload, cached: false });
     };
@@ -676,3 +676,5 @@ export default async (req) => {
     return jsonResponse({ ok: false, error: err && err.message ? err.message : "Resolution error" }, 500);
   }
 };
+
+export default async (req) => handleStreamResolveRequest(req);

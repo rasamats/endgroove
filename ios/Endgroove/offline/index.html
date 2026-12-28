@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.61";
+    const APP_VERSION = "0.1.62";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.62",
+        date: "2026-12-27",
+        notes: [
+          "Added comprehensive caching integration test suite (tests/cache.test.mjs) covering L1/L2 TTLs, eviction, corruption resilience, quota/user isolation, language/mode isolation, zero-AI native Vision/ShazamKit/local chat shortcuts, and Refresh Context force-reloads."
+        ]
+      },
       {
         version: "0.1.61",
         date: "2026-12-27",
