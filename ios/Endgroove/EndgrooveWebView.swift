@@ -119,6 +119,7 @@ struct EndgrooveWebView: UIViewRepresentable {
         var lastReloadTrigger: Int = 0
         var lastOfflineTrigger: Int = 0
         var apnsTokenObserver: NSObjectProtocol?
+        private static var egShazamDelegateKey: UInt8 = 0
 
         init(parent: EndgrooveWebView) {
             self.parent = parent
@@ -814,7 +815,7 @@ struct EndgrooveWebView: UIViewRepresentable {
 
                 // Extract likely vinyl catalog numbers (e.g. BLP 1595, SD 8236, SHVL 804, CS 8163)
                 var catalogCandidates: [String] = []
-                if let regex = try? NSRegularExpression(pattern: "\b([A-Z]{1,5}[-\s]?\d{3,6}[A-Z]?)\b", options: []) {
+                if let regex = try? NSRegularExpression(pattern: "\\b([A-Z]{1,5}[-\\s]?\\d{3,6}[A-Z]?)\\b", options: []) {
                     for line in textLines {
                         let upper = line.uppercased()
                         let range = NSRange(upper.startIndex..., in: upper)
@@ -880,7 +881,7 @@ struct EndgrooveWebView: UIViewRepresentable {
                         self?.emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: payload)
                     }
                     session.delegate = bridgeDelegate
-                    objc_setAssociatedObject(session, "egShazamDelegate", bridgeDelegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    objc_setAssociatedObject(session, &Coordinator.egShazamDelegateKey, bridgeDelegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
                     session.match(signature)
                 } catch {
                     self.emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: ["matched": false])

@@ -2345,7 +2345,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.71";
+    const APP_VERSION = "0.1.72";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2394,6 +2394,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.72",
+        date: "2026-12-28",
+        notes: [
+          "Fixed iOS Swift archive compile error in Vision catalog-number regex escaping and safe ShazamKit delegate key"
+        ]
+      },
       {
         version: "0.1.71",
         date: "2026-12-28",
