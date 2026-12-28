@@ -293,12 +293,12 @@ struct EndgrooveWebView: UIViewRepresentable {
                         self.hapticSelection.prepare()
                         self.hapticSelection.selectionChanged()
                     case "medium":
-                        self.hapticMedium.prepare()
                         if #available(iOS 13.0, *) {
                             self.hapticMedium.impactOccurred(intensity: 1.0)
                         } else {
                             self.hapticMedium.impactOccurred()
                         }
+                        self.hapticMedium.prepare()
                     case "heavy":
                         self.hapticHeavy.prepare()
                         if #available(iOS 13.0, *) {
@@ -307,12 +307,12 @@ struct EndgrooveWebView: UIViewRepresentable {
                             self.hapticHeavy.impactOccurred()
                         }
                     default:
-                        self.hapticLight.prepare()
                         if #available(iOS 13.0, *) {
                             self.hapticLight.impactOccurred(intensity: 1.0)
                         } else {
                             self.hapticLight.impactOccurred()
                         }
+                        self.hapticLight.prepare()
                     }
                 }
             case "updateWidget":
@@ -519,9 +519,22 @@ struct EndgrooveWebView: UIViewRepresentable {
                     items.append(URLQueryItem(name: "ios_oauth", value: "1"))
                 }
                 if comps.path.lowercased().hasPrefix("/.netlify/identity/authorize"),
-                   !items.contains(where: { $0.name == "redirect_to" }),
                    let scheme = comps.scheme, let host = comps.host {
-                    items.append(URLQueryItem(name: "redirect_to", value: "\(scheme)://\(host)/?ios_oauth=1"))
+                    let provider = items.first(where: { $0.name.lowercased() == "provider" })?.value ?? "google"
+                    var bounce = URLComponents()
+                    bounce.scheme = scheme
+                    bounce.host = host
+                    bounce.path = "/.netlify/functions/auth"
+                    bounce.queryItems = [
+                        URLQueryItem(name: "action", value: "ios_identity_start"),
+                        URLQueryItem(name: "provider", value: provider),
+                        URLQueryItem(name: "ios_oauth", value: "1")
+                    ]
+                    if let bounceURL = bounce.url {
+                        targetURL = bounceURL
+                        comps = bounce
+                        items = bounce.queryItems ?? []
+                    }
                 }
                 comps.queryItems = items
                 if let updated = comps.url {

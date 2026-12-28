@@ -9229,7 +9229,7 @@ test("153. iOS OAuth bounces ?ios_oauth=1 to endgroove://auth, Swift retains/pre
   const wvSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wvSwift.includes("private let hapticMedium = UIImpactFeedbackGenerator"), "Swift must retain persistent haptic generators");
   assert.ok(wvSwift.includes('case "prepareHaptic"'), "Swift must support prepareHaptic bridge action");
-  assert.ok(wvSwift.includes("ios_oauth=1"), "Swift startOAuthSession must pass redirect_to=?ios_oauth=1 for Netlify Identity");
+  assert.ok(wvSwift.includes('URLQueryItem(name: "ios_oauth", value: "1")'), "Swift startOAuthSession must pass ios_oauth=1 for Netlify Identity");
 
   const appSwift = fs.readFileSync("ios/Endgroove/EndgrooveApp.swift", "utf8");
   assert.ok(appSwift.includes("ios_oauth"), "EndgrooveApp must strip ios_oauth query param on deep-link return");
@@ -9259,4 +9259,48 @@ test("153. iOS OAuth bounces ?ios_oauth=1 to endgroove://auth, Swift retains/pre
   const getJson = await getRes.json();
   assert.equal(getRes.status, 200);
   assert.equal(getJson.apiKeys.discogs.token, "PAT_SECRET_123", "Discogs PAT must persist regardless of accountId casing");
+});
+
+
+// ============================================================================
+// 154. Bulletproof iOS OAuth Cookie Bounce & Discogs iOS Keychain Mirror
+// ============================================================================
+test("154. auth.mjs ios_identity_start sets eg_ios_oauth=1 cookie, index.html bounces even if query stripped, and Discogs mirrors to iOS Keychain", async () => {
+  const { handleAuthRequest } = await import("../netlify/functions/auth.mjs");
+  const startRes = await handleAuthRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/auth?action=ios_identity_start&provider=google&ios_oauth=1", {
+    method: "GET"
+  }));
+  assert.equal(startRes.status, 302);
+  const loc = startRes.headers.get("location") || "";
+  const cookie = startRes.headers.get("set-cookie") || "";
+  assert.ok(loc.includes("/.netlify/identity/authorize?provider=google"), "Must redirect to Netlify Identity authorize");
+  assert.ok(cookie.includes("eg_ios_oauth=1"), "Must set eg_ios_oauth=1 cookie so bounce works even if GoTrue strips redirect_to");
+
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    let redirected = "";
+    document.cookie = "eg_ios_oauth=1";
+    const fakeLoc = {
+      search: "",
+      hash: "#access_token=tok_no_query&token_type=bearer",
+      replace(u) { redirected = u; }
+    };
+    handleIosOAuthBounce(fakeLoc);
+
+    const posted = [];
+    window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage(m) { posted.push(m); } } } };
+    state.discogsToken = "PAT_IOS_KC_999";
+    state.discogsUsername = "";
+    saveDiscogsAuthLocal();
+    const kcWrite = posted.find(m => m && m.action === "setSecret" && m.key === "endgroove_discogs_creds_v1");
+    return {
+      redirected,
+      kcSaved: Boolean(kcWrite && kcWrite.value && kcWrite.value.includes("PAT_IOS_KC_999"))
+    };
+  })()`);
+  assert.equal(res.redirected, "endgroove://auth#access_token=tok_no_query&token_type=bearer", "Must bounce via eg_ios_oauth cookie even when query string is empty");
+  assert.equal(res.kcSaved, true, "Discogs token must mirror to iOS Keychain via saveSecretToNative");
+
+  const wvSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wvSwift.includes('"ios_identity_start"'), "EndgrooveWebView.swift must route Netlify Identity authorize through ios_identity_start");
 });

@@ -293,6 +293,19 @@ export async function handleAuthRequest(
   const origin = getRequestOrigin(req);
   const providerParam = String(url.searchParams.get("provider") || "").toLowerCase();
   const queryAction = String(url.searchParams.get("action") || "").toLowerCase();
+
+  if (req.method === "GET" && queryAction === "ios_identity_start") {
+    const prov = String(url.searchParams.get("provider") || "google").trim().toLowerCase();
+    const safeProv = /^[a-z0-9_-]{2,24}$/.test(prov) ? prov : "google";
+    const redirectTarget = `${origin}/?ios_oauth=1`;
+    const authorizeUrl = `${origin}/.netlify/identity/authorize?provider=${encodeURIComponent(safeProv)}&redirect_to=${encodeURIComponent(redirectTarget)}`;
+    const headers = new Headers({
+      Location: authorizeUrl,
+      "Cache-Control": "no-store"
+    });
+    headers.append("Set-Cookie", "eg_ios_oauth=1; Path=/; Max-Age=600; SameSite=Lax; Secure");
+    return new Response(null, { status: 302, headers });
+  }
   const activeFetch = fetchImpl || fetch;
 
   async function resolveIdentity() {

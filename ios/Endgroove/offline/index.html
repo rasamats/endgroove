@@ -232,6 +232,7 @@
     body.theme-day #shutter-btn > span { background-color: #18181b !important; }
     body.theme-day #shutter-btn svg { color: #fafaf9 !important; stroke: #fafaf9 !important; }
     body.theme-day #live-vf-stage .vf-pill { background-color: rgba(0, 0, 0, 0.72) !important; color: #f4f4f5 !important; }
+    body.theme-day #live-vf-stage .vf-pill.vf-pill-locked { background-color: rgba(6, 78, 59, 0.92) !important; color: #6ee7b7 !important; border-color: rgba(52, 211, 153, 0.75) !important; }
     body.theme-day #scan-failed-card { background-color: #fff1f2 !important; border-color: #fda4af !important; }
     body.theme-day #scan-failed-card p, body.theme-day #scan-failed-card button#dismiss-scan-error-btn { color: #9f1239 !important; }
     body.theme-day .sample-classic-toggle-btn {
@@ -2329,8 +2330,14 @@
         if (inNativeWebView) return false;
         const search = String(loc.search || "");
         const hash = String(loc.hash || "");
-        if (!/(?:^|[?&])ios_oauth=1(?:&|$)/i.test(search)) return false;
+        const cookieStr = (typeof document !== "undefined" && typeof document.cookie === "string") ? document.cookie : "";
+        const hasQueryFlag = /(?:^|[?&])ios_oauth=1(?:&|$)/i.test(search);
+        const hasCookieFlag = /(?:^|;\s*)eg_ios_oauth=1(?:;|$)/.test(cookieStr);
+        if (!hasQueryFlag && !hasCookieFlag) return false;
         if (!/(?:access_token=|auth=|discogs_oauth=|error=|confirmation_token=|recovery_token=)/i.test(hash)) return false;
+        if (hasCookieFlag && typeof document !== "undefined") {
+          try { document.cookie = "eg_ios_oauth=; Path=/; Max-Age=0; SameSite=Lax; Secure"; } catch (_) {}
+        }
         const target = "endgroove://auth" + hash;
         if (typeof loc.replace === "function") {
           loc.replace(target);
@@ -3582,6 +3589,17 @@
         if (state.discogsUsername) localStorage.setItem("endgroove_discogs_user_v1", state.discogsUsername);
         else localStorage.removeItem("endgroove_discogs_user_v1");
         localStorage.setItem("endgroove_discogs_instances_v1", JSON.stringify(state.discogsInstanceMap || {}));
+        if (typeof saveSecretToNative === "function") {
+          const kcVal = hasAnyDiscogsCredential()
+            ? JSON.stringify({
+                username: state.discogsUsername || "",
+                token: state.discogsToken || "",
+                oauthToken: state.discogsOAuthToken || "",
+                oauthSecret: state.discogsOAuthSecret || ""
+              })
+            : "";
+          saveSecretToNative("endgroove_discogs_creds_v1", kcVal);
+        }
       } catch (e) {
         try {
           showToast("Storage full — Discogs credentials couldn't be saved locally");
@@ -5035,13 +5053,13 @@
       state.username = handle;
       state.showAuthModal = false;
       state.authError = "";
-      if (isDiscogsConnected()) {
+      if (hasAnyDiscogsCredential()) {
         syncDiscogsCredsToCloud();
+        syncAccountApiKeysToCloud({ includeDiscogs: true, includeAi: hasLocalAiApiConfig() });
+      } else if (hasLocalAiApiConfig()) {
+        syncAccountApiKeysToCloud({ includeDiscogs: false, includeAi: true });
       }
-      if (hasLocalAiApiConfig()) {
-        syncAccountApiKeysToCloud({ includeDiscogs: hasAnyDiscogsCredential(), includeAi: true });
-      }
-      if (!isDiscogsConnected() || !hasLocalAiApiConfig()) {
+      if (!hasAnyDiscogsCredential() || !hasLocalAiApiConfig()) {
         restoreAccountApiKeysFromCloud();
       }
       state.authProviderNotice = null;
@@ -12369,7 +12387,7 @@
         const pill = typeof document !== "undefined" ? document.getElementById("live-camera-hint-pill") : null;
         const stage = typeof document !== "undefined" ? document.getElementById("live-vf-stage") : null;
         if (pill) {
-          pill.classList.remove("border-emerald-400/70", "text-emerald-300", "bg-emerald-950/80", "border-amber-400/50", "text-amber-200");
+          pill.classList.remove("vf-pill-locked", "border-emerald-400/70", "text-emerald-300", "bg-emerald-950/80", "border-amber-400/50", "text-amber-200");
         }
         if (stage) {
           stage.classList.remove("border-emerald-400", "ring-2", "ring-emerald-400/40");
@@ -12570,11 +12588,12 @@
           // Direct DOM update to avoid full re-render flicker
           const pill = document.getElementById("live-camera-hint-pill");
           const stage = document.getElementById("live-vf-stage");
-          if (pill && q.label) {
-            pill.textContent = q.label;
-            pill.classList.toggle("border-emerald-400/70", q.locked);
-            pill.classList.toggle("text-emerald-300", q.locked);
-            pill.classList.toggle("bg-emerald-950/80", q.locked);
+          if (pill) {
+            if (q.label) pill.textContent = q.label;
+            pill.classList.toggle("vf-pill-locked", Boolean(q.locked));
+            pill.classList.toggle("border-emerald-400/70", Boolean(q.locked));
+            pill.classList.toggle("text-emerald-300", Boolean(q.locked));
+            pill.classList.toggle("bg-emerald-950/80", Boolean(q.locked));
             pill.classList.toggle("border-amber-400/50", q.status === "dark" || q.status === "glare");
             pill.classList.toggle("text-amber-200", q.status === "dark" || q.status === "glare");
           }
@@ -21512,6 +21531,22 @@
     // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
+    if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {
+      loadSecretFromNative("endgroove_discogs_creds_v1").then((rawKc) => {
+        if (!rawKc || hasAnyDiscogsCredential()) return;
+        try {
+          const parsed = JSON.parse(rawKc);
+          if (parsed && (parsed.token || (parsed.oauthToken && parsed.oauthSecret))) {
+            state.discogsUsername = String(parsed.username || "").trim();
+            state.discogsToken = String(parsed.token || "").trim();
+            state.discogsOAuthToken = String(parsed.oauthToken || "").trim();
+            state.discogsOAuthSecret = String(parsed.oauthSecret || "").trim();
+            saveDiscogsAuthLocal();
+            render();
+          }
+        } catch (_) {}
+      }).catch(() => {});
+    }
     getOrCreateClientQuotaId();
     maybeAutoOpenGuidedTour();
     render();
