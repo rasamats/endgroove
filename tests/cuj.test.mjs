@@ -937,4 +937,6 @@ test("CUJ 12: Popup toast messages wrap cleanly inside viewport, sit above modal
   assert.ok(tag.includes("max-w-[calc(100vw-2rem)]"), "#toast should stay within mobile viewport margins");
   assert.ok(tag.includes("z-[100]"), "#toast should layer above z-50 modals");
   assert.ok(INDEX_HTML.includes("Math.min(6000, Math.max(2400"), "showToast should extend reading duration for longer messages");
+  assert.ok(INDEX_HTML.includes("function renderStreamingServiceIcon"), "Streaming service icon helper should exist");
+  assert.ok(INDEX_HTML.includes("renderStreamingServiceIcon(sc.id"), "Choose Your Streaming Service buttons should render icons next to service names");
 });
