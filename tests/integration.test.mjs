@@ -8052,8 +8052,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.69", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.69-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.70", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.70-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8080,7 +8080,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.69"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.70"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8199,8 +8199,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.69"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "69"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.70"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "70"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9574,4 +9574,65 @@ test("157. Viewed record history browsing records visits, deduplicates & promote
   assert.equal(out.hidesExpired, true, "Expired entries must be pruned from viewed record history");
   assert.equal(out.clearedCount, 0);
   assert.equal(out.clearedHasPanel, true, "Recent history panel must render cleanly when empty");
+});
+
+// 158. Large & XL font alignment and wrapping safeguards across Record, Feed, Pressing, and Settings
+test("158. Large and XL font sizes apply root scale, un-truncate titles, and keep Record, Feed, and Visual Surface controls wrapping cleanly without overflow", () => {
+  assert.ok(INDEX_HTML.includes('html[data-font-size="large"]'), "Large root font scale rule must exist");
+  assert.ok(INDEX_HTML.includes('html[data-font-size="xlarge"]'), "XL root font scale rule must exist");
+  assert.ok(INDEX_HTML.includes('#story-view .eg-action-row'), "Large/XL CSS must target Record header action row");
+  assert.ok(INDEX_HTML.includes('body.font-size-xlarge button'), "XL CSS must cap button width to prevent overflow");
+  assert.ok(INDEX_HTML.includes('body.font-size-xlarge select'), "XL CSS must cap select width to prevent overflow");
+
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    setFontSize("xlarge");
+    const xlRootPx = document.documentElement.style.fontSize;
+    const xlFontSize = state.fontSize;
+    const xlStored = localStorage.getItem("endgroove_font_size_v1");
+
+    ALBUMS["xl-test"] = {
+      id: "xl-test",
+      title: "A Very Long Album Title That Should Wrap Nicely At XL Font Size",
+      artist: "An Equally Long Artist Ensemble Name",
+      year: "1964",
+      label: "Blue Note",
+      catalogNo: "BST 84163",
+      tracks: [],
+      story: ["Liner notes paragraph."],
+      pressing: { hallmarks: ["RVG stamped", "Ear / Plastylite P"] }
+    };
+    state.crateIds = ["xl-test"];
+    state.activeTab = "story";
+    state.selectedAlbumId = "xl-test";
+    state.storySection = "pressing";
+    render();
+    const storyHtml = document.getElementById("app-viewport").innerHTML;
+
+    state.activeTab = "social";
+    state.socialSection = "feed";
+    state.username = "emil";
+    state.sharedFeed = [
+      { id: "xl-p1", username: "alice", nickname: "Alice", albumId: "xl-test", type: "spin", title: "Long Feed Title", artist: "Artist Name", createdAt: Date.now() - 1000 }
+    ];
+    state.readFeedIds = [];
+    render();
+    const feedHtml = document.getElementById("app-viewport").innerHTML;
+
+    return {
+      xlRootPx,
+      xlFontSize,
+      xlStored,
+      heroWraps: storyHtml.includes('eg-action-row flex flex-wrap items-center justify-between gap-2'),
+      gradeRowWraps: storyHtml.includes('flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70'),
+      feedToolbarWraps: feedHtml.includes('id="social-feed-actions" class="flex flex-wrap items-center justify-between gap-2"') && feedHtml.includes('flex flex-wrap items-center gap-1.5 min-w-0')
+    };
+  })()`);
+
+  assert.equal(res.xlFontSize, "xlarge", "Setting XL font size must update state.fontSize");
+  assert.equal(res.xlRootPx, "20px", "Setting XL font size must set root font-size to 20px");
+  assert.equal(res.xlStored, "xlarge", "Setting XL font size must persist xlarge in localStorage");
+  assert.equal(res.heroWraps, true, "Record hero action bar must wrap cleanly at Large/XL font sizes");
+  assert.equal(res.gradeRowWraps, true, "Visual Surface Check play-grade row must wrap cleanly at Large/XL font sizes");
+  assert.equal(res.feedToolbarWraps, true, "Community feed toolbar must wrap cleanly at Large/XL font sizes");
 });
