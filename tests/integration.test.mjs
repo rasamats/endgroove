@@ -6283,36 +6283,52 @@ test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed
   assert.equal(goodDelJson.posts.length, 0);
 });
 
-test("87. Usage tips moved to Settings with mode switcher and rotating tip card, freeing Lookup space for chat", () => {
+test("87. Usage tips live under compact Tip button on Lookup screen with mode switcher and rotation (not in Settings)", () => {
   const { evalInApp } = createClientHarness();
+
+  // Collapsed by default on Lookup tab, with small Tip button visible
+  evalInApp(`
+    state.activeTab = "scan";
+    state.scanMode = "cover";
+    state.showLookupTips = false;
+    state.lastIdentifiedAlbumId = null;
+    state.scanError = null;
+    render();
+  `);
+  const scanCollapsedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(scanCollapsedHtml.includes('id="lookup-tips-btn"'), "Lookup screen must show compact Tip button");
+  assert.ok(!scanCollapsedHtml.includes('id="lookup-tips-card"'), "Tips card must stay collapsed until Tip button is tapped");
+  assert.ok(!scanCollapsedHtml.includes('id="lookup-chat-card"'), "Record Chat card must not clutter Scan mode");
+
+  // Open tips panel on Lookup screen and test all 5 tip modes + rotation
   for (const mode of ["cover", "pressing", "barcode", "sound", "search"]) {
     evalInApp(`
-      state.activeTab = "settings";
+      state.activeTab = "scan";
+      state.showLookupTips = true;
       state.settingsTipMode = "${mode}";
       state.lookupTipIndex = 0;
       render();
     `);
     const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-    assert.ok(html.includes('id="settings-tips-card"'), `Settings tips card must render in ${mode} mode`);
-    assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render inside Settings in ${mode} mode`);
-    assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in Settings`);
+    assert.ok(html.includes('id="lookup-tips-panel"'), `Lookup tips panel must render in ${mode} mode`);
+    assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render inside Lookup tips panel in ${mode} mode`);
+    assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in Lookup tips panel`);
     const beforeTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
     evalInApp(`rotateLookupTip(1);`);
     const afterTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
     assert.notEqual(afterTitle, beforeTitle, `Rotating tips must advance text in ${mode} mode`);
   }
 
-  evalInApp(`
-    state.activeTab = "scan";
-    state.scanMode = "cover";
-    state.lastIdentifiedAlbumId = null;
-    state.scanError = null;
-    render();
-  `);
-  const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(!scanHtml.includes('id="lookup-tips-card"'), "Tips card must no longer clutter Lookup tab");
-  assert.ok(!scanHtml.includes('id="lookup-chat-card"'), "Record Chat card must not clutter Scan mode");
-  evalInApp(`state.scanMode = "search"; render();`);
+  // Settings must no longer contain Lookup Tips or pseudo-rubric <h2> headers
+  evalInApp(`state.activeTab = "settings"; render();`);
+  const settingsHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!settingsHtml.includes('id="settings-tips-card"'), "Lookup tips must be removed from Settings");
+  assert.ok(!/<h2[^>]*>Accounts<\/h2>/.test(settingsHtml), "Accounts pseudo-rubric header must be removed from Settings");
+  assert.ok(!/<h2[^>]*>App &amp; Support<\/h2>/.test(settingsHtml), "App & Support pseudo-rubric header must be removed from Settings");
+  assert.ok(!/<h2[^>]*>About<\/h2>/.test(settingsHtml), "About pseudo-rubric header must be removed from Settings");
+
+  // Search mode still shows Record Chat card
+  evalInApp(`state.activeTab = "scan"; state.scanMode = "search"; state.showLookupTips = false; render();`);
   const searchHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(searchHtml.includes('id="lookup-chat-card"'), "Record Chat card must render inside Search tab");
 });
@@ -8031,8 +8047,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.59", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.59-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.60", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.60-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8075,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.59"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.60"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8194,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.59"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "59"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.60"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "60"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));

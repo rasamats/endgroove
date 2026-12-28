@@ -87,8 +87,8 @@ function bootEndgrooveApp({
       scrollTop: 0,
       classList: { add: noop, remove: noop, toggle: noop },
       addEventListener: (ev, fn) => {
-        if (!listeners[ev]) listeners[ev] = [];
-        listeners[ev].push(fn);
+        // Real DOM replaces child nodes on innerHTML render; keep latest listener per event
+        listeners[ev] = [fn];
       },
       _clearListeners: () => {
         Object.keys(listeners).forEach(k => delete listeners[k]);
@@ -727,4 +727,46 @@ test("CUJ 8: Clicking Create Account / Sign In button in Interactive Guide opens
   const gha = fs.readFileSync(path.join(ROOT, ".github/workflows/ios-testflight.yml"), "utf8");
   assert.ok(cm.includes('APP_STORE_APPLE_ID: "6851972877"') && cm.includes('get-latest-testflight-build-number "$APP_STORE_APPLE_ID"'));
   assert.ok(!/tags:\s*\n\s*-\s*"ios-v\*"/.test(gha), "GitHub Actions iOS workflow must not duplicate Codemagic ios-v* tag uploads");
+});
+
+// ============================================================================
+// CUJ 9: Lookup Screen Compact Tip Button & Clean Flat Settings (No Rubrics)
+// ============================================================================
+test("CUJ 9: Lookup Tip button toggles tips panel with real clicks and Settings has no pseudo-rubrics", () => {
+  const { evalInApp } = bootEndgrooveApp();
+
+  evalInApp(`
+    state.activeTab = "scan";
+    state.scanMode = "sound";
+    state.showLookupTips = false;
+    render();
+  `);
+  const collapsedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(collapsedHtml.includes('id="lookup-tips-btn"'), "Compact Tip button must render on Lookup screen");
+  assert.ok(!collapsedHtml.includes('id="lookup-tips-panel"'), "Lookup tips panel must be hidden by default");
+
+  // Click Tip button -> opens panel synced to current scanMode ("sound")
+  evalInApp(`document.getElementById("lookup-tips-btn").click();`);
+  assert.equal(evalInApp(`state.showLookupTips`), true, "Clicking Tip button must open Lookup tips panel");
+  assert.equal(evalInApp(`state.settingsTipMode`), "sound", "Opening tips must default to active scan mode");
+  const openHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(openHtml.includes('id="lookup-tips-panel"'), "Lookup tips panel must render after click");
+
+  // Click Next Tip -> rotates tip text
+  const beforeIdx = evalInApp(`state.lookupTipIndex`);
+  evalInApp(`document.getElementById("lookup-tip-next-btn").click();`);
+  const afterIdx = evalInApp(`state.lookupTipIndex`);
+  assert.notEqual(afterIdx, beforeIdx, "Clicking Next tip must advance to the next tip");
+
+  // Click Close button -> closes panel
+  evalInApp(`document.getElementById("close-lookup-tips-btn").click();`);
+  assert.equal(evalInApp(`state.showLookupTips`), false, "Clicking close button must close Lookup tips panel");
+  const closedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!closedHtml.includes('id="lookup-tips-panel"'), "Lookup tips panel must disappear after closing");
+
+  // Settings view: no pseudo-rubrics and no settings-tips-card
+  evalInApp(`state.activeTab = "settings"; render();`);
+  const settingsHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(!settingsHtml.includes('id="settings-tips-card"'), "Settings must not render Lookup Tips card");
+  assert.ok(!/<h2[^>]*>(Accounts|App &amp; Support|About)<\/h2>/.test(settingsHtml), "Settings must not render decorative pseudo-rubric headings");
 });
