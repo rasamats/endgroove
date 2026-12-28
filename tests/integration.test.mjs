@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.51", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.51-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.52", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.52-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.52"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.51"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "51"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.52"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "52"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9133,4 +9133,22 @@ test("144. Shelf persists directly with Endgroove account (Bearer account:<id>) 
   assert.equal(clearRes.status, 200);
   const cleared = await clearRes.json();
   assert.deepEqual(cleared.crateIds, []);
+});
+
+test("145. iOS OAuth uses ASWebAuthenticationSession with endgroove:// callback handoff and opens streaming apps natively", () => {
+  const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wv.includes("import AuthenticationServices"));
+  assert.ok(wv.includes("ASWebAuthenticationSession("));
+  assert.ok(wv.includes('callbackURLScheme: "endgroove"'));
+  assert.ok(wv.includes("startOAuthSession(url: url)"));
+  assert.ok(wv.includes("isStreamingAppURL(url)"));
+  assert.ok(wv.includes("UIApplication.shared.open(url)"));
+
+  const authSrc = fs.readFileSync("netlify/functions/auth.mjs", "utf8");
+  assert.ok(authSrc.includes('url.searchParams.get("ios_oauth") === "1"'));
+  assert.ok(authSrc.includes("endgroove://auth"));
+
+  const discogsOAuthSrc = fs.readFileSync("netlify/functions/discogs-oauth.mjs", "utf8");
+  assert.ok(discogsOAuthSrc.includes('url.searchParams.get("ios_oauth") === "1"'));
+  assert.ok(discogsOAuthSrc.includes("endgroove://auth"));
 });

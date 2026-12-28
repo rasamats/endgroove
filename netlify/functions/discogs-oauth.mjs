@@ -103,6 +103,7 @@ export async function handleDiscogsOAuthRequest(
       await store.setJSON(reqToken, {
         secret: reqSecret,
         returnTo: safeReturnTo,
+        iosApp: url.searchParams.get("ios_oauth") === "1",
         createdAt: Date.now()
       });
 
@@ -129,7 +130,7 @@ export async function handleDiscogsOAuthRequest(
         await store.delete(oauthToken).catch(() => {});
       }
     }
-    const safeReturn = resolveSafeReturnUrl(saved && saved.returnTo, origin);
+    const safeReturn = (saved && saved.iosApp) ? "endgroove://auth" : resolveSafeReturnUrl(saved && saved.returnTo, origin);
 
     if (denied || !oauthToken || !oauthVerifier) {
       return redirectWithError(safeReturn, "Discogs sign-in was cancelled.");

@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.51";
+    const APP_VERSION = "0.1.52";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2331,6 +2331,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.52",
+        date: "2026-12-27",
+        notes: [
+          "Replaced SFSafariViewController OAuth in iOS with ASWebAuthenticationSession + endgroove:// callback handoff so sign-in auto-dismisses cleanly with zero lingering browser buttons",
+          "Opened Apple Music, Spotify, Tidal, and YouTube links via native iOS Universal Links instead of an in-app Safari browser modal"
+        ]
+      },
       {
         version: "0.1.51",
         date: "2026-12-27",
@@ -6672,6 +6680,17 @@
         if (savedRepo) {
           state.githubRepoUrl = normalizeGithubRepoUrl(savedRepo);
           state.githubRepoDraft = state.githubRepoUrl;
+        }
+      } catch (e) {}
+      try {
+        const bootParams = new URLSearchParams(window.location.search || "");
+        const bootHash = String(window.location.hash || "");
+        if (
+          bootParams.get("ios_oauth") === "1" &&
+          !isNativeIOSApp() &&
+          /^#(auth|access_token|discogs_oauth|auth_error|discogs_oauth_error)=/i.test(bootHash)
+        ) {
+          window.location.replace(`endgroove://auth${bootHash}`);
         }
       } catch (e) {}
       handleAuthOAuthHash();

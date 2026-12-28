@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SafariServices
 import Security
 import SwiftUI
@@ -79,8 +80,9 @@ struct EndgrooveWebView: UIViewRepresentable {
         coordinator.loadingObservation?.invalidate()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
         var parent: EndgrooveWebView
+        private var authSession: ASWebAuthenticationSession?
         weak var webView: WKWebView?
         var progressObservation: NSKeyValueObservation?
         var loadingObservation: NSKeyValueObservation?
@@ -146,7 +148,7 @@ struct EndgrooveWebView: UIViewRepresentable {
             }
 
             if isOAuthURL(url) {
-                presentSafari(url: url)
+                startOAuthSession(url: url)
                 decisionHandler(.cancel)
                 return
             }
@@ -157,9 +159,13 @@ struct EndgrooveWebView: UIViewRepresentable {
                 return
             }
 
-            // External links (Discogs Marketplace, eBay, Amazon, Spotify, Apple Music, Social)
+            // External links: open streaming apps natively via Universal Links; other web links in Safari sheet
             if navigationAction.navigationType == .linkActivated || navigationAction.targetFrame == nil {
-                presentSafari(url: url)
+                if isStreamingAppURL(url) {
+                    UIApplication.shared.open(url)
+                } else {
+                    presentSafari(url: url)
+                }
                 decisionHandler(.cancel)
                 return
             }
@@ -209,8 +215,12 @@ struct EndgrooveWebView: UIViewRepresentable {
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
             if let url = navigationAction.request.url {
-                if EndgrooveNavigator.isEndgrooveHost(url.host) {
+                if isOAuthURL(url) {
+                    startOAuthSession(url: url)
+                } else if EndgrooveNavigator.isEndgrooveHost(url.host) {
                     webView.load(URLRequest(url: url))
+                } else if isStreamingAppURL(url) {
+                    UIApplication.shared.open(url)
                 } else {
                     presentSafari(url: url)
                 }
@@ -347,12 +357,68 @@ struct EndgrooveWebView: UIViewRepresentable {
             presentActivitySheet(items: [tmpURL])
         }
 
+        private func isStreamingAppURL(_ url: URL) -> Bool {
+            let host = (url.host ?? "").lowercased()
+            return host == "music.apple.com"
+                || host.hasSuffix(".music.apple.com")
+                || host == "open.spotify.com"
+                || host == "spotify.com"
+                || host == "tidal.com"
+                || host == "listen.tidal.com"
+                || host == "youtube.com"
+                || host == "www.youtube.com"
+                || host == "m.youtube.com"
+                || host == "youtu.be"
+        }
+
+        private func startOAuthSession(url: URL) {
+            var targetURL = url
+            if EndgrooveNavigator.isEndgrooveHost(url.host),
+               var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                var items = comps.queryItems ?? []
+                if !items.contains(where: { $0.name == "ios_oauth" }) {
+                    items.append(URLQueryItem(name: "ios_oauth", value: "1"))
+                }
+                comps.queryItems = items
+                if let updated = comps.url {
+                    targetURL = updated
+                }
+            }
+            DispatchQueue.main.async {
+                let session = ASWebAuthenticationSession(
+                    url: targetURL,
+                    callbackURLScheme: "endgroove"
+                ) { [weak self] callbackURL, _ in
+                    guard let self else { return }
+                    self.authSession = nil
+                    if let callbackURL {
+                        self.parent.navigator.handleIncomingURL(callbackURL)
+                    }
+                }
+                session.presentationContextProvider = self
+                session.prefersEphemeralWebBrowserSession = false
+                self.authSession = session
+                session.start()
+            }
+        }
+
+        func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+            if let win = webView?.window {
+                return win
+            }
+            if let win = Self.topViewController()?.view.window {
+                return win
+            }
+            return ASPresentationAnchor()
+        }
+
         private func presentSafari(url: URL) {
             DispatchQueue.main.async {
                 guard let presenter = Self.topViewController() else { return }
                 let safari = SFSafariViewController(url: url)
                 safari.preferredBarTintColor = UIColor(red: 12/255, green: 12/255, blue: 15/255, alpha: 1)
                 safari.preferredControlTintColor = UIColor(red: 245/255, green: 158/255, blue: 11/255, alpha: 1)
+                safari.dismissButtonStyle = .close
                 presenter.present(safari, animated: true)
             }
         }

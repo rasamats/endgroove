@@ -342,7 +342,8 @@ export async function handleAuthRequest(
 
     const requestedReturn = String(url.searchParams.get("returnOrigin") || "").trim();
     const safeReturnOrigin = isAllowedReturnOrigin(requestedReturn, origin) ? requestedReturn : origin;
-    const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam, returnOrigin: safeReturnOrigin }, STATE_TTL_MS);
+    const iosApp = url.searchParams.get("ios_oauth") === "1";
+    const stateToken = signToken({ nonce: crypto.randomBytes(12).toString("hex"), provider: providerParam, returnOrigin: safeReturnOrigin, iosApp }, STATE_TTL_MS);
     const built = buildOAuthAuthorizeUrl(providerParam, origin, stateToken);
     if (!built.ok) {
       const hint = providerParam === "google"
@@ -380,7 +381,7 @@ export async function handleAuthRequest(
     }
 
     const verifiedState = verifyToken(stateToken);
-    const errTargetOrigin = (verifiedState && isAllowedReturnOrigin(verifiedState.returnOrigin, origin)) ? verifiedState.returnOrigin : origin;
+    const errTargetOrigin = (verifiedState && verifiedState.iosApp) ? "endgroove://auth" : ((verifiedState && isAllowedReturnOrigin(verifiedState.returnOrigin, origin)) ? verifiedState.returnOrigin : origin);
     if (oauthErr) {
       return redirectToApp(errTargetOrigin, { error: `${providerParam} sign-in cancelled (${oauthErr})` });
     }
@@ -539,10 +540,10 @@ export async function handleAuthRequest(
       await store.setJSON(userKey, user);
 
       const sessionToken = signToken({ sub: user.id, handle: user.handle, provider: user.provider });
-      const targetOrigin = isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin;
+      const targetOrigin = (verifiedState && verifiedState.iosApp) ? "endgroove://auth" : (isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin);
       return redirectToApp(targetOrigin, { ok: true, user: publicUser(user), token: sessionToken });
     } catch (err) {
-      const targetOrigin = isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin;
+      const targetOrigin = (verifiedState && verifiedState.iosApp) ? "endgroove://auth" : (isAllowedReturnOrigin(verifiedState.returnOrigin, origin) ? verifiedState.returnOrigin : origin);
       return redirectToApp(targetOrigin, { error: err.message || `${providerParam} sign-in failed` });
     }
   }
