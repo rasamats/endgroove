@@ -1,13 +1,7 @@
 name: Build Android APK
 
 on:
-  push:
-    branches: [main, dev]
-    paths:
-      - "android/**"
-      - "index.html"
-      - "icon-512.png"
-      - ".github/workflows/android-apk.yml"
+  # Temporarily disabled automatic push builds; trigger manually via workflow_dispatch when needed
   workflow_dispatch:
 
 jobs:
