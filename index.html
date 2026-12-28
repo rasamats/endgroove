@@ -2345,7 +2345,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.72";
+    const APP_VERSION = "0.1.73";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2394,6 +2394,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.73",
+        date: "2026-12-28",
+        notes: [
+          "Print xcodebuild error lines directly in Codemagic Step 6 output on archive failure for faster debugging"
+        ]
+      },
       {
         version: "0.1.72",
         date: "2026-12-28",

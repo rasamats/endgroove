@@ -59,9 +59,21 @@ workflows:
           xcode-project use-profiles --project "$XCODE_PROJECT"
       - name: Build signed IPA
         script: |
-          xcode-project build-ipa \
+          set -o pipefail
+          if ! xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
-            --scheme "$XCODE_SCHEME"
+            --scheme "$XCODE_SCHEME"; then
+            echo "=== XCODEBUILD ERROR SUMMARY ==="
+            for log in /tmp/xcodebuild_logs/*.log; do
+              if [ -f "$log" ]; then
+                echo "--- $log ---"
+                grep -nE "error:|fatal:|Provisioning profile|requires a provisioning|entitlement" "$log" | tail -n 80 || true
+                echo "--- tail of $log ---"
+                tail -n 60 "$log" || true
+              fi
+            done
+            exit 1
+          fi
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
