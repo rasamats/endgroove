@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.52", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.52-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.53", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.53-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.52"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.53"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.52"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "52"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.53"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "53"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8571,97 +8571,15 @@ test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) whi
   assert.ok(INDEX_HTML.includes("open-settings-ai-key-btn"));
 });
 
-test("137. Settings Appearance exposes 6 selectable UX Style themes alongside Classic with persistence and theme-color sync", () => {
-  const { evalInApp } = createClientHarness();
-
-  // Instrument document.body.classList and meta[name="theme-color"] to verify live toggles
-  evalInApp(`
-    window.__bodyClasses = new Set();
-    document.body.classList = {
-      add(c) { window.__bodyClasses.add(c); },
-      remove(c) { window.__bodyClasses.delete(c); },
-      toggle(c, force) {
-        if (force === true) { window.__bodyClasses.add(c); return true; }
-        if (force === false) { window.__bodyClasses.delete(c); return false; }
-        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
-        window.__bodyClasses.add(c); return true;
-      },
-      contains(c) { return window.__bodyClasses.has(c); }
-    };
-    window.__metaThemeColor = "#0c0c0f";
-    const origQS = document.querySelector;
-    document.querySelector = (sel) => {
-      if (sel === 'meta[name="theme-color"]') {
-        return { setAttribute(k, v) { if (k === "content") window.__metaThemeColor = v; } };
-      }
-      return origQS ? origQS(sel) : null;
-    };
-  `);
-
-  // Verify UX_STYLES registry contains Classic + all 6 mockup styles
-  const styleIds = Array.from(evalInApp("UX_STYLES.map(s => s.id)"));
-  assert.deepEqual(styleIds, ["classic", "hifi", "editorial", "midnight", "crate", "swiss", "kissa", "turntable", "leather", "flatlight", "flatdark", "linn", "technics", "vpi", "yamaha", "pioneer", "marantz", "thorens"]);
-
-  // Navigate to Settings and verify all 7 style buttons render
-  evalInApp('state.activeTab = "settings"; render();');
-  const html = evalInApp("document.getElementById('app-viewport').innerHTML");
-  assert.ok(html.includes('id="settings-ux-style-grid"'), "UX style grid rendered in Settings");
-  for (const id of styleIds) {
-    assert.ok(html.includes(`data-ux-style="${id}"`), `UX style button rendered for ${id}`);
-  }
-
-  // Light mockup styles (hifi, editorial, crate, swiss) enable theme-day + their ux-* class + theme-color
-  const lightExpected = [
-    ["hifi", "#f4f1ea"],
-    ["editorial", "#faf6ee"],
-    ["crate", "#efe6d5"],
-    ["swiss", "#ffffff"],
-    ["turntable", "#dfdcd4"],
-    ["flatlight", "#f7f7f5"]
-  ];
-  for (const [lightId, expectedColor] of lightExpected) {
-    evalInApp(`setUxStyle("${lightId}")`);
-    assert.equal(evalInApp("state.uxStyle"), lightId);
-    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), lightId);
-    assert.equal(evalInApp(`document.body.classList.contains("ux-${lightId}")`), true, `body has ux-${lightId}`);
-    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true, `${lightId} inherits theme-day`);
-    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "light");
-    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
-  }
-
-  // Dark mockup styles (midnight, kissa) disable theme-day + enable their ux-* class + theme-color
-  const darkExpected = [
-    ["midnight", "#08090c"],
-    ["kissa", "#16120e"],
-    ["leather", "#271a13"],
-    ["flatdark", "#111113"]
-  ];
-  for (const [darkId, expectedColor] of darkExpected) {
-    evalInApp(`setUxStyle("${darkId}")`);
-    assert.equal(evalInApp("state.uxStyle"), darkId);
-    assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), darkId);
-    assert.equal(evalInApp(`document.body.classList.contains("ux-${darkId}")`), true, `body has ux-${darkId}`);
-    assert.equal(evalInApp('document.body.classList.contains("theme-day")'), false, `${darkId} uses dark base`);
-    assert.equal(evalInApp("document.documentElement.style.colorScheme"), "dark");
-    assert.equal(evalInApp('document.body.classList.contains("ux-swiss")'), false, "previous ux-* class cleared");
-    assert.equal(evalInApp("window.__metaThemeColor"), expectedColor);
-  }
-
-  // Switching Day / Night / Auto resets uxStyle back to classic cleanly
-  evalInApp('setThemeMode("day")');
-  assert.equal(evalInApp("state.uxStyle"), "classic");
-  assert.equal(evalInApp('localStorage.getItem("endgroove_ux_style_v1")'), "classic");
-  assert.equal(evalInApp('document.body.classList.contains("ux-flatdark")'), false);
-  assert.equal(evalInApp('document.body.classList.contains("theme-day")'), true);
-  assert.equal(evalInApp("window.__metaThemeColor"), "#f4f6f9");
-  assert.equal(evalInApp('document.body.classList.contains("ux-custom")'), false, "classic disables ux-custom");
-
-  // Deep layout rules exist across styles (top masthead nav, floating dock, skeuomorphic bevels, borderless flat)
-  assert.ok(INDEX_HTML.includes("body.ux-editorial .phone-shell > nav.glass-bar"), "editorial top masthead nav rule");
-  assert.ok(INDEX_HTML.includes("body.ux-midnight .phone-shell > nav.glass-bar"), "midnight floating glass dock rule");
-  assert.ok(INDEX_HTML.includes("body.ux-turntable button:not(.tab-btn)"), "turntable tactile 3D button rule");
-  assert.ok(INDEX_HTML.includes("body.ux-leather :is(.bg-zinc-900"), "leather stitched seam rule");
-  assert.ok(INDEX_HTML.includes("body.ux-flatlight"), "super-flat light rule");
+test("137. UX Styles are temporarily disabled in Settings Appearance and reset saved styles back to Classic", () => {
+  const { evalInApp, elements, storage } = createClientHarness({
+    initialStorage: { endgroove_ux_style_v1: "linn" }
+  });
+  const settingsHtml = elements.get("settings-content")?.innerHTML || "";
+  assert.ok(!settingsHtml.includes('id="settings-ux-style-grid"'), "UX Style picker must be hidden from Settings while disabled");
+  assert.equal(evalInApp("state.uxStyle"), "classic", "Saved non-classic style must reset to classic on boot");
+  assert.equal(storage.get("endgroove_ux_style_v1"), undefined, "Old saved style key should be cleared");
+  assert.ok(!String(evalInApp("document.body.className") || "").includes("ux-custom"));
 });
 
 test("138. Redesigned Send Feedback dialog exposes Bug/Idea/Other tabs, What's affected? select, screenshot dropzone, view details preview, and Review report step", async () => {
@@ -8884,102 +8802,20 @@ test("139. Streaming track play auto-resolves direct playable URLs across all 4 
   assert.ok(trackHtml.includes('data-try-service="youtube"'), "Not Found banner must offer one-tap switch to other platforms");
 });
 
-test("140. Classic turntable & hi-fi deck skeuomorphic themes activate bold metal knobs, VU/Volt meters, and deck badges", () => {
+test("140. Classic turntable & hi-fi deck themes stay inactive while UX_STYLES_ENABLED is false", () => {
   const { evalInApp } = createClientHarness();
-  evalInApp(`
-    window.__bodyClasses = new Set();
-    document.body.classList = {
-      add(c) { window.__bodyClasses.add(c); },
-      remove(c) { window.__bodyClasses.delete(c); },
-      toggle(c, force) {
-        if (force === true) { window.__bodyClasses.add(c); return true; }
-        if (force === false) { window.__bodyClasses.delete(c); return false; }
-        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
-        window.__bodyClasses.add(c); return true;
-      },
-      contains(c) { return window.__bodyClasses.has(c); }
-    };
-  `);
-
-  // Verify the persistent skeuomorphic analog deck console markup exists in index.html
-  assert.ok(INDEX_HTML.includes('id="skeuo-deck-console"'), "Analog deck console container exists");
-  assert.ok(INDEX_HTML.includes('id="skeuo-knob-vol"'), "Machined metal GAIN knob exists");
-  assert.ok(INDEX_HTML.includes('id="skeuo-knob-bias"'), "Machined metal BIAS knob exists");
-  assert.ok(INDEX_HTML.includes('id="skeuo-vu-needle"'), "Analog VU meter needle exists");
-  assert.ok(INDEX_HTML.includes('id="skeuo-volt-needle"'), "Analog Volt meter needle exists");
-  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="checkbox"]'), "Skeuomorphic mechanical toggle checkbox CSS exists");
-  assert.ok(INDEX_HTML.includes('body.ux-skeuo input[type="range"]'), "Skeuomorphic pitch-fader slider CSS exists");
-  assert.ok(INDEX_HTML.includes('body.ux-skeuo select'), "Skeuomorphic machined select dropdown CSS exists");
-  assert.ok(INDEX_HTML.includes('--skeuo-btn-skirt'), "Skeuomorphic 3D beveled button skirt CSS exists");
-  assert.ok(INDEX_HTML.includes('--skeuo-screw'), "Skeuomorphic 4-corner screw rivet chassis CSS exists");
-
-  const deckThemes = [
-    ["linn", "LINN SONDEK LP12", false],
-    ["technics", "TECHNICS SL-1200", true],
-    ["vpi", "VPI CLASSIC", false],
-    ["yamaha", "YAMAHA CA-2010", true],
-    ["pioneer", "PIONEER SX-1980", true],
-    ["marantz", "MARANTZ 2270", false],
-    ["thorens", "THORENS TD-124", true]
-  ];
-
-  for (const [id, badge, isDay] of deckThemes) {
-    evalInApp(`setUxStyle("${id}")`);
-    assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), true, `${id} enables ux-skeuo`);
-    assert.equal(evalInApp(`document.body.classList.contains("ux-${id}")`), true, `${id} enables ux-${id}`);
-    assert.equal(evalInApp(`document.body.classList.contains("theme-day")`), isDay, `${id} day/night base matches`);
-    assert.equal(evalInApp(`UX_STYLE_MAP["${id}"].deckBadge`), badge, `${id} exposes exact deck nameplate`);
-  }
-
-  // Switching to a non-skeuo theme removes ux-skeuo
-  evalInApp(`setUxStyle("flatdark")`);
-  assert.equal(evalInApp(`document.body.classList.contains("ux-skeuo")`), false, "flatdark clears ux-skeuo");
+  evalInApp('setUxStyle("linn")');
+  assert.equal(evalInApp("state.uxStyle"), "classic");
+  const cls = String(evalInApp("document.body.className") || "");
+  assert.ok(!cls.includes("ux-linn") && !cls.includes("ux-skeuo") && !cls.includes("ux-deck"));
 });
 
-test("141. Ground-up Turntable UI architecture renders full-bleed faceplate, spinning platter, pivoting tonearm, pitch fader, and Xcode Cloud ci_post_clone.sh", () => {
-  assert.ok(fs.existsSync(path.join(ROOT, "deck/turntable.css")), "deck/turntable.css exists");
-  assert.ok(fs.existsSync(path.join(ROOT, "ios/Endgroove/offline/deck/turntable.css")), "offline deck/turntable.css synced");
-  assert.ok(fs.existsSync(path.join(ROOT, "ios/ci_scripts/ci_post_clone.sh")), "Xcode Cloud ci_post_clone.sh exists");
-  assert.ok(INDEX_HTML.includes('href="deck/turntable.css"'), "index.html links deck/turntable.css");
-  assert.ok(INDEX_HTML.includes('id="deck-faceplate"'), "Preamp faceplate exists");
-  assert.ok(INDEX_HTML.includes('id="deck-knob-source"'), "Real rotary source selector knob exists");
-  assert.ok(INDEX_HTML.includes('id="deck-meter-vu-needle"'), "Faceplate VU meter needle exists");
-  assert.ok(INDEX_HTML.includes('id="deck-meter-volt-needle"'), "Faceplate Volt meter needle exists");
-
-  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
-  evalInApp(`
-    window.__bodyClasses = new Set();
-    document.body.classList = {
-      add(c) { window.__bodyClasses.add(c); },
-      remove(c) { window.__bodyClasses.delete(c); },
-      toggle(c, force) {
-        if (force === true) { window.__bodyClasses.add(c); return true; }
-        if (force === false) { window.__bodyClasses.delete(c); return false; }
-        if (window.__bodyClasses.has(c)) { window.__bodyClasses.delete(c); return false; }
-        window.__bodyClasses.add(c); return true;
-      },
-      contains(c) { return window.__bodyClasses.has(c); }
-    };
-    setUxStyle("technics");
-    state.selectedAlbumId = "kind-of-blue";
-    state.activeTab = "story";
-    render();
-  `);
-
-  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), true, "technics activates ux-deck full-bleed architecture");
-  const storyHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(storyHtml.includes('id="deck-turntable-unit"'), "Record view renders physical turntable plinth unit");
-  assert.ok(storyHtml.includes('id="deck-vinyl-disc"'), "Record view renders spinning vinyl platter");
-  assert.ok(storyHtml.includes('id="deck-tonearm"'), "Record view renders pivoting tonearm");
-  assert.ok(storyHtml.includes('id="deck-start-stop-btn"'), "Record view renders START/STOP hardware button");
-  assert.ok(storyHtml.includes('id="deck-rpm-33"') && storyHtml.includes('id="deck-rpm-45"'), "Record view renders 33/45 RPM buttons");
-  assert.ok(storyHtml.includes('id="deck-pitch-fader"'), "Record view renders live pitch fader slider");
-
-  // Switching back to Classic removes ux-deck and hides the turntable unit
-  evalInApp(`setUxStyle("classic"); render();`);
-  assert.equal(evalInApp(`document.body.classList.contains("ux-deck")`), false, "classic disables ux-deck");
-  const classicHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(!classicHtml.includes('id="deck-turntable-unit"'), "Classic view does not inject turntable unit");
+test("141. Turntable UI assets remain preserved in repo while hidden in Classic mode alongside Xcode Cloud ci_post_clone.sh", () => {
+  assert.ok(fs.existsSync("deck/turntable.css"), "deck/turntable.css stays preserved for future re-enable");
+  assert.ok(fs.existsSync("ios/ci_scripts/ci_post_clone.sh"), "Xcode Cloud post-clone script remains present");
+  assert.ok(!INDEX_HTML.includes('<link rel="stylesheet" href="deck/turntable.css"'), "turntable.css should not load while UX Styles are disabled");
+  assert.ok(INDEX_HTML.includes("const UX_STYLES_ENABLED = false;"));
+  assert.ok(INDEX_HTML.includes('<header id="deck-faceplate" class="hidden"'));
 });
 
 test("142. Codemagic zero-Mac iOS TestFlight workflow (codemagic.yaml) configures M2 builds, XcodeGen, automatic signing, and TestFlight upload", () => {
