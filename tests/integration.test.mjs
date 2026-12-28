@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.55", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.55-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.56", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.56-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.55"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.56"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.55"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "55"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.56"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "56"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9141,8 +9141,9 @@ test("151. Guided Tour walks through 5 steps, saves completion, and can be re-ru
       step0Ok: s0.includes("Welcome to Endgroove") && s0.includes("15 Free AI Scans"),
       step1Ok: s1.includes("Connect Discogs"),
       step2Ok: s2.includes("Choose Your Streaming Service") && s2.includes("Spotify"),
-      step3Ok: s3.includes("Record Store Mode"),
-      step4Ok: s4.includes("Ready to Spin"),
+      step3Ok: s3.includes("Record Store Mode") && s3.includes("System Haptics") && s3.includes('id="tour-test-haptic-btn"') && s3.includes('id="tour-enable-location-btn"'),
+      step4Ok: s4.includes("Ready to Spin") && s4.includes("Kind of Blue") && s4.includes("The Dark Side of the Moon") && s4.includes("Rumours"),
+      openedSample: openTourTestAlbum("kind-of-blue") && state.selectedAlbumId === "kind-of-blue" && Boolean(ALBUMS["kind-of-blue"] && ALBUMS["kind-of-blue"].cover && ALBUMS["kind-of-blue"].cover.startsWith("data:image/")) && state.activeTab === "story" && state.storySection === "pressing",
       autoSecond
     };
   })()`);
@@ -9152,6 +9153,7 @@ test("151. Guided Tour walks through 5 steps, saves completion, and can be re-ru
   assert.equal(res.step2Ok, true);
   assert.equal(res.step3Ok, true);
   assert.equal(res.step4Ok, true);
+  assert.equal(res.openedSample, true, "Tapping a test album in the guide should open it directly in Pressing view");
   assert.equal(res.autoSecond, false, "Once completed, tour should not auto-open again unless user clicks Run Guided Tour");
 });
 
