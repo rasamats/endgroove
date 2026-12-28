@@ -8052,8 +8052,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.68", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.68-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.69", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.69-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8080,7 +8080,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.68"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.69"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8199,8 +8199,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.68"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "68"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.69"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "69"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9521,4 +9521,57 @@ test("156. Discogs import buttons disable until connected, garbage collectors ar
     body: JSON.stringify({ action: "share", username: "", album: { title: "Test LP" } })
   }), { shelfStore, feedStore });
   assert.equal(anonShare.status, 400);
+});
+
+// 157. Viewed record history browsing (recent tab, reopen, dedupe, retention pruning, clear & empty state)
+test("157. Viewed record history browsing records visits, deduplicates & promotes latest, reopens Record view, prunes expired entries, and clears cleanly", () => {
+  const { evalInApp } = createClientHarness();
+  const out = evalInApp(`(() => {
+    state.recentHistory = [];
+    state.historyRetentionDays = 7;
+    state.historyMaxCount = 100;
+
+    ALBUMS["hist-1"] = { id: "hist-1", artist: "The Dave Brubeck Quartet", title: "Time Out", year: "1959", label: "Columbia", catalogNo: "CL 1397", tracks: [], story: [], pressing: {} };
+    ALBUMS["hist-2"] = { id: "hist-2", artist: "John Coltrane", title: "Blue Train", year: "1957", label: "Blue Note", catalogNo: "BLP 1577", tracks: [], story: [], pressing: {} };
+
+    openAlbumStory("hist-1");
+    openAlbumStory("hist-2");
+    // Revisit hist-1: should deduplicate and move hist-1 back to the top
+    openAlbumStory("hist-1");
+
+    // Inject an expired 10-day-old record and prune
+    state.recentHistory.push({ id: "hist-old", artist: "Archive Artist", title: "Expired LP", viewedAt: Date.now() - 10 * 86400000 });
+    saveRecentHistory();
+    const orderAfterRevisit = state.recentHistory.map(x => x.id);
+
+    // Browse Collection -> Recent tab
+    state.activeTab = "crate";
+    state.shelfSection = "recent";
+    render();
+    const recentHtml = document.getElementById("app-viewport").innerHTML;
+
+    // Clear history and verify clean empty state
+    state.recentHistory = [];
+    saveRecentHistory();
+    render();
+    const clearedHtml = document.getElementById("app-viewport").innerHTML;
+
+    return {
+      orderAfterRevisit,
+      hasRecentPanel: recentHtml.includes('id="recent-history-panel"'),
+      showsTimeOut: recentHtml.includes("Time Out"),
+      showsBlueTrain: recentHtml.includes("Blue Train"),
+      hidesExpired: !recentHtml.includes("Expired LP"),
+      clearedCount: state.recentHistory.length,
+      clearedHasPanel: clearedHtml.includes('id="recent-history-panel"')
+    };
+  })()`);
+
+  assert.deepEqual(Array.from(out.orderAfterRevisit), ["hist-1", "hist-2"], "Revisiting an album must deduplicate it, promote it to top, and prune expired entries");
+  assert.equal(out.hasRecentPanel, true, "Recent history panel must render under Collection -> Recent");
+  assert.equal(out.showsTimeOut, true);
+  assert.equal(out.showsBlueTrain, true);
+  assert.equal(out.hidesExpired, true, "Expired entries must be pruned from viewed record history");
+  assert.equal(out.clearedCount, 0);
+  assert.equal(out.clearedHasPanel, true, "Recent history panel must render cleanly when empty");
 });

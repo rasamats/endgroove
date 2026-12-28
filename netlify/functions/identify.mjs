@@ -668,12 +668,10 @@ function buildFallbackStoryAlbum({
     ...extraPersonnel
   ];
 
-  const identifiers = Array.isArray(discogsRel?.identifiers)
-    ? discogsRel.identifiers.filter(idItem => idItem && idItem.value).slice(0, 6).map(idItem => `${idItem.type}: ${idItem.value}`)
-    : [];
+  const identifiers = formatDiscogsIdentifiers(discogsRel?.identifiers, 8);
 
   const avgRating = discogsRel?.community?.rating?.average;
-  const score10 = avgRating ? Math.round(avgRating * 2 * 10) / 10 : null;
+  const score10 = calibrateDiscogsRatingTo10(avgRating);
 
   const firstSentence = storyParagraphs[0]
     ? (storyParagraphs[0].split(/(?<=[.!?])\s+/)[0] || storyParagraphs[0]).slice(0, 150)
@@ -754,6 +752,64 @@ function buildFallbackStoryAlbum({
   };
 }
 
+export function formatDiscogsIdentifiers(rawList, limit = 8) {
+  const seen = new Set();
+  const out = [];
+  for (const idItem of (Array.isArray(rawList) ? rawList : [])) {
+    if (!idItem || !idItem.value) continue;
+    const val = String(idItem.value).trim();
+    const type = String(idItem.type || "Identifier").trim();
+    const desc = String(idItem.description || "").trim();
+    const label = desc ? `${type} (${desc}): ${val}` : `${type}: ${val}`;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function calibrateDiscogsRatingTo10(avgRating) {
+  const r = Number(avgRating);
+  if (!Number.isFinite(r) || r <= 0) return null;
+  const clamped = Math.max(1.0, Math.min(5.0, r));
+  // Piecewise curve calibrated for collector bias on Discogs (where average owned LP sits ~4.3-4.6/5)
+  const anchors = [
+    [1.0, 1.0],
+    [2.5, 3.0],
+    [3.5, 5.2],
+    [4.0, 6.5],
+    [4.4, 7.5],
+    [4.7, 8.5],
+    [4.9, 9.3],
+    [5.0, 9.8]
+  ];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const [x0, y0] = anchors[i];
+    const [x1, y1] = anchors[i + 1];
+    if (clamped >= x0 && clamped <= x1) {
+      const t = (clamped - x0) / (x1 - x0);
+      return Math.round((y0 + t * (y1 - y0)) * 10) / 10;
+    }
+  }
+  return 9.8;
+}
+
+function dedupeHallmarkLines(arr) {
+  const seen = new Set();
+  const out = [];
+  for (const item of (Array.isArray(arr) ? arr : [])) {
+    const s = String(item || "").trim();
+    if (!s) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
 export async function handleIdentifyRequest(req, options = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -821,6 +877,132 @@ export async function handleIdentifyRequest(req, options = {}) {
 
   if (action === "quota") {
     return Response.json({ ok: true, quota: currentQuota });
+  }
+
+  if (action === "gradeVinyl") {
+    if (!imageBase64) {
+      return Response.json({ ok: false, error: "Missing vinyl surface photo" }, { status: 400 });
+    }
+    const serverGeminiKeyG = (process.env.GEMINI_API_KEY || "").trim();
+    const geminiKeyG = userGeminiKey || serverGeminiKeyG;
+    const consumesG = effectiveTier === "free";
+    if (consumesG && currentQuota.remaining <= 0) {
+      return Response.json(
+        {
+          ok: false,
+          quotaExceeded: true,
+          needsApiKey: true,
+          quota: currentQuota,
+          error: `You've used all ${FREE_MONTHLY_AI_SCANS} free AI scans this month. Upgrade to Endgroove Pro or add your own free API key for unlimited checks.`
+        },
+        { status: 402 }
+      );
+    }
+    if (!geminiKeyG && !hasUserNonGeminiKey) {
+      return Response.json(
+        {
+          ok: false,
+          needsApiKey: true,
+          quota: currentQuota,
+          error: "Add an AI Vision key in Settings to run a Visual Surface Check."
+        },
+        { status: 501 }
+      );
+    }
+
+    const gradePrompt = `You are Endgroove's vinyl surface visual pre-grader (Goldmine visual inspection only).
+Inspect ${secondaryImageBase64 ? "these two angled-light photographs (Side A and Side B)" : "this angled-light photograph"} of a vinyl record surface and center label.
+Look specifically for:
+- Deep or feelable scratches vs. light paper scuffs / sleeve hairlines
+- Groove sheen / luster vs. graying or dulling
+- Spindle trails / marks around the center hole
+- Label tears, writing, stickers, ring wear, or water damage
+- Dust, fingerprints, haze, or residue
+- Obvious edge warps
+
+IMPORTANT: You can ONLY perform a visual surface estimate — you cannot hear groove wear, inner-groove distortion, or pressing noise floor. Be conservative and honest.
+Return ONLY valid JSON (no markdown fences):
+{
+  "visualGrade": "M | NM | VG+ | VG | G+ | G | F/P",
+  "confidence": "high | medium | low",
+  "summary": "1-2 concise sentences summarizing visible surface condition",
+  "findings": ["short specific observation 1", "short specific observation 2"],
+  "playGradeNote": "Visual pre-grade only — true Goldmine grading requires play-grading for groove wear and surface noise."
+}`;
+
+    const gradeParts = [{ text: gradePrompt }];
+    gradeParts.push({ inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } });
+    if (secondaryImageBase64) {
+      gradeParts.push({ inlineData: { mimeType: secondaryMimeType || "image/jpeg", data: secondaryImageBase64 } });
+    }
+
+    let gradeRes = { ok: false, error: "No vision provider available." };
+    let usedModel = "";
+    if (hasUserNonGeminiKey) {
+      gradeRes = await callUserProviderJson({
+        provider: userProvider,
+        apiKey: userApiKey,
+        model: userModel,
+        baseUrl: userBaseUrl,
+        prompt: gradePrompt,
+        imageBase64,
+        mimeType: mimeType || "image/jpeg",
+        secondaryImageBase64,
+        secondaryMimeType: secondaryMimeType || "image/jpeg",
+        storyMode: false
+      });
+      if (gradeRes.ok) usedModel = `${userProvider}:${gradeRes.model}`;
+    } else {
+      gradeRes = await callGeminiWithFallback({
+        geminiKey: geminiKeyG,
+        parts: gradeParts,
+        isVision: true,
+        fastMode: true,
+        storyMode: false,
+        preferredModel: userGeminiKey ? userModel : ""
+      });
+      if (gradeRes.ok) usedModel = `gemini:${gradeRes.model}`;
+    }
+
+    if (!gradeRes.ok || !gradeRes.info) {
+      return Response.json({ ok: false, error: gradeRes.error || "Could not analyze vinyl surface. Try a clearer angled-light photo." }, { status: 502 });
+    }
+    const parsed = gradeRes.info;
+
+    const allowedGrades = new Set(["M", "NM", "VG+", "VG", "G+", "G", "F/P"]);
+    const visualGradeRaw = String(parsed.visualGrade || "").trim().toUpperCase();
+    const visualGrade = allowedGrades.has(visualGradeRaw) ? visualGradeRaw : "VG+";
+    const confidenceRaw = String(parsed.confidence || "medium").trim().toLowerCase();
+    const confidence = ["high", "medium", "low"].includes(confidenceRaw) ? confidenceRaw : "medium";
+    const findings = Array.isArray(parsed.findings) ? parsed.findings.map(x => String(x || "").trim()).filter(Boolean).slice(0, 6) : [];
+    const summary = String(parsed.summary || "").trim() || "Visual surface inspection completed.";
+    const playGradeNote = String(parsed.playGradeNote || "").trim() || "Visual pre-grade only — true Goldmine grading requires play-grading for groove wear and surface noise.";
+
+    if (consumesG) {
+      const nextUsed = (Number(quotaRecord.used) || 0) + 1;
+      await writeQuotaRecord(quotaStore, quotaBlobKey, { ...quotaRecord, used: nextUsed, updatedAt: Date.now() });
+      currentQuota = buildQuotaPayload({
+        tier: effectiveTier,
+        used: nextUsed,
+        limit: FREE_MONTHLY_AI_SCANS,
+        month: monthKey,
+        resetDate
+      });
+    }
+
+    return Response.json({
+      ok: true,
+      model: usedModel,
+      quota: currentQuota,
+      grade: {
+        visualGrade,
+        confidence,
+        summary,
+        findings,
+        playGradeNote,
+        checkedAt: Date.now()
+      }
+    });
   }
 
   const isStoryOnly = action === "story";
@@ -913,8 +1095,8 @@ export async function handleIdentifyRequest(req, options = {}) {
   "tracks": [{"side": "A1", "title": "string", "length": "0:00"}],
   "bestPressings": [{"name": "string", "note": "string"}],
   "ratings": {
-    "historic": {"score": 9.0, "note": "string"},
-    "audiophile": {"score": 8.8, "note": "string"}
+    "historic": {"score": 6.8, "note": "string"},
+    "audiophile": {"score": 6.5, "note": "string"}
   },
   "pressing": {
     "editionName": "string",
@@ -944,8 +1126,8 @@ export async function handleIdentifyRequest(req, options = {}) {
   "tagline": "1 crisp sentence",
   "story": ["1 concise paragraph on the album and sessions"],
   "ratings": {
-    "historic": {"score": 9.0, "note": "short note"},
-    "audiophile": {"score": 8.8, "note": "short note"}
+    "historic": {"score": 6.8, "note": "short note"},
+    "audiophile": {"score": 6.5, "note": "short note"}
   },
   "pressing": {
     "editionName": "string",
@@ -970,6 +1152,9 @@ Catalog #: "${reqCatalogNo || ""}"
 Be concise and vivid: keep story paragraphs 2-3 sentences each, up to 6 key personnel, up to 4 similar albums, and omit filler.
 Write all descriptive prose fields in the user's language: "${describeLanguage(language)}".
 Keep artist name, album title, track titles, and catalog numbers in their canonical original form.
+RATING CALIBRATION (do NOT inflate scores above 9.0):
+- historic.score (1.0-10.0): 3.0-4.9 niche/minor release; 5.0-6.4 solid catalog album; 6.5-7.9 notable genre standout; 8.0-8.9 major influential classic; 9.0-9.5 landmark masterpiece; 9.6-10.0 once-in-a-generation cultural milestone (e.g. Kind of Blue, Dark Side of the Moon). Most albums belong between 5.5 and 8.2.
+- audiophile.score (1.0-10.0): reflect actual pressing/mastering reputation, not just musical quality. Most standard pressings belong between 5.5 and 8.0.
 ${schemaSpec}`
     : (isSoundScan
       ? `You are Endgroove, an expert music & vinyl recognition engine (like Shazam).
@@ -986,6 +1171,9 @@ If confidence is "medium" (e.g., partial glare, multiple similar pressings, or p
 CRITICAL: If the photo is completely blurry, dark, obstructed, does not show a vinyl record/sleeve/label/barcode, or you have zero reliable clues, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
 Be concise and fast. Write descriptive fields in language "${describeLanguage(language)}".
 Keep artist name, album title, and catalog numbers in their canonical original form.
+RATING CALIBRATION (do NOT inflate scores above 9.0):
+- historic.score (1.0-10.0): 3.0-4.9 niche/minor release; 5.0-6.4 solid catalog album; 6.5-7.9 notable genre standout; 8.0-8.9 major influential classic; 9.0-9.5 landmark masterpiece; 9.6-10.0 once-in-a-generation cultural milestone (e.g. Kind of Blue, Dark Side of the Moon). Most albums belong between 5.5 and 8.2.
+- audiophile.score (1.0-10.0): reflect actual pressing/mastering reputation, not just musical quality. Most standard pressings belong between 5.5 and 8.0.
 ${fastScanSchemaSpec}`);
 
   const parts = [{ text: prompt }];
@@ -1170,9 +1358,11 @@ ${fastScanSchemaSpec}`);
       ? info.story.filter(Boolean)
       : (typeof info.story === "string" && info.story.trim() ? [info.story.trim()] : []);
 
-    const hallmarksArr = info.pressing && Array.isArray(info.pressing.hallmarks)
-      ? info.pressing.hallmarks.filter(Boolean)
-      : (info.pressing && typeof info.pressing.hallmarks === "string" ? [info.pressing.hallmarks] : ["Check matrix/runout and label text to confirm pressing."]);
+    const hallmarksArr = dedupeHallmarkLines(
+      info.pressing && Array.isArray(info.pressing.hallmarks)
+        ? info.pressing.hallmarks
+        : (info.pressing && typeof info.pressing.hallmarks === "string" ? [info.pressing.hallmarks] : ["Check matrix/runout and label text to confirm pressing."])
+    );
 
     const album = {
       id,

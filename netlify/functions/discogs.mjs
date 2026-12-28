@@ -694,7 +694,23 @@ export async function handleDiscogsRequest(req, options = {}) {
             country: d.country || "",
             released: d.released_formatted || d.released || (d.year ? String(d.year) : ""),
             notes: d.notes || "",
-            identifiers: (d.identifiers || []).filter(id => id.value).slice(0, 6).map(id => `${id.type}: ${id.value}`),
+            identifiers: (() => {
+              const seen = new Set();
+              const out = [];
+              for (const id of (d.identifiers || [])) {
+                if (!id || !id.value) continue;
+                const val = String(id.value).trim();
+                const type = String(id.type || "Identifier").trim();
+                const desc = String(id.description || "").trim();
+                const label = desc ? `${type} (${desc}): ${val}` : `${type}: ${val}`;
+                const key = label.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push(label);
+                if (out.length >= 8) break;
+              }
+              return out;
+            })(),
             lowestPrice: d.lowest_price != null ? `$${Number(d.lowest_price).toFixed(2)}` : "",
             numForSale: d.num_for_sale || 0,
             communityRating: d.community && d.community.rating ? d.community.rating.average : null

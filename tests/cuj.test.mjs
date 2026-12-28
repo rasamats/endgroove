@@ -976,3 +976,77 @@ test("CUJ 13: Community feed tracks unread count badge, supports Mark Read / Mar
   assert.ok(wvSwift.includes("func viewForZooming(in scrollView: UIScrollView)"), "WKWebView should lock native page zoom via UIScrollViewDelegate");
   assert.ok(wvSwift.includes("bouncesZoom = false"), "WKWebView should disable zoom bounce");
 });
+
+test("CUJ 14: Pressing hallmarks deduplicate, Historic Value curve avoids >9.0 clustering, and Visual Surface Check renders & saves play grade", async () => {
+  const { calibrateDiscogsRatingTo10, formatDiscogsIdentifiers, handleIdentifyRequest } = await import("../netlify/functions/identify.mjs");
+  const deduped = formatDiscogsIdentifiers([
+    { type: "Barcode", value: "075992728317" },
+    { type: "Barcode", value: "075992728317" },
+    { type: "Barcode", description: "Text", value: "075992728317" },
+    { type: "Barcode", description: "Scanned", value: "075992728317" }
+  ]);
+  assert.equal(deduped.length, 3, "Should dedupe identical type:value while preserving distinct descriptions");
+  assert.ok(deduped.some(s => s.includes("(Text)")));
+  assert.ok(deduped.some(s => s.includes("(Scanned)")));
+
+  const s44 = calibrateDiscogsRatingTo10(4.4);
+  const s46 = calibrateDiscogsRatingTo10(4.6);
+  const s49 = calibrateDiscogsRatingTo10(4.9);
+  assert.ok(s44 >= 7.2 && s44 <= 7.8, `Expected 4.4/5 to calibrate ~7.5, got ${s44}`);
+  assert.ok(s46 < 8.5, `Expected 4.6/5 to stay below 8.5, got ${s46}`);
+  assert.ok(s49 >= 9.0, `Expected 4.9/5 to reach >=9.0, got ${s49}`);
+
+  const { evalInApp } = bootEndgrooveApp();
+  const pressingHtml = evalInApp(`
+    ALBUMS["test-kob"] = normalizeAlbum({
+      id: "test-kob", title: "Kind of Blue", artist: "Miles Davis", year: "1959",
+      label: "Columbia", catalogNo: "CL 1355",
+      pressing: { hallmarks: ["Columbia 6-Eye", "Columbia 6-Eye", "DG Side A"] }
+    });
+    state.activeTab = "story";
+    state.selectedAlbumId = "test-kob";
+    state.activeAlbumId = "test-kob";
+    state.storySection = "pressing";
+    render();
+    document.getElementById("app-viewport").innerHTML;
+  `);
+  const sixEyeCount = (pressingHtml.match(/Columbia 6-Eye/g) || []).length;
+  assert.equal(sixEyeCount, 1, "Pressing hallmarks UI must deduplicate identical lines");
+  assert.ok(pressingHtml.includes('id="vinyl-surface-grader-card"'), "Pressing tab should render Visual Surface Check card");
+  assert.ok(pressingHtml.includes('id="surface-play-grade-select"'), "Pressing tab should render manual play-grade selector");
+
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = "test-gem-key";
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({
+          visualGrade: "VG+",
+          confidence: "medium",
+          summary: "Light paper scuffs under angled light, strong gloss.",
+          findings: ["Minor sleeve hairline on outer band", "Clean center label"],
+          playGradeNote: "Visual pre-grade only — play-grade to verify noise floor."
+        }) }] } }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return prevFetch(url);
+  };
+  try {
+    const req = new Request("https://dev--endgroove.netlify.app/.netlify/functions/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "gradeVinyl", imageBase64: "QUJD".repeat(120), mimeType: "image/jpeg" })
+    });
+    const res = await handleIdentifyRequest(req, { quotaStore: new Map() });
+    const json = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(json.ok, true);
+    assert.equal(json.grade.visualGrade, "VG+");
+    assert.equal(json.grade.confidence, "medium");
+    assert.equal(json.grade.findings.length, 2);
+  } finally {
+    process.env.GEMINI_API_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+  }
+});
