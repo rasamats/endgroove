@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.57", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.57-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.58", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.58-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.57"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.58"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.57"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "57"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.58"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "58"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9108,7 +9108,7 @@ test("150. Settings displays Plan & AI Scans card and Plan Modal lets users swit
       hasPlanCard: settingsHtml.includes('id="settings-plan-card"') && settingsHtml.includes("3/15 AI scans left"),
       hasRunTourBtn: settingsHtml.includes('id="settings-run-tour-btn"'),
       modalShowsPro: modalHtml.includes("Endgroove Pro") && modalHtml.includes("$2.99/mo"),
-      modalShowsByok: modalHtml.includes('id="plan-byok-form"') && modalHtml.includes("Bring Your Own Free Key")
+      modalShowsByok: modalHtml.includes('id="plan-byok-form"') && modalHtml.includes("Bring Your Own AI Key") && modalHtml.includes('value="custom"') && settingsHtml.includes('id="settings-header-tour-btn"')
     };
   })()`);
   assert.equal(res.hasPlanCard, true);
@@ -9120,7 +9120,7 @@ test("150. Settings displays Plan & AI Scans card and Plan Modal lets users swit
 // ============================================================================
 // 151. 5-Step Re-Runnable Guided Tour Walkthrough
 // ============================================================================
-test("151. Guided Tour walks through 5 steps, saves completion, and can be re-run anytime", () => {
+test("151. Guided Tour walks through 6 steps (Account first, inline Discogs dialogs, Haptics & Test Albums), saves completion, and can be re-run anytime", () => {
   const { evalInApp } = createClientHarness();
   const res = evalInApp(`(() => {
     const autoOpened = maybeAutoOpenGuidedTour(true);
@@ -9134,15 +9134,18 @@ test("151. Guided Tour walks through 5 steps, saves completion, and can be re-ru
     const s3 = document.getElementById("app-viewport").innerHTML;
     openGuidedTour(4);
     const s4 = document.getElementById("app-viewport").innerHTML;
+    openGuidedTour(5);
+    const s5 = document.getElementById("app-viewport").innerHTML;
     closeGuidedTour(true);
     const autoSecond = maybeAutoOpenGuidedTour(true);
     return {
       autoOpened,
       step0Ok: s0.includes("Welcome to Endgroove") && s0.includes("15 Free AI Scans"),
-      step1Ok: s1.includes("Connect Discogs"),
-      step2Ok: s2.includes("Choose Your Streaming Service") && s2.includes("Spotify"),
-      step3Ok: s3.includes("Record Store Mode") && s3.includes("System Haptics") && s3.includes('id="tour-test-haptic-btn"') && s3.includes('id="tour-enable-location-btn"'),
-      step4Ok: s4.includes("Ready to Spin") && s4.includes("Kind of Blue") && s4.includes("The Dark Side of the Moon") && s4.includes("Rumours"),
+      step1Ok: s1.includes("Create Your Endgroove Account") && s1.includes('id="tour-create-account-btn"'),
+      step2Ok: s2.includes("Connect Discogs") && s2.includes('id="tour-discogs-oauth-btn"') && s2.includes('id="tour-discogs-pat-form"'),
+      step3Ok: s3.includes("Choose Your Streaming Service") && s3.includes("Spotify"),
+      step4Ok: s4.includes("Record Store Mode") && s4.includes("System Haptics") && s4.includes('id="tour-test-haptic-btn"') && s4.includes('id="tour-enable-location-btn"'),
+      step5Ok: s5.includes("Ready to Spin") && s5.includes("Kind of Blue") && s5.includes("The Dark Side of the Moon") && s5.includes("Rumours"),
       openedSample: openTourTestAlbum("kind-of-blue") && state.selectedAlbumId === "kind-of-blue" && Boolean(ALBUMS["kind-of-blue"] && ALBUMS["kind-of-blue"].cover && ALBUMS["kind-of-blue"].cover.startsWith("data:image/")) && state.activeTab === "story" && state.storySection === "pressing",
       autoSecond
     };
@@ -9153,6 +9156,7 @@ test("151. Guided Tour walks through 5 steps, saves completion, and can be re-ru
   assert.equal(res.step2Ok, true);
   assert.equal(res.step3Ok, true);
   assert.equal(res.step4Ok, true);
+  assert.equal(res.step5Ok, true);
   assert.equal(res.openedSample, true, "Tapping a test album in the guide should open it directly in Pressing view");
   assert.equal(res.autoSecond, false, "Once completed, tour should not auto-open again unless user clicks Run Guided Tour");
 });
@@ -9385,4 +9389,115 @@ test("155. Settings collapses Advanced controls by default and persists all user
   assert.equal(ui.drawerExpandedOnAiKey, true, "openAiKeySettings() must auto-expand Advanced Settings");
   assert.equal(ui.appliedPrefsOk, true, "applyUserPreferences must hydrate theme, language, streaming & camera settings");
   assert.equal(ui.mirroredToKeychain, true, "Preferences must mirror to iOS Keychain to survive app updates & reinstalls");
+});
+
+test("156. Discogs import buttons disable until connected, garbage collectors are pruned, auth session mirrors to Keychain, and Guided Tour skips returning users", async () => {
+  const { evalInApp } = createClientHarness();
+
+  // 1. Discogs import buttons disabled when Discogs is not connected
+  const disabledCheck = evalInApp(`(() => {
+    state.discogsToken = "";
+    state.discogsOAuthToken = "";
+    state.discogsOAuthSecret = "";
+    state.discogsUsername = "";
+    state.crateIds = [];
+    state.activeTab = "crate";
+    render();
+    const html = renderCrateView();
+    return {
+      emptyDisabled: html.includes('id="empty-import-discogs-btn" disabled'),
+      crateDisabled: html.includes('id="crate-import-discogs-btn" disabled')
+    };
+  })()`);
+  assert.equal(disabledCheck.emptyDisabled, true, "Empty shelf Import My Discogs Collection button must be disabled when Discogs is not set up");
+  assert.equal(disabledCheck.crateDisabled, true, "Shelf header Import button must be disabled when Discogs is not set up");
+
+  // Enabled once Discogs is connected
+  const enabledCheck = evalInApp(`(() => {
+    state.discogsUsername = "emil_vinyl";
+    state.discogsToken = "pat_valid_123";
+    render();
+    const html = renderCrateView();
+    return {
+      emptyEnabled: html.includes('id="empty-import-discogs-btn"') && !html.includes('id="empty-import-discogs-btn" disabled'),
+      crateEnabled: html.includes('id="crate-import-discogs-btn"') && !html.includes('id="crate-import-discogs-btn" disabled')
+    };
+  })()`);
+  assert.equal(enabledCheck.emptyEnabled, true, "Empty shelf Import button must enable once Discogs is connected");
+  assert.equal(enabledCheck.crateEnabled, true, "Shelf header Import button must enable once Discogs is connected");
+
+  // 2. Auth session mirrors to iOS Keychain on save and clears on sign-out
+  const kcCalls = evalInApp(`(() => {
+    const log = [];
+    window.__origSaveSecret = saveSecretToNative;
+    saveSecretToNative = (k, v) => { log.push({ k, v }); };
+    state.authUser = { id: "usr_1", handle: "emilrasamat", nickname: "Emil" };
+    state.authToken = "jwt_tok_123";
+    state.authRefreshToken = "ref_tok_456";
+    saveAuthSessionLocal();
+    state.authUser = null;
+    state.authToken = "";
+    state.authRefreshToken = "";
+    saveAuthSessionLocal();
+    saveSecretToNative = window.__origSaveSecret;
+    return log;
+  })()`);
+  assert.equal(kcCalls.length, 2);
+  assert.equal(kcCalls[0].k, "endgroove_auth_session_v1");
+  assert.ok(kcCalls[0].v.includes("jwt_tok_123") && kcCalls[0].v.includes("ref_tok_456"));
+  assert.equal(kcCalls[1].k, "endgroove_auth_session_v1");
+  assert.equal(kcCalls[1].v, "");
+
+  // 3. Guided Tour skips returning signed-in users & auto-closes on native Keychain guidedTourDone
+  const tourSkipped = evalInApp(`(() => {
+    localStorage.removeItem("endgroove_tour_done_v1");
+    state.showGuidedTour = false;
+    state.authUser = { id: "usr_1", handle: "emilrasamat" };
+    state.authToken = "tok";
+    const opened = maybeAutoOpenGuidedTour(false);
+    // Also verify fromNative auto-closes open tour
+    state.showGuidedTour = true;
+    applyUserPreferences({ guidedTourDone: true, updatedAt: Date.now() }, { fromNative: true });
+    return { opened, closedByNative: !state.showGuidedTour };
+  })()`);
+  assert.equal(tourSkipped.opened, false, "Returning signed-in users should not auto-open Guided Tour");
+  assert.equal(tourSkipped.closedByNative, true, "Keychain guidedTourDone should auto-close Guided Tour");
+
+  // 4. social.mjs filters & prunes garbage collectors ("collector", "collector_abcd", "testuser")
+  const { handleSocialRequest } = await import("../netlify/functions/social.mjs");
+  const mkStore = (seed = {}) => {
+    const m = new Map(Object.entries(seed));
+    return {
+      async get(k, opts) { const v = m.get(k); if (v === undefined) return null; return opts && opts.type === "json" ? structuredClone(v) : v; },
+      async setJSON(k, v) { m.set(k, structuredClone(v)); },
+      async delete(k) { m.delete(k); }
+    };
+  };
+  const shelfStore = mkStore({
+    _public_directory: {
+      emilrasamat: { username: "emilrasamat", nickname: "Emil", profilePublic: true, updatedAt: 200 },
+      collector: { username: "collector", nickname: "collector", profilePublic: true, updatedAt: 300 },
+      testuser: { username: "testuser", nickname: "Test", profilePublic: true, updatedAt: 250 }
+    }
+  });
+  const feedStore = mkStore({
+    recent_posts: [
+      { id: "p1", username: "maximzalkind", title: "Buckshot LeFonque", createdAt: 200 },
+      { id: "p2", username: "collector", title: "Abbey Road", createdAt: 100 },
+      { id: "p3", username: "collector_9x2a", title: "Demo LP", createdAt: 90 }
+    ]
+  });
+  const dirRes = await handleSocialRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/social?action=directory"), { shelfStore, feedStore });
+  const dirData = await dirRes.json();
+  assert.deepEqual(dirData.users.map(u => u.username), ["emilrasamat"]);
+  const feedRes = await handleSocialRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/social?action=feed"), { shelfStore, feedStore });
+  const feedData = await feedRes.json();
+  assert.deepEqual(feedData.posts.map(p => p.username), ["maximzalkind"]);
+  // Anonymous share rejected
+  const anonShare = await handleSocialRequest(new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "share", username: "", album: { title: "Test LP" } })
+  }), { shelfStore, feedStore });
+  assert.equal(anonShare.status, 400);
 });

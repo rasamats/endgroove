@@ -5,6 +5,15 @@ const DIRECTORY_KEY = "_public_directory";
 const FEED_KEY = "recent_posts";
 const SPINS_KEY = "recent_spins";
 
+export function isGarbageCollectorHandle(raw) {
+  const u = String(raw || "").trim().toLowerCase().replace(/^@/, "");
+  if (!u) return true;
+  if (u === "collector" || /^collector_[a-z0-9]{3,10}$/i.test(u)) return true;
+  if (/^(guest|anon|anonymous|demo|sample|fake|bot|test|testuser|test_user|testaccount)[_0-9-]*$/i.test(u)) return true;
+  return false;
+}
+
+
 export async function handleSocialRequest(req, { shelfStore: injectedShelfStore, feedStore: injectedFeedStore, storeFactory = null } = {}) {
   const url = new URL(req.url);
   const shelfStore = await openScopedBlobStore("endgroove-shelves", { reqUrl: req.url, injectedStore: injectedShelfStore, storeFactory });
@@ -16,7 +25,19 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
     if (action === "directory") {
       const q = (url.searchParams.get("q") || "").trim().toLowerCase();
       const rawDir = (await shelfStore.get(DIRECTORY_KEY, { type: "json" })) || {};
-      let users = Object.values(rawDir).filter(u => u && u.username && u.profilePublic);
+      const cleanedDir = {};
+      let prunedDir = false;
+      for (const [k, u] of Object.entries(rawDir)) {
+        if (!u || !u.username || isGarbageCollectorHandle(u.username)) {
+          prunedDir = true;
+          continue;
+        }
+        cleanedDir[k] = u;
+      }
+      if (prunedDir) {
+        try { await shelfStore.setJSON(DIRECTORY_KEY, cleanedDir); } catch (_) {}
+      }
+      let users = Object.values(cleanedDir).filter(u => u && u.username && u.profilePublic);
       if (q) {
         users = users.filter(u => {
           const hay = [
@@ -148,12 +169,18 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       const spins = (Array.isArray(rawSpins) ? rawSpins : [])
         .filter(s => s && s.username && s.albumTitle && (now - Number(s.spunAt || 0)) <= sevenDaysMs)
         .slice(0, 120);
-      return Response.json({ ok: true, spins });
+      const cleanSpins = spins.filter(s => s && !isGarbageCollectorHandle(s.username));
+      return Response.json({ ok: true, spins: cleanSpins });
     }
 
     // Default: action === "feed"
-    const posts = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
-    return Response.json({ ok: true, posts: Array.isArray(posts) ? posts : [] });
+    const rawPosts = (await feedStore.get(FEED_KEY, { type: "json" })) || [];
+    const list = Array.isArray(rawPosts) ? rawPosts : [];
+    const cleanPosts = list.filter(p => p && !isGarbageCollectorHandle(p.username));
+    if (cleanPosts.length !== list.length) {
+      try { await feedStore.setJSON(FEED_KEY, cleanPosts); } catch (_) {}
+    }
+    return Response.json({ ok: true, posts: cleanPosts });
   }
 
   if (req.method === "POST") {
@@ -253,7 +280,10 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
 
     if ((body.action || "share") === "share") {
       const rawUser = String(body.username || "").trim();
-      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28) || "collector";
+      const user = rawUser.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 28);
+      if (!user || isGarbageCollectorHandle(user)) {
+        return Response.json({ error: "Sign in with a collector account to share to Community." }, { status: 400 });
+      }
       const nickname = String(body.nickname || "").trim().slice(0, 40) || user;
       const avatarUrl = String(body.avatarUrl || "").trim().slice(0, 260000);
       const alb = body.album && typeof body.album === "object" ? body.album : null;

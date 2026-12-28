@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.57";
+    const APP_VERSION = "0.1.58";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.58",
+        date: "2026-12-27",
+        notes: [
+          "Upgraded Guided Tour to 6 steps: offers creating/signing into your Endgroove Account first, dedicated in-guide Discogs OAuth & PAT setup dialogs, and smarter first-time detection",
+          "Added a prominent 1-tap Interactive Guide button in Settings and expanded Bring Your Own AI Key modal to all 4 providers (Gemini, OpenAI, Claude, Custom OpenAI-compatible)",
+          "Mirrored login session to iOS Keychain with silent JWT refresh on boot so you stay signed in across app updates",
+          "Disabled Import My Discogs Collection buttons until Discogs is connected and purged anonymous/garbage collector accounts & posts from Community"
+        ]
+      },
       {
         version: "0.1.57",
         date: "2026-12-27",
@@ -3443,8 +3453,12 @@
       planModalReason: "",
       planByokProviderDraft: "gemini",
       planByokKeyDraft: "",
+      planByokModelDraft: "",
+      planByokBaseUrlDraft: "",
       showGuidedTour: false,
       guidedTourStep: 0,
+      returnToTourStep: null,
+      tourDiscogsPatDraft: "",
       showAdvancedSettings: false,
       prefsUpdatedAt: 0,
       feedbackType: "suggestion", // 'bug' | 'suggestion' | 'other'
@@ -3809,7 +3823,7 @@
       };
     }
 
-    function applyUserPreferences(prefs, { fromCloud = false } = {}) {
+    function applyUserPreferences(prefs, { fromCloud = false, fromNative = false } = {}) {
       if (!prefs || typeof prefs !== "object") return false;
       const incomingTs = Number(prefs.updatedAt) || 0;
       const localTs = Number(state.prefsUpdatedAt) || 0;
@@ -3851,7 +3865,7 @@
       if (typeof prefs.chatUseForLookup === "boolean") state.chatUseForLookup = prefs.chatUseForLookup;
       if (prefs.guidedTourDone) {
         try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
-        if (state.showGuidedTour && fromCloud) {
+        if (state.showGuidedTour && (fromCloud || fromNative)) {
           state.showGuidedTour = false;
           changed = true;
         }
@@ -3941,7 +3955,7 @@
           try {
             const parsed = JSON.parse(rawKc);
             if (parsed && typeof parsed === "object") {
-              const changed = applyUserPreferences(parsed, { fromCloud: false });
+              const changed = applyUserPreferences(parsed, { fromCloud: false, fromNative: true });
               if (changed && typeof render === "function") render();
             }
           } catch (_) {}
@@ -4125,8 +4139,17 @@
       return state.feedClearedAt;
     }
 
+    function isGarbageCollectorHandle(raw) {
+      const u = String(raw || "").trim().toLowerCase().replace(/^@/, "");
+      if (!u) return true;
+      if (u === "collector" || /^collector_[a-z0-9]{3,10}$/i.test(u)) return true;
+      if (/^(guest|anon|anonymous|demo|sample|fake|bot|test|testuser|test_user|testaccount)[_0-9-]*$/i.test(u)) return true;
+      return false;
+    }
+
     function filterFeedForUser(posts) {
-      const list = Array.isArray(posts) ? posts.filter(Boolean) : [];
+      const list = (Array.isArray(posts) ? posts.filter(Boolean) : [])
+        .filter(p => !(p.username && isGarbageCollectorHandle(p.username)));
       const cutoff = Math.max(0, Number(state.feedClearedAt) || 0);
       if (cutoff <= 0) return list;
       return list.filter(p => Number(p.createdAt || p.timestamp || 0) > cutoff);
@@ -5175,20 +5198,109 @@
       `;
     }
 
+    const AUTH_SESSION_STORAGE_KEY = "endgroove_auth_session_v1";
+
     function saveAuthSessionLocal() {
       try {
         if (state.authUser && state.authToken) {
-          localStorage.setItem("endgroove_auth_session_v1", JSON.stringify({
+          const payload = JSON.stringify({
             user: state.authUser,
             token: state.authToken,
             refreshToken: state.authRefreshToken || ""
-          }));
+          });
+          localStorage.setItem(AUTH_SESSION_STORAGE_KEY, payload);
           localStorage.setItem("endgroove_active_user_v1", state.authUser.handle || "");
+          if (typeof saveSecretToNative === "function") {
+            saveSecretToNative(AUTH_SESSION_STORAGE_KEY, payload);
+          }
         } else {
-          localStorage.removeItem("endgroove_auth_session_v1");
+          localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
           localStorage.removeItem("endgroove_active_user_v1");
+          if (typeof saveSecretToNative === "function") {
+            saveSecretToNative(AUTH_SESSION_STORAGE_KEY, "");
+          }
         }
       } catch (e) {}
+    }
+
+    async function refreshAuthSessionSilently() {
+      try {
+        if (!canCallCloudApi()) return false;
+        if (!state.authToken && !state.authRefreshToken) return false;
+        const res = await fetch("/.netlify/functions/auth", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(state.authToken ? { Authorization: `Bearer ${state.authToken}` } : {})
+          },
+          body: JSON.stringify({
+            action: "me",
+            token: state.authToken || "",
+            refreshToken: state.authRefreshToken || ""
+          })
+        });
+        if (!res || !res.ok) return false;
+        const data = await res.json().catch(() => null);
+        if (!data || !data.ok) return false;
+        let updated = false;
+        if (data.token && data.token !== state.authToken) {
+          state.authToken = data.token;
+          updated = true;
+        }
+        if (data.refreshToken && data.refreshToken !== state.authRefreshToken) {
+          state.authRefreshToken = data.refreshToken;
+          updated = true;
+        }
+        if (data.user && typeof data.user === "object") {
+          state.authUser = {
+            ...(state.authUser || {}),
+            ...data.user,
+            nickname: data.user.nickname || data.user.name || (state.authUser && state.authUser.nickname) || state.username || "Collector",
+            avatarUrl: data.user.avatarUrl || (state.authUser && state.authUser.avatarUrl) || ""
+          };
+          if (state.authUser.handle) state.username = sanitizeUsername(state.authUser.handle);
+          updated = true;
+        }
+        if (updated) saveAuthSessionLocal();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function restoreAuthSessionFromNativeAndRefresh() {
+      if (!state.authUser && typeof loadSecretFromNative === "function") {
+        try {
+          const rawKc = await loadSecretFromNative(AUTH_SESSION_STORAGE_KEY);
+          if (rawKc && !state.authUser) {
+            const parsed = JSON.parse(rawKc);
+            if (parsed && parsed.user && parsed.user.id && (parsed.token || parsed.refreshToken)) {
+              state.authUser = {
+                ...parsed.user,
+                nickname: parsed.user.nickname || parsed.user.name || parsed.user.handle || "Collector",
+                avatarUrl: parsed.user.avatarUrl || ""
+              };
+              state.authToken = parsed.token || "";
+              state.authRefreshToken = parsed.refreshToken || "";
+              state.username = sanitizeUsername(state.authUser.handle || "");
+              if (state.showGuidedTour) state.showGuidedTour = false;
+              saveAuthSessionLocal();
+              if (typeof render === "function") render();
+              if (canCallCloudApi()) {
+                await refreshAuthSessionSilently();
+                restoreUserPreferencesFromCloud();
+                restoreAccountApiKeysFromCloud();
+                if (state.username) pullCloudShelf(state.username, true);
+              }
+              return true;
+            }
+          }
+        } catch (_) {}
+      }
+      if (state.authUser && (state.authToken || state.authRefreshToken) && canCallCloudApi()) {
+        await refreshAuthSessionSilently();
+      }
+      return Boolean(state.authUser);
     }
 
     function loadAuthSessionLocal() {
@@ -5237,6 +5349,11 @@
       state.username = handle;
       state.showAuthModal = false;
       state.authError = "";
+      if (state.returnToTourStep !== null && state.returnToTourStep !== undefined) {
+        state.showGuidedTour = true;
+        state.guidedTourStep = Math.min(5, Number(state.returnToTourStep) + 1);
+        state.returnToTourStep = null;
+      }
       if (hasAnyDiscogsCredential()) {
         syncDiscogsCredsToCloud();
         syncAccountApiKeysToCloud({ includeDiscogs: true, includeAi: hasLocalAiApiConfig() });
@@ -10533,7 +10650,7 @@
       const map = new Map();
       // Live public directory users from Netlify Blobs first
       (state.publicDirectoryUsers || []).forEach(u => {
-        if (u && u.username) {
+        if (u && u.username && !isGarbageCollectorHandle(u.username)) {
           map.set(u.username.toLowerCase(), {
             username: u.username.toLowerCase(),
             nickname: u.nickname || u.username.toLowerCase(),
@@ -13386,6 +13503,8 @@
       state.planModalReason = reason;
       state.planByokProviderDraft = state.chatProvider || "gemini";
       state.planByokKeyDraft = state.chatApiKey || "";
+      state.planByokModelDraft = state.chatModel || "";
+      state.planByokBaseUrlDraft = state.chatBaseUrl || "";
       render();
     }
 
@@ -13397,7 +13516,8 @@
 
     function openGuidedTour(step = 0) {
       state.showGuidedTour = true;
-      state.guidedTourStep = Math.max(0, Math.min(4, Number(step) || 0));
+      state.returnToTourStep = null;
+      state.guidedTourStep = Math.max(0, Math.min(5, Number(step) || 0));
       render();
     }
 
@@ -13415,6 +13535,10 @@
         if (!force && typeof Image === "undefined") return false;
         const done = localStorage.getItem("endgroove_tour_done_v1");
         if (!done) {
+          if (!force && (hasLoggedInAccount() || (Array.isArray(state.crateIds) && state.crateIds.length > 0))) {
+            try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
+            return false;
+          }
           state.showGuidedTour = true;
           state.guidedTourStep = 0;
           return true;
@@ -16727,7 +16851,7 @@
               <p class="text-xs text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'} on shelf · ${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${totalSyncedCount} in Discogs</p>
             </div>
             <div class="flex items-center gap-1.5">
-              <button type="button" id="crate-import-discogs-btn" ${state.discogsImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${state.discogsImportBusy ? 'opacity-70 cursor-wait' : ''}">
+              <button type="button" id="crate-import-discogs-btn" ${(!isDiscogsConnected() || state.discogsImportBusy) ? 'disabled' : ''} title="${isDiscogsConnected() ? 'Sync your Discogs collection' : 'Connect Discogs in Settings or the Interactive Guide first'}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${!isDiscogsConnected() ? 'opacity-45 cursor-not-allowed' : (state.discogsImportBusy ? 'opacity-70 cursor-wait' : 'hover:bg-zinc-700')}">
                 <i data-lucide="${state.discogsImportBusy ? 'loader-2' : (state.discogsUsername ? 'refresh-cw' : 'download')}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsImportBusy ? 'animate-spin' : ''}"></i>
                 <span>${state.discogsImportBusy ? 'Syncing…' : (state.discogsUsername ? 'Reload Discogs' : 'Import')}</span>
               </button>
@@ -17075,8 +17199,8 @@
                 <button type="button" id="empty-scan-btn" class="w-full px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold transition">
                   ${t("openScanner")}
                 </button>
-                <button type="button" id="empty-import-discogs-btn" class="w-full px-4 py-2 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-semibold transition">
-                  Import My Discogs Collection
+                <button type="button" id="empty-import-discogs-btn" ${(!isDiscogsConnected() || state.discogsImportBusy) ? 'disabled' : ''} title="${isDiscogsConnected() ? 'Import your Discogs collection' : 'Connect Discogs in Settings or the Interactive Guide first'}" class="w-full px-4 py-2 rounded-full bg-zinc-800 border border-amber-400/40 text-amber-300 text-xs font-semibold transition ${!isDiscogsConnected() ? 'opacity-45 cursor-not-allowed' : 'hover:bg-zinc-700'}">
+                  ${isDiscogsConnected() ? 'Import My Discogs Collection' : 'Import My Discogs Collection (Connect Discogs first)'}
                 </button>
                 <button type="button" id="empty-import-csv-btn" class="w-full px-4 py-2 rounded-full bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition inline-flex items-center justify-center gap-1.5">
                   <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
@@ -18091,10 +18215,14 @@
         <div class="px-5 pt-2 pb-8 min-h-full flex flex-col space-y-5">
           <div class="flex items-center gap-3">
             <img src="data:image/jpeg;base64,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" alt="Endgroove logo" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-md ring-1 ring-amber-400/35" />
-            <div>
+            <div class="flex-1 min-w-0">
               <h1 class="text-xl font-bold text-white tracking-tight">${t("settingsTitle")}</h1>
               <p class="text-xs text-zinc-400">Accounts, preferences &amp; support</p>
             </div>
+            <button type="button" id="settings-header-tour-btn" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition">
+              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+              <span>Interactive Guide</span>
+            </button>
           </div>
 
           <!-- ========================================================== -->
@@ -18633,6 +18761,8 @@
     function bindEvents() {
       const openPlanBtn = document.getElementById("settings-open-plan-btn");
       if (openPlanBtn) openPlanBtn.addEventListener("click", () => openPlanModal("settings"));
+      const hdrTourBtn = document.getElementById("settings-header-tour-btn");
+      if (hdrTourBtn) hdrTourBtn.addEventListener("click", () => openGuidedTour(0));
       const runTourBtn = document.getElementById("settings-run-tour-btn");
       if (runTourBtn) runTourBtn.addEventListener("click", () => openGuidedTour(0));
       const advTourBtn = document.getElementById("settings-advanced-tour-btn");
@@ -18648,7 +18778,20 @@
       const planProBtn = document.getElementById("plan-upgrade-pro-btn");
       if (planProBtn) {
         planProBtn.addEventListener("click", () => {
-          showToast("Endgroove Pro subscriptions launch with the App Store release — add a free Gemini key below for unlimited scans today!");
+          showToast("Endgroove Pro subscriptions launch with the App Store release — bring any AI key below for unlimited scans today!");
+        });
+      }
+      const planProvSel = document.getElementById("plan-byok-provider");
+      if (planProvSel) {
+        planProvSel.addEventListener("change", () => {
+          state.planByokProviderDraft = planProvSel.value;
+          const kEl = document.getElementById("plan-byok-key-input");
+          if (kEl) state.planByokKeyDraft = kEl.value;
+          const mEl = document.getElementById("plan-byok-model-input");
+          if (mEl) state.planByokModelDraft = mEl.value;
+          const bEl = document.getElementById("plan-byok-baseurl-input");
+          if (bEl) state.planByokBaseUrlDraft = bEl.value;
+          render();
         });
       }
       const planByokForm = document.getElementById("plan-byok-form");
@@ -18657,18 +18800,28 @@
           e.preventDefault();
           const provEl = document.getElementById("plan-byok-provider");
           const keyEl = document.getElementById("plan-byok-key-input");
+          const modelEl = document.getElementById("plan-byok-model-input");
+          const baseEl = document.getElementById("plan-byok-baseurl-input");
+          const provVal = provEl ? String(provEl.value || "gemini") : "gemini";
           const keyVal = keyEl ? String(keyEl.value || "").trim() : "";
-          if (!keyVal) {
+          const baseVal = baseEl ? String(baseEl.value || "").trim() : "";
+          if (!keyVal && provVal !== "custom") {
             showToast("Paste your API key first");
             return;
           }
-          if (provEl && AI_CHAT_PROVIDERS[provEl.value]) state.chatProvider = provEl.value;
+          if (provVal === "custom" && !baseVal) {
+            showToast("Enter your OpenAI-compatible Base URL first");
+            return;
+          }
+          if (AI_CHAT_PROVIDERS[provVal]) state.chatProvider = provVal;
           state.chatApiKey = keyVal;
+          state.chatModel = modelEl ? String(modelEl.value || "").trim() : "";
+          if (provVal === "custom") state.chatBaseUrl = baseVal;
           state.chatUseForLookup = true;
           saveChatConfig({ immediate: true });
           state.planQuota = { ...state.planQuota, tier: "byok", unlimited: true, limit: null, remaining: null };
           closePlanModal();
-          showToast("API key saved — unlimited AI scans unlocked!");
+          showToast("AI key saved — unlimited AI scans unlocked!");
         });
       }
       const tourSkipBtn = document.getElementById("tour-skip-btn");
@@ -18683,13 +18836,36 @@
         state.activeTab = "scan";
         render();
       });
-      const tourDiscogsBtn = document.getElementById("tour-connect-discogs-btn");
-      if (tourDiscogsBtn) tourDiscogsBtn.addEventListener("click", () => {
-        closeGuidedTour(false);
-        state.activeTab = "settings";
-        state.showDiscogsConnect = true;
-        render();
+      const tourCreateAcctBtn = document.getElementById("tour-create-account-btn");
+      if (tourCreateAcctBtn) tourCreateAcctBtn.addEventListener("click", () => {
+        state.returnToTourStep = 1;
+        state.showGuidedTour = false;
+        openAuthModal("signup");
       });
+      const tourDiscogsOAuthBtn = document.getElementById("tour-discogs-oauth-btn");
+      if (tourDiscogsOAuthBtn) tourDiscogsOAuthBtn.addEventListener("click", () => {
+        if (typeof startDiscogsOAuth === "function") startDiscogsOAuth();
+      });
+      const tourDiscogsPatForm = document.getElementById("tour-discogs-pat-form");
+      if (tourDiscogsPatForm) {
+        tourDiscogsPatForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const inp = document.getElementById("tour-discogs-pat-input");
+          const rawTok = inp ? String(inp.value || "").trim() : "";
+          if (!rawTok) {
+            showToast("Paste your Discogs Personal Access Token first");
+            return;
+          }
+          state.tourDiscogsPatDraft = rawTok;
+          const ok = await connectDiscogsToken(rawTok);
+          if (ok) {
+            state.tourDiscogsPatDraft = "";
+            state.showGuidedTour = true;
+            state.guidedTourStep = 2;
+            render();
+          }
+        });
+      }
       document.querySelectorAll(".tour-stream-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           const svc = btn.dataset.tourStream;
@@ -21116,22 +21292,16 @@
       const crateImportBtn = document.getElementById("crate-import-discogs-btn");
       if (crateImportBtn) {
         crateImportBtn.addEventListener("click", () => {
-          if (isDiscogsConnected()) importDiscogsCollection();
-          else {
-            state.showDiscogsConnect = !state.showDiscogsConnect;
-            render();
-          }
+          if (!isDiscogsConnected()) return;
+          importDiscogsCollection();
         });
       }
 
       const emptyImportBtn = document.getElementById("empty-import-discogs-btn");
       if (emptyImportBtn) {
         emptyImportBtn.addEventListener("click", () => {
-          if (isDiscogsConnected()) importDiscogsCollection();
-          else {
-            state.showDiscogsConnect = true;
-            render();
-          }
+          if (!isDiscogsConnected()) return;
+          importDiscogsCollection();
         });
       }
 
@@ -21760,19 +21930,24 @@
 
               <div class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-bold text-white">Bring Your Own Free Key</span>
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[10.5px] font-bold">$0/mo · Unlimited</span>
+                  <span class="text-sm font-bold text-white">Bring Your Own AI Key</span>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[10.5px] font-bold">Any Provider · Unlimited</span>
                 </div>
-                <p class="text-[11.5px] text-zinc-400 leading-relaxed">Paste a free Google Gemini API key (or OpenAI / Anthropic key). Stored privately on your device &amp; synced to your account.</p>
+                <p class="text-[11.5px] text-zinc-400 leading-relaxed">Use any Google Gemini (free or paid), OpenAI, Anthropic Claude, or OpenAI-compatible API key (OpenRouter, Groq, Ollama, etc.). Stored in iOS Keychain &amp; synced to your account.</p>
                 <form id="plan-byok-form" class="space-y-2">
                   <div class="flex items-center gap-2">
                     <select id="plan-byok-provider" class="px-2.5 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-400">
-                      <option value="gemini" ${selectedProv === "gemini" ? "selected" : ""}>Google Gemini (Free tier)</option>
-                      <option value="openai" ${selectedProv === "openai" ? "selected" : ""}>OpenAI</option>
+                      <option value="gemini" ${selectedProv === "gemini" ? "selected" : ""}>Google Gemini (Free or Paid)</option>
+                      <option value="openai" ${selectedProv === "openai" ? "selected" : ""}>OpenAI (GPT-4o / Mini)</option>
                       <option value="anthropic" ${selectedProv === "anthropic" ? "selected" : ""}>Anthropic Claude</option>
+                      <option value="custom" ${selectedProv === "custom" ? "selected" : ""}>Custom (OpenAI-compatible)</option>
                     </select>
                     <input id="plan-byok-key-input" type="password" value="${String(state.planByokKeyDraft || "").replace(/"/g, '&quot;')}" placeholder="Paste API key…" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   </div>
+                  ${selectedProv === "custom" ? `
+                    <input id="plan-byok-baseurl-input" type="url" value="${String(state.planByokBaseUrlDraft || "").replace(/"/g, '&quot;')}" placeholder="Base URL (e.g. https://openrouter.ai/api/v1)" class="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  ` : ""}
+                  <input id="plan-byok-model-input" type="text" value="${String(state.planByokModelDraft || "").replace(/"/g, '&quot;')}" placeholder="Optional model override (leave blank for default)" class="w-full px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                   <button type="submit" id="plan-save-byok-btn" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition">
                     Save Key &amp; Unlock Unlimited Scans
                   </button>
@@ -21790,7 +21965,7 @@
 
     function renderGuidedTourModalHtml() {
       if (!state.showGuidedTour) return "";
-      const step = Math.max(0, Math.min(4, Number(state.guidedTourStep) || 0));
+      const step = Math.max(0, Math.min(5, Number(state.guidedTourStep) || 0));
       const discogsConnected = isDiscogsConnected();
       const streamChoices = [
         { id: "apple", label: "Apple Music" },
@@ -21808,12 +21983,35 @@
             <h2 class="text-lg font-bold text-white">Welcome to Endgroove</h2>
             <p class="text-xs text-zinc-300 leading-relaxed">Scan vinyl covers, deadwax runouts, or barcodes to inspect pressing details, liner notes, and live Discogs values.</p>
             <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-300 space-y-1.5">
-              <p><strong class="text-amber-300">15 Free AI Scans / Month</strong> included right out of the box — no API keys or passwords required to start.</p>
-              <p class="text-zinc-400">Let's take 30 seconds to connect your favorite services (you can skip anything and re-run this tour anytime in Settings).</p>
+              <p><strong class="text-amber-300">15 Free AI Scans / Month</strong> included right out of the box — or bring any AI key (Gemini, OpenAI, Claude, or Custom) anytime.</p>
+              <p class="text-zinc-400">Let's set up your account and favorite services right here in 30 seconds — you can skip any step or re-run this guide anytime from Settings.</p>
             </div>
           </div>
         `;
       } else if (step === 1) {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <i data-lucide="user-check" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">Create Your Endgroove Account</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Start with an account so your Discogs connection, streaming choice, shelf, wantlist &amp; settings sync automatically across devices and app updates.</p>
+            ${state.authUser ? `
+              <div class="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 font-semibold flex items-center justify-between gap-2">
+                <span>Signed in as ${state.authUser.nickname || state.authUser.name} (@${state.authUser.handle})</span>
+                <span class="text-[10px] uppercase tracking-wider text-emerald-300">Synced ✓</span>
+              </div>
+            ` : `
+              <div class="space-y-2">
+                <button type="button" id="tour-create-account-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                  Create Account / Sign In
+                </button>
+                <p class="text-[11px] text-zinc-500 text-center">Supports Google, Apple, or Email &amp; Password — you'll return right here to finish setup.</p>
+              </div>
+            `}
+          </div>
+        `;
+      } else if (step === 2) {
         stepHtml = `
           <div class="space-y-3">
             <div class="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-300">
@@ -21822,18 +22020,27 @@
             <h2 class="text-lg font-bold text-white">Connect Discogs</h2>
             <p class="text-xs text-zinc-300 leading-relaxed">Sync your Collection &amp; Wantlist, check live Low/Median/High prices in the record store, and avoid buying duplicates.</p>
             ${discogsConnected ? `
-              <div class="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 font-semibold">
-                Connected as @${state.discogsUsername}
+              <div class="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 font-semibold flex items-center justify-between">
+                <span>Connected as @${state.discogsUsername}</span>
+                <span class="text-[10px] uppercase tracking-wider text-emerald-300">Ready ✓</span>
               </div>
             ` : `
-              <button type="button" id="tour-connect-discogs-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
-                Connect Discogs in Settings
-              </button>
-              <p class="text-[11px] text-zinc-500">Uses 1-tap Discogs OAuth or a Personal Access Token — never asks for your Discogs password.</p>
+              <div class="space-y-2.5">
+                <button type="button" id="tour-discogs-oauth-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                  Sign in with Discogs (1-Tap OAuth)
+                </button>
+                <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                  <p class="text-[11px] font-semibold text-zinc-300">Or paste a Personal Access Token:</p>
+                  <form id="tour-discogs-pat-form" class="flex items-center gap-2">
+                    <input id="tour-discogs-pat-input" type="password" value="${String(state.tourDiscogsPatDraft || "").replace(/"/g, '&quot;')}" placeholder="Discogs Personal Token…" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                    <button type="submit" id="tour-discogs-pat-submit" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">Connect</button>
+                  </form>
+                </div>
+              </div>
             `}
           </div>
         `;
-      } else if (step === 2) {
+      } else if (step === 3) {
         stepHtml = `
           <div class="space-y-3">
             <div class="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-500/35 flex items-center justify-center text-sky-300">
@@ -21850,7 +22057,7 @@
             </div>
           </div>
         `;
-      } else if (step === 3) {
+      } else if (step === 4) {
         stepHtml = `
           <div class="space-y-3">
             <div class="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-500/35 flex items-center justify-center text-purple-300">
@@ -21877,14 +22084,15 @@
               <i data-lucide="sparkles" class="w-6 h-6"></i>
             </div>
             <h2 class="text-lg font-bold text-white">You're Ready to Spin</h2>
-            <p class="text-xs text-zinc-300 leading-relaxed">No record nearby? Tap a test album below to try pressing hallmarks, liner notes &amp; streaming right now — or re-run this tour anytime in Settings.</p>
+            <p class="text-xs text-zinc-300 leading-relaxed">No record nearby? Tap a classic test album below to explore pressing hallmarks, liner notes &amp; streaming right now — or re-run this guide anytime from Settings.</p>
             <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-1.5 text-xs text-zinc-300">
+              <div class="flex justify-between"><span class="text-zinc-400">Account</span><span class="font-semibold text-white">${state.authUser ? "@" + state.authUser.handle : "Guest (sign in anytime)"}</span></div>
               <div class="flex justify-between"><span class="text-zinc-400">Plan</span><span class="font-semibold text-amber-300">${state.chatApiKey ? "BYOK Unlimited" : "Free Tier (15 AI scans/mo)"}</span></div>
               <div class="flex justify-between"><span class="text-zinc-400">Discogs</span><span class="font-semibold text-white">${discogsConnected ? "@" + state.discogsUsername : "Optional (connect anytime)"}</span></div>
               <div class="flex justify-between"><span class="text-zinc-400">Streaming</span><span class="font-semibold text-white capitalize">${state.streamingService || "apple"}</span></div>
             </div>
             <div class="space-y-1.5">
-              <p class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Try a Test Album</p>
+              <p class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Try a Classic Test Album</p>
               <div class="space-y-1.5">
                 ${TOUR_TEST_ALBUMS.map(a => `
                   <button type="button" data-tour-sample-id="${a.id}" class="tour-sample-album-btn w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-left transition">
@@ -21906,17 +22114,17 @@
 
       return `
         <div id="guided-tour-backdrop" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
-          <div id="guided-tour-modal" class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+          <div id="guided-tour-modal" class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
-                ${[0,1,2,3,4].map(i => `<span class="h-1.5 rounded-full transition-all ${i === step ? "w-6 bg-amber-400" : (i < step ? "w-2 bg-amber-400/50" : "w-2 bg-zinc-700")}"></span>`).join("")}
+                ${[0,1,2,3,4,5].map(i => `<span class="h-1.5 rounded-full transition-all ${i === step ? "w-6 bg-amber-400" : (i < step ? "w-2 bg-amber-400/50" : "w-2 bg-zinc-700")}"></span>`).join("")}
               </div>
               <button type="button" id="tour-skip-btn" class="text-[11px] font-medium text-zinc-400 hover:text-white transition">Skip</button>
             </div>
             ${stepHtml}
             <div class="flex items-center justify-between gap-2 pt-2">
               ${step > 0 ? `<button type="button" id="tour-prev-btn" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-300 transition">Back</button>` : `<span></span>`}
-              ${step < 4
+              ${step < 5
                 ? `<button type="button" id="tour-next-btn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Next</button>`
                 : `<button type="button" id="tour-finish-btn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Start Scanning</button>`
               }
@@ -21925,7 +22133,6 @@
         </div>
       `;
     }
-
     function render() {
       applyTheme();
       const viewport = document.getElementById("app-viewport");
@@ -22080,6 +22287,7 @@
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
     loadUserPreferencesLocalAndNative();
+    restoreAuthSessionFromNativeAndRefresh();
     if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {
       loadSecretFromNative("endgroove_discogs_creds_v1").then((rawKc) => {
         if (!rawKc || hasAnyDiscogsCredential()) return;
