@@ -331,7 +331,8 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
             transport: pushTransport,
             env: pushEnv,
             userId: follower,
-            category: "communityActivity",
+            category: "feedUpdates",
+            badge: 1,
             title: `${nickname} shared a record`,
             body: `${post.title}${artistSuffix}`,
             deepLink: "endgroove://?tab=community",
@@ -439,6 +440,34 @@ export async function handleSocialRequest(req, { shelfStore: injectedShelfStore,
       });
       const next = [spin, ...list].slice(0, 120);
       await feedStore.setJSON(SPINS_KEY, next);
+      try {
+        const rawGraph = (await shelfStore.get("_follow_graph", { type: "json" })) || {};
+        const followers = [];
+        for (const [other, followingList] of Object.entries(rawGraph)) {
+          if (!other || other === user || !Array.isArray(followingList)) continue;
+          if (followingList.some(h => String(h || "").toLowerCase() === user)) {
+            followers.push(other);
+          }
+        }
+        const artistSuffix = spin.albumArtist && spin.albumArtist !== "Unknown Artist" ? ` — ${spin.albumArtist}` : "";
+        for (const follower of followers.slice(0, 25)) {
+          await dispatchPushToUser({
+            reqUrl: req.url,
+            store: injectedPushStore,
+            storeFactory,
+            transport: pushTransport,
+            env: pushEnv,
+            userId: follower,
+            category: "feedUpdates",
+            badge: 1,
+            title: `${spin.nickname} is spinning`,
+            body: `${spin.albumTitle}${artistSuffix}`,
+            deepLink: "endgroove://?tab=community",
+            collapseId: `spin-${spin.id}`,
+            data: { spinId: spin.id, author: user }
+          });
+        }
+      } catch {}
       return Response.json({ ok: true, spin, spins: next });
     }
 

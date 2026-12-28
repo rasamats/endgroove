@@ -3,6 +3,7 @@ import { getApnsConfig, isValidApnsDeviceToken, sendApnsNotification } from "./l
 
 export const DEFAULT_PUSH_PREFS = {
   wantlistPrices: true,
+  feedUpdates: true,
   communityActivity: true,
   crateTransfers: true,
   discogsSync: true
@@ -23,6 +24,7 @@ export function sanitizePushPrefs(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   return {
     wantlistPrices: src.wantlistPrices !== false,
+    feedUpdates: src.feedUpdates !== false,
     communityActivity: src.communityActivity !== false,
     crateTransfers: src.crateTransfers !== false,
     discogsSync: src.discogsSync !== false

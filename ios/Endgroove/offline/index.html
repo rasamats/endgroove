@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -2305,7 +2305,10 @@
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabCrate">My Shelf</span>
       </button>
       <button type="button" data-tab="social" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="users" class="w-5 h-5"></i>
+        <span class="relative inline-flex items-center justify-center">
+          <i data-lucide="users" class="w-5 h-5"></i>
+          <span id="social-unread-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-bold flex items-center justify-center leading-none">0</span>
+        </span>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabSocial">Community</span>
       </button>
       <button type="button" data-tab="settings" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
@@ -2316,7 +2319,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.67";
+    const APP_VERSION = "0.1.68";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2368,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.68",
+        date: "2026-12-28",
+        notes: [
+          "Moved the Lookup Tips panel below the lookup window and scoped tips directly to the active lookup mode (Cover Art, Label & Deadwax, Barcode, Listen, Search, or Upload).",
+          "Added Community Feed push notifications (feedUpdates) with unread count badge on the Community tab, iOS Home Screen badge sync, and Mark Read / Mark All Read controls on feed entries.",
+          "Locked native iOS WKWebView page zoom and horizontal bounce so app controls stay static while keeping pinch-to-zoom exclusively on the expanded album sleeve lightbox."
+        ,
+          "Share Album modal now displays Facebook, Instagram, Telegram, and generic share as a single row of icon buttons"]
+      },
       {
         version: "0.1.67",
         date: "2026-12-28",
@@ -3422,10 +3435,11 @@
       settingsTipMode: "cover",
       showLookupTips: false,
       recentHistory: [],
+      readFeedIds: [],
       historyRetentionDays: 7,
       historyMaxCount: 100,
       contextRefreshBusyId: null,
-      pushPrefs: { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
+      pushPrefs: { wantlistPrices: true, feedUpdates: true, communityActivity: true, crateTransfers: true, discogsSync: true },
       pushDeviceToken: "",
       pushEnvironment: "production",
       pushPermissionStatus: "unknown",
@@ -3922,10 +3936,11 @@
         historyMaxCount: Number.isFinite(Number(state.historyMaxCount)) ? Number(state.historyMaxCount) : 100,
         pushPrefs: state.pushPrefs && typeof state.pushPrefs === "object" ? {
           wantlistPrices: state.pushPrefs.wantlistPrices !== false,
+          feedUpdates: state.pushPrefs.feedUpdates !== false,
           communityActivity: state.pushPrefs.communityActivity !== false,
           crateTransfers: state.pushPrefs.crateTransfers !== false,
           discogsSync: state.pushPrefs.discogsSync !== false
-        } : { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
+        } : { wantlistPrices: true, feedUpdates: true, communityActivity: true, crateTransfers: true, discogsSync: true },
         githubRepoUrl: String(state.githubRepoUrl || "").trim(),
         updatedAt: state.prefsUpdatedAt || Date.now()
       };
@@ -3988,6 +4003,7 @@
       if (prefs.pushPrefs && typeof prefs.pushPrefs === "object") {
         const nextPush = {
           wantlistPrices: prefs.pushPrefs.wantlistPrices !== false,
+          feedUpdates: prefs.pushPrefs.feedUpdates !== false,
           communityActivity: prefs.pushPrefs.communityActivity !== false,
           crateTransfers: prefs.pushPrefs.crateTransfers !== false,
           discogsSync: prefs.pushPrefs.discogsSync !== false
@@ -11633,6 +11649,14 @@
       return `https://www.facebook.com/sharer/sharer.php?${qs.toString()}`;
     }
 
+    function buildTelegramShareUrl(albumId, shareUrl, note = "") {
+      const text = buildAlbumShareCaption(albumId, { note, includeHashtags: false });
+      const qs = new URLSearchParams();
+      if (shareUrl) qs.set("url", shareUrl);
+      if (text) qs.set("text", text);
+      return `https://t.me/share/url?${qs.toString()}`;
+    }
+
     function wrapCanvasLines(ctx2d, text, maxWidth, maxLines) {
       const words = String(text || "").trim().split(/\s+/).filter(Boolean);
       if (!words.length) return [];
@@ -11944,6 +11968,8 @@
       if (xBtn) xBtn.setAttribute("href", buildXShareUrl(state.shareModal.albumId, newUrl, state.shareModal.note));
       const fbBtn = document.getElementById("share-modal-fb-btn");
       if (fbBtn) fbBtn.setAttribute("href", buildFacebookShareUrl(state.shareModal.albumId, newUrl, state.shareModal.note));
+      const tgBtn = document.getElementById("share-modal-tg-btn");
+      if (tgBtn) tgBtn.setAttribute("href", buildTelegramShareUrl(state.shareModal.albumId, newUrl, state.shareModal.note));
       const badge = document.getElementById("share-modal-url-status");
       if (badge) badge.textContent = state.shareModal.loading ? "Preparing short link…" : "Ready · Direct album link";
     }
@@ -12782,7 +12808,7 @@
     }
 
     async function updatePushPreference(category, enabled) {
-      if (!["wantlistPrices", "communityActivity", "crateTransfers", "discogsSync"].includes(category)) return;
+      if (!["wantlistPrices", "feedUpdates", "communityActivity", "crateTransfers", "discogsSync"].includes(category)) return;
       state.pushPrefs = {
         ...state.pushPrefs,
         [category]: Boolean(enabled)
@@ -13405,6 +13431,89 @@
       return targets.length;
     }
 
+    const READ_FEED_IDS_STORAGE_KEY = "endgroove_read_feed_ids_v1";
+
+    function loadReadFeedIds() {
+      try {
+        const raw = localStorage.getItem(READ_FEED_IDS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            state.readFeedIds = parsed.filter(id => typeof id === "string" && id).slice(0, 500);
+          }
+        }
+      } catch (_) {}
+    }
+
+    function saveReadFeedIds() {
+      try {
+        localStorage.setItem(READ_FEED_IDS_STORAGE_KEY, JSON.stringify((state.readFeedIds || []).slice(0, 500)));
+      } catch (_) {}
+    }
+
+    function getVisibleSocialFeedPosts() {
+      const blocked = new Set((state.blockedUsers || []).map(u => String(u || "").trim().toLowerCase()));
+      const clearedAt = Number(state.feedClearedAt || 0);
+      const base = typeof getAllSocialPosts === "function"
+        ? getAllSocialPosts()
+        : (Array.isArray(state.sharedFeed) ? state.sharedFeed : []);
+      return base.filter(post => {
+        if (!post || !post.id) return false;
+        const author = String(post.username || "").trim().toLowerCase();
+        if (author && blocked.has(author)) return false;
+        if (clearedAt > 0 && Number(post.createdAt || 0) <= clearedAt) return false;
+        return true;
+      });
+    }
+
+    function isFeedPostRead(post) {
+      if (!post || !post.id) return true;
+      return Array.isArray(state.readFeedIds) && state.readFeedIds.includes(post.id);
+    }
+
+    function getUnreadFeedCount() {
+      const myHandle = String(state.username || "").trim().toLowerCase();
+      return getVisibleSocialFeedPosts().filter(post => {
+        if (isFeedPostRead(post)) return false;
+        const author = String(post.username || "").trim().toLowerCase();
+        if (myHandle && author === myHandle) return false;
+        return true;
+      }).length;
+    }
+
+    function syncNativeAppBadge(count) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "setBadge", count: Math.max(0, Number(count) || 0) });
+        }
+      } catch (_) {}
+    }
+
+    function markFeedPostRead(postId, shouldBeRead = true) {
+      if (!postId) return;
+      const cur = Array.isArray(state.readFeedIds) ? state.readFeedIds.slice() : [];
+      const exists = cur.includes(postId);
+      if (shouldBeRead && !exists) {
+        cur.unshift(postId);
+      } else if (!shouldBeRead && exists) {
+        const idx = cur.indexOf(postId);
+        if (idx >= 0) cur.splice(idx, 1);
+      }
+      state.readFeedIds = cur.slice(0, 500);
+      saveReadFeedIds();
+      updateTabBar();
+      render();
+    }
+
+    function markAllFeedPostsRead() {
+      const visibleIds = getVisibleSocialFeedPosts().map(p => p.id).filter(Boolean);
+      const merged = Array.from(new Set([...visibleIds, ...(state.readFeedIds || [])])).slice(0, 500);
+      state.readFeedIds = merged;
+      saveReadFeedIds();
+      updateTabBar();
+      render();
+    }
+
     function updateTabBar() {
       document.querySelectorAll(".tab-btn").forEach(btn => {
         const isActive = btn.dataset.tab === state.activeTab;
@@ -13418,6 +13527,17 @@
       } else {
         badge.classList.add("hidden");
       }
+      const unreadBadge = document.getElementById("social-unread-badge");
+      const unreadCount = getUnreadFeedCount();
+      if (unreadBadge) {
+        if (unreadCount > 0) {
+          unreadBadge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+          unreadBadge.classList.remove("hidden");
+        } else {
+          unreadBadge.classList.add("hidden");
+        }
+      }
+      syncNativeAppBadge(unreadCount);
       const camDot = document.getElementById("camera-dot");
       if (camDot) {
         camDot.classList.toggle("bg-emerald-500/80", state.activeTab === "scan");
@@ -14075,6 +14195,11 @@
         { title: "Combine quick filters", text: "Pair an artist or title with a genre chip, pressing year, or country to narrow results fast." },
         { title: "UPC & EAN lookup", text: "Enter a barcode right here in Search to match exact Discogs pressings without the camera." },
         { title: "Add to your shelf", text: "Any match you open can be rated, organized into crates, and synced with Discogs." }
+      ],
+      upload: [
+        { title: "Clear sleeve photos", text: "Pick a sharp front cover, back cover, or center label photo from your library for fastest matching." },
+        { title: "Audio clips work too", text: "Upload a short MP3, M4A, or WAV recording of a track playing to identify the pressing." },
+        { title: "Save straight to shelf", text: "Once matched, tap the Identified card to inspect pressing details or add the record to a crate." }
       ]
     };
 
@@ -14772,29 +14897,26 @@
     }
 
     function renderLookupTipsPanel() {
-      const mode = state.settingsTipMode || "cover";
-      const modes = [
-        { id: "cover", label: "Cover" },
-        { id: "pressing", label: "Label" },
-        { id: "barcode", label: "Barcode" },
-        { id: "sound", label: "Listen" },
-        { id: "search", label: "Search" }
-      ];
+      const mode = state.scanMode || "cover";
+      const modeLabels = {
+        cover: "Cover Art",
+        pressing: "Label & Deadwax",
+        barcode: "Barcode",
+        sound: "Listen",
+        search: "Search",
+        upload: "Upload"
+      };
+      const modeLabel = modeLabels[mode] || "Lookup";
       return `
-        <div id="lookup-tips-panel" class="mb-4 p-3.5 rounded-2xl bg-zinc-900/90 border border-amber-400/30 shadow-lg space-y-2.5">
+        <div id="lookup-tips-panel" data-tip-mode="${mode}" class="mt-3 p-3.5 rounded-2xl bg-zinc-900/90 border border-amber-400/30 shadow-lg space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-200">Lookup Tips</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-200">${modeLabel} Tips</span>
             </div>
             <button type="button" id="close-lookup-tips-btn" aria-label="Close tips" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
               <i data-lucide="x" class="w-3.5 h-3.5"></i>
             </button>
-          </div>
-          <div class="grid grid-cols-5 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-            ${modes.map(m => `
-              <button type="button" data-settings-tip-mode="${m.id}" class="settings-tip-mode-btn py-1 px-1 rounded-lg text-[10px] font-medium transition truncate ${mode === m.id ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">${m.label}</button>
-            `).join("")}
           </div>
           ${renderLookupTipsCard(mode)}
         </div>
@@ -14802,7 +14924,7 @@
     }
 
     function renderLookupTipsCard(modeOverride) {
-      const tips = getLookupTipsForMode(modeOverride || state.settingsTipMode || state.scanMode);
+      const tips = getLookupTipsForMode(modeOverride || state.scanMode || state.settingsTipMode);
       const idx = ((Number(state.lookupTipIndex) || 0) % tips.length + tips.length) % tips.length;
       const tip = tips[idx];
       const dotsHtml = tips.map((_, i) =>
@@ -14835,7 +14957,7 @@
     }
 
     function rotateLookupTip(step = 1) {
-      const tips = getLookupTipsForMode(state.settingsTipMode || state.scanMode);
+      const tips = getLookupTipsForMode(state.scanMode || state.settingsTipMode);
       state.lookupTipIndex = ((Number(state.lookupTipIndex) || 0) + step + tips.length) % tips.length;
       const tip = tips[state.lookupTipIndex];
       const titleEl = document.getElementById("lookup-tip-title");
@@ -15057,7 +15179,6 @@
               <span>Tips</span>
             </button>
           </div>
-          ${state.showLookupTips ? renderLookupTipsPanel() : ''}
 
           ${isUploadMode ? `
             <!-- Upload Photo or Audio Panel -->
@@ -15385,6 +15506,8 @@
             ` : ''}
 
           `}
+
+          ${state.showLookupTips ? renderLookupTipsPanel() : ''}
 
           <div class="mt-auto pt-1">
             ${identifiedAlbum && !state.scanError ? `
@@ -16317,7 +16440,7 @@
                 <button type="button" id="refresh-album-context-btn" title="Refresh Context (reload live metadata, story &amp; prices)" aria-label="Refresh Context" ${state.contextRefreshBusyId === album.id ? 'disabled' : ''} class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-amber-300 transition ${state.contextRefreshBusyId === album.id ? 'opacity-60' : ''}">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${state.contextRefreshBusyId === album.id ? 'animate-spin text-amber-400' : ''}"></i>
                 </button>
-                <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
+                <button type="button" id="copy-cat-btn" title="Copy catalog number" class="px-2 py-0.5 rounded-md bg-transparent border border-dashed border-zinc-700/65 text-[10.5px] font-mono text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition">
                   ${album.catalogNo}
                 </button>
                 <button type="button" id="save-wantlist-btn" aria-label="Toggle Wantlist" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition ${isInWantlist(album.id) ? 'bg-amber-500/20 text-amber-300 border border-amber-400/45' : 'bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200'}">
@@ -16329,7 +16452,7 @@
                   <span>${inCrate ? t("onShelf") : t("addToShelf")}</span>
                 </button>
               ${inCrate ? `
-                <select id="story-move-crate-select" aria-label="Assign to crate" class="crate-select max-w-[120px] px-2.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-amber-300 focus:outline-none focus:border-amber-400">
+                <select id="story-move-crate-select" aria-label="Assign to crate" class="crate-select max-w-[120px] px-2 py-1 rounded-lg bg-zinc-950/60 border border-zinc-800/90 text-[11px] font-medium text-zinc-300 focus:outline-none focus:border-amber-400">
                   <option value="">No crate</option>
                   ${state.crates.map(c => `<option value="${c.id}" ${getAlbumCrateId(album.id) === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
                 </select>
@@ -16799,8 +16922,8 @@
       const alb = ALBUMS[sm.albumId];
       const rating = getAlbumRating(sm.albumId);
       const shareUrl = sm.url || buildAlbumShareUrl(sm.albumId, { note: sm.note });
-      const xHref = buildXShareUrl(sm.albumId, shareUrl, sm.note);
       const fbHref = buildFacebookShareUrl(sm.albumId, shareUrl, sm.note);
+      const tgHref = buildTelegramShareUrl(sm.albumId, shareUrl, sm.note);
       const noteVal = escapeHtml(sm.note || "");
 
       return `
@@ -16847,23 +16970,19 @@
               </div>
             </div>
 
-            <!-- Share to X, Facebook, Instagram, and Native iPhone Share -->
-            <div class="grid grid-cols-2 gap-2">
-              <a id="share-modal-x-btn" href="${escapeHtml(xHref)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-700/90 text-xs font-bold text-white transition">
-                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                <span>Share on X</span>
+            <!-- Share to Facebook, Instagram, Telegram, and Generic Share (Single Icon Row) -->
+            <div class="grid grid-cols-4 gap-2">
+              <a id="share-modal-fb-btn" href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer" aria-label="Share on Facebook" title="Facebook" class="flex items-center justify-center py-3 px-2 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-[#60a5fa] transition">
+                <svg viewBox="0 0 24 24" class="w-5 h-5 fill-current shrink-0" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>
               </a>
-              <a id="share-modal-fb-btn" href="${escapeHtml(fbHref)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-xs font-bold text-[#60a5fa] transition">
-                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>
-                <span>Facebook</span>
-              </a>
-              <button type="button" id="share-modal-ig-btn" ${sm.igGenerating ? 'disabled' : ''} class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#833AB4]/25 via-[#FD1D1D]/20 to-[#FCAF45]/25 hover:from-[#833AB4]/35 hover:to-[#FCAF45]/35 border border-pink-500/35 text-xs font-bold text-pink-200 transition disabled:opacity-60">
-                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current shrink-0" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                <span>${sm.igGenerating ? 'Creating Card…' : 'Instagram Story'}</span>
+              <button type="button" id="share-modal-ig-btn" ${sm.igGenerating ? 'disabled' : ''} aria-label="${sm.igGenerating ? 'Creating Instagram Story card' : 'Share on Instagram Story'}" title="Instagram" class="flex items-center justify-center py-3 px-2 rounded-xl bg-gradient-to-r from-[#833AB4]/25 via-[#FD1D1D]/20 to-[#FCAF45]/25 hover:from-[#833AB4]/35 hover:to-[#FCAF45]/35 border border-pink-500/35 text-pink-200 transition disabled:opacity-60">
+                <svg viewBox="0 0 24 24" class="w-5 h-5 fill-current shrink-0" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
               </button>
-              <button type="button" id="share-modal-native-btn" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-bold text-zinc-100 transition">
-                <i data-lucide="share" class="w-4 h-4 text-amber-400"></i>
-                <span>${t("moreIphone")}</span>
+              <a id="share-modal-tg-btn" href="${escapeHtml(tgHref)}" target="_blank" rel="noopener noreferrer" aria-label="Share on Telegram" title="Telegram" class="flex items-center justify-center py-3 px-2 rounded-xl bg-[#229ED9]/15 hover:bg-[#229ED9]/25 border border-[#229ED9]/40 text-[#38bdf8] transition">
+                <svg viewBox="0 0 24 24" class="w-5 h-5 fill-current shrink-0" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+              </a>
+              <button type="button" id="share-modal-native-btn" aria-label="Share" title="${escapeHtml(t("moreIphone"))}" class="flex items-center justify-center py-3 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-400 transition">
+                <i data-lucide="share" class="w-5 h-5"></i>
               </button>
             </div>
 
@@ -18760,11 +18879,19 @@
 
             <!-- Shared Vinyl Feed -->
             ${posts.length > 0 ? `
-              <div id="social-feed-actions" class="flex items-center justify-between gap-2">
-                <button type="button" id="social-jump-latest-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-200 transition">
-                  <i data-lucide="arrow-up" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${t("latestBtn")}</span>
-                </button>
+              <div id="social-feed-actions" class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="social-jump-latest-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-200 transition">
+                    <i data-lucide="arrow-up" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>${t("latestBtn")}</span>
+                  </button>
+                  ${getUnreadFeedCount() > 0 ? `
+                    <button type="button" id="social-mark-all-read-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[11px] font-semibold text-amber-300 transition">
+                      <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+                      <span>Mark All Read (${getUnreadFeedCount()})</span>
+                    </button>
+                  ` : ''}
+                </div>
                 <button type="button" id="social-clear-feed-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900/90 hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                   <span>${t("clearFeed")}</span>
@@ -18784,17 +18911,23 @@
                 const myHandle = String(state.username || "").trim().toLowerCase();
                 const isOwnPost = Boolean(myHandle && String(post.username || "").trim().toLowerCase() === myHandle);
                 const isEditing = state.editingPostId === post.id;
+                const isRead = isFeedPostRead(post) || isOwnPost;
                 return `
-                  <article data-post-id="${post.id}" class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 space-y-2.5">
+                  <article data-post-id="${post.id}" data-feed-read="${isRead ? 'true' : 'false'}" class="p-3.5 rounded-2xl bg-zinc-900/90 border ${isRead ? 'border-zinc-800/80' : 'border-amber-400/35'} space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
                       <button type="button" data-view-collector="${post.username}" class="view-collector-btn inline-flex items-center gap-2 min-w-0 text-left group">
                         ${renderUserAvatarHtml(post.avatarUrl || "", post.nickname || post.username || "c", "w-7 h-7", "text-xs")}
                         <div class="min-w-0">
-                          <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate">${post.nickname && post.nickname !== post.username ? `${post.nickname} <span class="text-zinc-400 font-normal">@${post.username}</span>` : `@${post.username}`}</p>
+                          <p class="text-xs font-semibold text-white group-hover:text-amber-400 truncate flex items-center gap-1.5">${!isRead ? '<span data-unread-dot="1" class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" title="Unread"></span>' : ''}<span class="truncate">${post.nickname && post.nickname !== post.username ? `${post.nickname} <span class="text-zinc-400 font-normal">@${post.username}</span>` : `@${post.username}`}</span></p>
                           <p class="text-[10px] text-zinc-500">${formatRelativeTime(post.createdAt)}${post.updatedAt ? ' · edited' : ''}</p>
                         </div>
                       </button>
                       <div class="flex items-center gap-1.5 shrink-0">
+                        ${!isOwnPost ? `
+                          <button type="button" data-toggle-feed-read="${post.id}" aria-label="${isRead ? 'Mark as unread' : 'Mark as read'}" title="${isRead ? 'Mark as unread' : 'Mark as read'}" class="toggle-feed-read-btn px-2 py-1 rounded-lg text-[10px] font-semibold transition ${isRead ? 'bg-zinc-800/80 text-zinc-400 hover:text-zinc-200' : 'bg-amber-400/15 border border-amber-400/35 text-amber-300 hover:bg-amber-400/25'}">
+                            ${isRead ? 'Read ✓' : 'Mark Read'}
+                          </button>
+                        ` : ''}
                         ${post.crateName ? `<span class="px-2 py-0.5 rounded-full bg-zinc-950/70 border border-zinc-800 text-[10px] font-medium text-amber-300 shrink-0">${post.crateName}</span>` : ''}
                         ${isOwnPost && !isEditing ? `
                           <button type="button" data-edit-post="${post.id}" aria-label="Edit post" title="Edit post" class="edit-post-btn p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-amber-300 transition">
@@ -19462,6 +19595,7 @@
               <div class="space-y-2 pt-1 border-t border-zinc-800/70">
                 ${[
                   { key: "wantlistPrices", label: "Wantlist Price Drops", desc: "Alerts when wanted pressings hit your target price" },
+                  { key: "feedUpdates", label: "Community Feed", desc: "New posts and live spins from collectors you follow" },
                   { key: "crateTransfers", label: "Crate Transfers", desc: "Incoming transfer offers, requests, and acceptances" },
                   { key: "communityActivity", label: "Community Activity", desc: "New record shares from collectors you follow" },
                   { key: "discogsSync", label: "Discogs Sync", desc: "Sync completions and token expiration reminders" }
@@ -20667,6 +20801,21 @@
         socialScrollTopBtn.addEventListener("click", jumpToLatestFeed);
       }
 
+      const socialMarkAllReadBtn = document.getElementById("social-mark-all-read-btn");
+      if (socialMarkAllReadBtn) {
+        socialMarkAllReadBtn.addEventListener("click", () => {
+          markAllFeedPostsRead();
+          showToast("Marked all feed entries as read");
+        });
+      }
+      document.querySelectorAll(".toggle-feed-read-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const pid = btn.dataset.toggleFeedRead;
+          if (!pid) return;
+          const currentlyRead = Array.isArray(state.readFeedIds) && state.readFeedIds.includes(pid);
+          markFeedPostRead(pid, !currentlyRead);
+        });
+      });
       const socialClearFeedBtn = document.getElementById("social-clear-feed-btn");
       if (socialClearFeedBtn) {
         socialClearFeedBtn.addEventListener("click", async () => {
@@ -23348,6 +23497,17 @@
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
     loadRecentHistory();
+    loadReadFeedIds();
+    // Prevent native webpage pinch-zoom outside the sleeve lightbox so UI controls stay static
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      ["gesturestart", "gesturechange", "gestureend"].forEach(evt => {
+        document.addEventListener(evt, (e) => {
+          const target = e.target;
+          if (target && typeof target.closest === "function" && target.closest("#record-art-lightbox")) return;
+          e.preventDefault();
+        }, { passive: false });
+      });
+    }
     loadUserPreferencesLocalAndNative();
     restoreAuthSessionFromNativeAndRefresh();
     if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {

@@ -313,13 +313,13 @@ test("APNs 6: transfers create & accept and social share automatically trigger A
   await pushStore.setJSON("push-user:alice", {
     userKey: "alice",
     devices: [{ token: VALID_TOKEN_A, environment: "production" }],
-    prefs: { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
+    prefs: { wantlistPrices: true, feedUpdates: true, communityActivity: true, crateTransfers: true, discogsSync: true },
     updatedAt: Date.now()
   });
   await pushStore.setJSON("push-user:bob", {
     userKey: "bob",
     devices: [{ token: VALID_TOKEN_B, environment: "production" }],
-    prefs: { wantlistPrices: true, communityActivity: true, crateTransfers: true, discogsSync: true },
+    prefs: { wantlistPrices: true, feedUpdates: true, communityActivity: true, crateTransfers: true, discogsSync: true },
     updatedAt: Date.now()
   });
 
@@ -384,8 +384,27 @@ test("APNs 6: transfers create & accept and social share automatically trigger A
   assert.equal((await shareRes.json()).ok, true);
   assert.equal(delivered.length, 3);
   assert.equal(delivered[2].path, `/3/device/${VALID_TOKEN_B}`);
-  assert.equal(delivered[2].payload.aps.category, "communityActivity");
+  assert.equal(delivered[2].payload.aps.category, "feedUpdates");
   assert.match(delivered[2].payload.aps.alert.body, /A Love Supreme/);
+
+  // 4. Alice logs a spin -> follower Bob should receive feedUpdates push
+  const spinReq = new Request("https://dev--endgroove.netlify.app/.netlify/functions/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "spin",
+      username: "alice",
+      nickname: "Alice",
+      albumTitle: "Kind of Blue",
+      albumArtist: "Miles Davis"
+    })
+  });
+  const spinRes = await handleSocialRequest(spinReq, { shelfStore, feedStore, pushStore, pushTransport, pushEnv: TEST_ENV });
+  assert.equal((await spinRes.json()).ok, true);
+  assert.equal(delivered.length, 4);
+  assert.equal(delivered[3].path, `/3/device/${VALID_TOKEN_B}`);
+  assert.equal(delivered[3].payload.aps.category, "feedUpdates");
+  assert.match(delivered[3].payload.aps.alert.body, /Kind of Blue/);
 });
 
 test("APNs 7: iOS entitlements, Info.plist, Swift delegates, and Settings UI contract", () => {
@@ -412,6 +431,7 @@ test("APNs 7: iOS entitlements, Info.plist, Swift delegates, and Settings UI con
   assert.match(html, /id="settings-push-enable-btn"/);
   assert.match(html, /id="settings-push-test-btn"/);
   assert.match(html, /key:\s*"wantlistPrices"/);
+  assert.match(html, /key:\s*"feedUpdates"/);
   assert.match(html, /key:\s*"crateTransfers"/);
   assert.match(html, /key:\s*"communityActivity"/);
   assert.match(html, /key:\s*"discogsSync"/);

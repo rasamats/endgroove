@@ -942,3 +942,37 @@ test("CUJ 12: Popup toast messages wrap cleanly inside viewport, sit above modal
   assert.ok(!INDEX_HTML.includes("Google Gemini (Free or Paid)"), "Gemini label should omit (Free or Paid)");
   assert.ok(INDEX_HTML.includes("function requestLocationPermissionOnly()"), "Enable Location button should request permission without immediate store lookup");
 });
+
+test("CUJ 13: Community feed tracks unread count badge, supports Mark Read / Mark All Read, and locks native page zoom outside sleeve lightbox", () => {
+  const { evalInApp } = bootEndgrooveApp();
+  evalInApp(`
+    state.username = "emil";
+    state.following = ["alice", "bob"];
+    state.activeTab = "social";
+    state.socialSection = "feed";
+    state.readFeedIds = [];
+    state.feedClearedAt = 0;
+    state.sharedFeed = [
+      { id: "p1", username: "alice", nickname: "Alice", albumId: "kind-of-blue", type: "spin", title: "Blue Train", artist: "John Coltrane", createdAt: Date.now() - 1000 },
+      { id: "p2", username: "bob", nickname: "Bob", albumId: "kind-of-blue", type: "share", title: "Kind of Blue", artist: "Miles Davis", createdAt: Date.now() - 2000 },
+      { id: "p3", username: "emil", nickname: "Emil", albumId: "kind-of-blue", type: "spin", title: "Own Post", artist: "Self", createdAt: Date.now() - 3000 }
+    ];
+    render();
+  `);
+  assert.equal(evalInApp(`getUnreadFeedCount()`), 2, "Should count only unread posts from other collectors");
+  assert.equal(evalInApp(`document.getElementById("social-unread-badge").textContent`), "2");
+  assert.ok(evalInApp(`document.getElementById("app-viewport").innerHTML`).includes("Mark All Read (2)"));
+
+  evalInApp(`markFeedPostRead("p1", true);`);
+  assert.equal(evalInApp(`getUnreadFeedCount()`), 1);
+  assert.equal(evalInApp(`document.getElementById("social-unread-badge").textContent`), "1");
+
+  evalInApp(`markAllFeedPostsRead();`);
+  assert.equal(evalInApp(`getUnreadFeedCount()`), 0);
+  assert.ok(!evalInApp(`document.getElementById("app-viewport").innerHTML`).includes("social-mark-all-read-btn"));
+
+  assert.ok(INDEX_HTML.includes("user-scalable=no"), "Viewport meta should lock webpage zoom");
+  const wvSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wvSwift.includes("func viewForZooming(in scrollView: UIScrollView)"), "WKWebView should lock native page zoom via UIScrollViewDelegate");
+  assert.ok(wvSwift.includes("bouncesZoom = false"), "WKWebView should disable zoom bounce");
+});

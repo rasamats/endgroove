@@ -5,6 +5,7 @@ import SafariServices
 import Security
 import SwiftUI
 import UIKit
+import UserNotifications
 import Vision
 import WebKit
 import WidgetKit
@@ -38,7 +39,13 @@ struct EndgrooveWebView: UIViewRepresentable {
         webView.backgroundColor = UIColor(red: 12/255, green: 12/255, blue: 15/255, alpha: 1)
         webView.isOpaque = false
         webView.scrollView.backgroundColor = webView.backgroundColor
-        webView.scrollView.bounces = true
+        webView.scrollView.delegate = context.coordinator
+        webView.scrollView.bounces = false
+        webView.scrollView.alwaysBounceHorizontal = false
+        webView.scrollView.bouncesZoom = false
+        webView.scrollView.minimumZoomScale = 1.0
+        webView.scrollView.maximumZoomScale = 1.0
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
@@ -90,7 +97,7 @@ struct EndgrooveWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding, CLLocationManagerDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding, CLLocationManagerDelegate, UIScrollViewDelegate {
         private lazy var locationManager: CLLocationManager = {
             let mgr = CLLocationManager()
             mgr.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -151,6 +158,12 @@ struct EndgrooveWebView: UIViewRepresentable {
             if let offlineURL = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "offline") {
                 webView.loadFileURL(offlineURL, allowingReadAccessTo: offlineURL.deletingLastPathComponent())
             }
+        }
+
+        // MARK: - UIScrollViewDelegate (Lock native page zoom; sleeve lightbox uses its own JS pinch-zoom)
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            return nil
         }
 
         // MARK: - WKNavigationDelegate
@@ -402,6 +415,15 @@ struct EndgrooveWebView: UIViewRepresentable {
                         "token": EndgroovePushManager.shared.currentDeviceToken ?? "",
                         "environment": EndgroovePushManager.shared.apnsEnvironment
                     ])
+                }
+            case "setBadge":
+                let count = max(0, body["count"] as? Int ?? 0)
+                DispatchQueue.main.async {
+                    if #available(iOS 16.0, *) {
+                        UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+                    } else {
+                        UIApplication.shared.applicationIconBadgeNumber = count
+                    }
                 }
             case "getPushStatus":
                 let callbackId = body["callbackId"] as? String ?? ""

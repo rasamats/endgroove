@@ -4839,13 +4839,14 @@ test("Share Album Modal renders X, Facebook, Instagram Story, Copy Link & iPhone
   assert.equal(out.resolvedUrl, "https://dev--endgroove.netlify.app/s/DevShare99", "Cloud share URL must resolve to /s/<shareId>");
   assert.ok(!out.resolvedUrl.includes("?profile="), "Resolved share URL must NEVER contain ?profile=");
 
-  // Verify X, Facebook, Instagram, Copy, Native Share & Feed buttons exist in Share Album Modal
+  // Verify Facebook, Instagram, Telegram & Generic Share icon row + Copy & Feed buttons exist in Share Album Modal
   assert.ok(out.resolvedModalHtml.includes('id="share-album-modal"'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-url-input"') && out.resolvedModalHtml.includes("https://dev--endgroove.netlify.app/s/DevShare99"));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-copy-btn"'));
-  assert.ok(out.resolvedModalHtml.includes('id="share-modal-x-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('grid grid-cols-4 gap-2'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-fb-btn"'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-ig-btn"'));
+  assert.ok(out.resolvedModalHtml.includes('id="share-modal-tg-btn"'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-ig-download-btn"'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-native-btn"'));
   assert.ok(out.resolvedModalHtml.includes('id="share-modal-feed-btn"'));
@@ -6300,17 +6301,21 @@ test("87. Usage tips live under compact Tip button on Lookup screen with mode sw
   assert.ok(!scanCollapsedHtml.includes('id="lookup-tips-card"'), "Tips card must stay collapsed until Tip button is tapped");
   assert.ok(!scanCollapsedHtml.includes('id="lookup-chat-card"'), "Record Chat card must not clutter Scan mode");
 
-  // Open tips panel on Lookup screen and test all 5 tip modes + rotation
-  for (const mode of ["cover", "pressing", "barcode", "sound", "search"]) {
+  // Open tips panel on Lookup screen and test all 6 active lookup modes + placement under lookup window
+  for (const mode of ["cover", "pressing", "barcode", "sound", "search", "upload"]) {
     evalInApp(`
       state.activeTab = "scan";
+      state.scanMode = "${mode}";
       state.showLookupTips = true;
-      state.settingsTipMode = "${mode}";
       state.lookupTipIndex = 0;
       render();
     `);
     const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
     assert.ok(html.includes('id="lookup-tips-panel"'), `Lookup tips panel must render in ${mode} mode`);
+    assert.ok(html.includes(`data-tip-mode="${mode}"`), `Lookup tips panel must track active scanMode ${mode}`);
+    const modeBarIdx = html.indexOf('id="scan-mode-bar"');
+    const tipsIdx = html.indexOf('id="lookup-tips-panel"');
+    assert.ok(tipsIdx > modeBarIdx, "Tips panel must appear below the lookup window");
     assert.ok(html.includes('id="lookup-tips-card"'), `Tips card must render inside Lookup tips panel in ${mode} mode`);
     assert.ok(html.includes('id="lookup-tip-next-btn"'), `Next tip button must render in Lookup tips panel`);
     const beforeTitle = evalInApp(`document.getElementById("lookup-tip-title").textContent`);
@@ -8047,8 +8052,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.67", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.67-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.68", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.68-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8075,7 +8080,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.67"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.68"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8194,8 +8199,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.67"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "67"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.68"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "68"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
