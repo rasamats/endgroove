@@ -5,8 +5,12 @@ import SafariServices
 import Security
 import SwiftUI
 import UIKit
+import Vision
 import WebKit
 import WidgetKit
+#if canImport(ShazamKit)
+import ShazamKit
+#endif
 
 struct EndgrooveWebView: UIViewRepresentable {
     @ObservedObject var navigator: EndgrooveNavigator
@@ -356,6 +360,15 @@ struct EndgrooveWebView: UIViewRepresentable {
                 DispatchQueue.main.async { [weak self] in
                     self?.reportAudioRoute()
                 }
+            case "visionAnalyze":
+                let callbackId = body["callbackId"] as? String ?? ""
+                let imageBase64 = body["imageBase64"] as? String ?? ""
+                let mode = body["mode"] as? String ?? "cover"
+                self.analyzeImageWithVision(callbackId: callbackId, imageBase64: imageBase64, mode: mode)
+            case "shazamRecognize":
+                let callbackId = body["callbackId"] as? String ?? ""
+                let audioBase64 = body["audioBase64"] as? String ?? ""
+                self.recognizeAudioWithShazam(callbackId: callbackId, audioBase64: audioBase64)
             default:
                 break
             }
@@ -644,5 +657,186 @@ struct EndgrooveWebView: UIViewRepresentable {
             }
             return top
         }
+
+        // MARK: - Native On-Device Vision (Barcode + Label OCR) & ShazamKit
+
+        private func emitNativeCallback(fnName: String, callbackId: String, payload: [String: Any]) {
+            guard !callbackId.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: [callbackId, payload]),
+                  let argsJson = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(
+                    "window.\(fnName) && window.\(fnName).apply(null, \(argsJson));",
+                    completionHandler: nil
+                )
+            }
+        }
+
+        private func analyzeImageWithVision(callbackId: String, imageBase64: String, mode: String) {
+            guard !callbackId.isEmpty else { return }
+            let rawB64: String
+            if let commaIdx = imageBase64.firstIndex(of: ",") {
+                rawB64 = String(imageBase64[imageBase64.index(after: commaIdx)...])
+            } else {
+                rawB64 = imageBase64
+            }
+            guard let imgData = Data(base64Encoded: rawB64, options: .ignoreUnknownCharacters),
+                  let uiImage = UIImage(data: imgData),
+                  let cgImage = uiImage.cgImage else {
+                emitNativeCallback(fnName: "__endgrooveNativeVisionCallback", callbackId: callbackId, payload: ["ok": false, "barcode": "", "textLines": [], "catalogCandidates": []])
+                return
+            }
+
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self = self else { return }
+                var detectedBarcode = ""
+                var textLines: [String] = []
+                var requests: [VNRequest] = []
+
+                let barcodeReq = VNDetectBarcodesRequest { req, _ in
+                    if let results = req.results as? [VNBarcodeObservation] {
+                        for obs in results {
+                            if let payload = obs.payloadStringValue {
+                                let digits = payload.filter { $0.isNumber }
+                                if digits.count >= 8 && digits.count <= 14 {
+                                    detectedBarcode = digits
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                barcodeReq.symbologies = [.ean13, .ean8, .upce, .code128, .code39, .itf14]
+                requests.append(barcodeReq)
+
+                if mode == "pressing" || mode == "label" || mode == "cover" {
+                    let textReq = VNRecognizeTextRequest { req, _ in
+                        if let results = req.results as? [VNRecognizedTextObservation] {
+                            textLines = results.compactMap { $0.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                .filter { !$0.isEmpty }
+                                .prefix(20)
+                                .map { String($0) }
+                        }
+                    }
+                    textReq.recognitionLevel = .accurate
+                    textReq.usesLanguageCorrection = false
+                    requests.append(textReq)
+                }
+
+                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                try? handler.perform(requests)
+
+                // Extract likely vinyl catalog numbers (e.g. BLP 1595, SD 8236, SHVL 804, CS 8163)
+                var catalogCandidates: [String] = []
+                if let regex = try? NSRegularExpression(pattern: "\b([A-Z]{1,5}[-\s]?\d{3,6}[A-Z]?)\b", options: []) {
+                    for line in textLines {
+                        let upper = line.uppercased()
+                        let range = NSRange(upper.startIndex..., in: upper)
+                        for match in regex.matches(in: upper, options: [], range: range) {
+                            if let r = Range(match.range(at: 1), in: upper) {
+                                let cand = String(upper[r]).trimmingCharacters(in: .whitespaces)
+                                if !cand.hasPrefix("33") && !cand.hasPrefix("45") && !catalogCandidates.contains(cand) {
+                                    catalogCandidates.append(cand)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                self.emitNativeCallback(
+                    fnName: "__endgrooveNativeVisionCallback",
+                    callbackId: callbackId,
+                    payload: [
+                        "ok": true,
+                        "barcode": detectedBarcode,
+                        "textLines": textLines,
+                        "catalogCandidates": Array(catalogCandidates.prefix(4))
+                    ]
+                )
+            }
+        }
+
+        private func recognizeAudioWithShazam(callbackId: String, audioBase64: String) {
+            guard !callbackId.isEmpty else { return }
+            #if canImport(ShazamKit)
+            let rawB64: String
+            if let commaIdx = audioBase64.firstIndex(of: ",") {
+                rawB64 = String(audioBase64[audioBase64.index(after: commaIdx)...])
+            } else {
+                rawB64 = audioBase64
+            }
+            guard let audioData = Data(base64Encoded: rawB64, options: .ignoreUnknownCharacters), !audioData.isEmpty else {
+                emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: ["matched": false])
+                return
+            }
+
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self = self else { return }
+                let tmpUrl = FileManager.default.temporaryDirectory.appendingPathComponent("eg_shazam_\(UUID().uuidString).m4a")
+                do {
+                    try audioData.write(to: tmpUrl)
+                    defer { try? FileManager.default.removeItem(at: tmpUrl) }
+                    let audioFile = try AVAudioFile(forReading: tmpUrl)
+                    let generator = SHSignatureGenerator()
+                    let frameCapacity: AVAudioFrameCount = 8192
+                    guard let buffer = AVAudioPCMBuffer(pcmFormat: audioFile.processingFormat, frameCapacity: frameCapacity) else {
+                        self.emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: ["matched": false])
+                        return
+                    }
+                    while audioFile.framePosition < audioFile.length {
+                        try audioFile.read(into: buffer)
+                        if buffer.frameLength == 0 { break }
+                        try generator.append(buffer, at: nil)
+                    }
+                    let signature = generator.signature()
+                    let session = SHSession()
+                    let bridgeDelegate = EndgrooveShazamDelegate { [weak self] payload in
+                        self?.emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: payload)
+                    }
+                    session.delegate = bridgeDelegate
+                    objc_setAssociatedObject(session, "egShazamDelegate", bridgeDelegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                    session.match(signature)
+                } catch {
+                    self.emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: ["matched": false])
+                }
+            }
+            #else
+            emitNativeCallback(fnName: "__endgrooveNativeShazamCallback", callbackId: callbackId, payload: ["matched": false])
+            #endif
+        }
     }
 }
+
+#if canImport(ShazamKit)
+private final class EndgrooveShazamDelegate: NSObject, SHSessionDelegate {
+    private let completion: ([String: Any]) -> Void
+    private var finished = false
+
+    init(completion: @escaping ([String: Any]) -> Void) {
+        self.completion = completion
+    }
+
+    func session(_ session: SHSession, didFind match: SHMatch) {
+        guard !finished else { return }
+        finished = true
+        if let item = match.mediaItems.first {
+            completion([
+                "matched": true,
+                "title": item.title ?? "",
+                "artist": item.artist ?? "",
+                "album": item.subtitle ?? "",
+                "isrc": item.isrc ?? "",
+                "appleMusicUrl": item.appleMusicURL?.absoluteString ?? ""
+            ])
+        } else {
+            completion(["matched": false])
+        }
+    }
+
+    func session(_ session: SHSession, didNotFindMatchFor signature: SHSignature, error: Error?) {
+        guard !finished else { return }
+        finished = true
+        completion(["matched": false])
+    }
+}
+#endif

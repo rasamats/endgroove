@@ -2316,7 +2316,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.60";
+    const APP_VERSION = "0.1.61";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2365,6 +2365,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.61",
+        date: "2026-12-27",
+        notes: [
+          "Added shared server & client caching for liner-notes stories, vision scans, Discogs lookups, streaming links, market prices, and Record Chat — plus Refresh Context buttons to force cache reload.",
+          "Added zero-AI shortcuts: native iOS Vision barcode & label OCR, ShazamKit audio matching, and deterministic local shelf Q&A in Record Chat.",
+          "Added Recently Viewed record history in Collection (alongside My Shelf & Wantlist) and Record View, with configurable history depth in Settings (default 1 week / 100 records)."
+        ]
+      },
       {
         version: "0.1.60",
         date: "2026-12-27",
@@ -3350,6 +3359,10 @@
       lookupTipIndex: 0,
       settingsTipMode: "cover",
       showLookupTips: false,
+      recentHistory: [],
+      historyRetentionDays: 7,
+      historyMaxCount: 100,
+      contextRefreshBusyId: null,
       chatProvider: "gemini", // 'gemini' | 'openai' | 'anthropic' | 'custom'
       chatApiKey: "",
       chatUseForLookup: true,
@@ -3835,6 +3848,8 @@
         chatUseForLookup: state.chatUseForLookup !== false,
         guidedTourDone: tourDone,
         blockedUsers: Array.isArray(state.blockedUsers) ? state.blockedUsers.slice(0, 100) : [],
+        historyRetentionDays: Number.isFinite(Number(state.historyRetentionDays)) ? Number(state.historyRetentionDays) : 7,
+        historyMaxCount: Number.isFinite(Number(state.historyMaxCount)) ? Number(state.historyMaxCount) : 100,
         githubRepoUrl: String(state.githubRepoUrl || "").trim(),
         updatedAt: state.prefsUpdatedAt || Date.now()
       };
@@ -3880,6 +3895,20 @@
       if (typeof prefs.chatModel === "string" && prefs.chatModel) state.chatModel = prefs.chatModel;
       if (typeof prefs.chatVoiceReplies === "boolean") state.chatVoiceReplies = prefs.chatVoiceReplies;
       if (typeof prefs.chatUseForLookup === "boolean") state.chatUseForLookup = prefs.chatUseForLookup;
+      if (prefs.historyRetentionDays !== undefined && Number.isFinite(Number(prefs.historyRetentionDays))) {
+        const d = Number(prefs.historyRetentionDays);
+        if ([0, 1, 7, 30, 90].includes(d) && state.historyRetentionDays !== d) {
+          state.historyRetentionDays = d;
+          changed = true;
+        }
+      }
+      if (prefs.historyMaxCount !== undefined && Number.isFinite(Number(prefs.historyMaxCount))) {
+        const m = Number(prefs.historyMaxCount);
+        if ([25, 50, 100, 250, 500].includes(m) && state.historyMaxCount !== m) {
+          state.historyMaxCount = m;
+          changed = true;
+        }
+      }
       if (prefs.guidedTourDone) {
         try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
         if (state.showGuidedTour && (fromCloud || fromNative)) {
@@ -4931,11 +4960,368 @@
       };
     }
 
+
+    // =========================================================================
+    // CLIENT-SIDE CACHE, RECENT RECORD HISTORY & ZERO-AI NATIVE BRIDGES
+    // =========================================================================
+    const LOCAL_STORY_CACHE_KEY = "endgroove_story_cache_v1";
+    const LOCAL_PRICE_CACHE_KEY = "endgroove_price_cache_v1";
+    const RECENT_HISTORY_STORAGE_KEY = "endgroove_recent_history_v1";
+    const LOCAL_STORY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const LOCAL_PRICE_TTL_MS = 18 * 60 * 60 * 1000;
+
+    function readLocalCacheMap(storageKey) {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function writeLocalCacheMap(storageKey, map, maxEntries = 80) {
+      try {
+        const entries = Object.entries(map || {});
+        if (entries.length > maxEntries) {
+          entries.sort((a, b) => (Number(b[1]?.cachedAt) || 0) - (Number(a[1]?.cachedAt) || 0));
+          map = Object.fromEntries(entries.slice(0, maxEntries));
+        }
+        localStorage.setItem(storageKey, JSON.stringify(map));
+      } catch (_) {}
+    }
+
+    function getCachedAlbumStoryLocal(albumId, lang) {
+      if (!albumId) return null;
+      const map = readLocalCacheMap(LOCAL_STORY_CACHE_KEY);
+      const rec = map[`${lang || "en"}:${albumId}`];
+      if (!rec || !rec.data) return null;
+      if (rec.expiresAt && Date.now() > Number(rec.expiresAt)) return null;
+      return rec.data;
+    }
+
+    function setCachedAlbumStoryLocal(albumId, lang, data) {
+      if (!albumId || !data) return;
+      const map = readLocalCacheMap(LOCAL_STORY_CACHE_KEY);
+      map[`${lang || "en"}:${albumId}`] = {
+        cachedAt: Date.now(),
+        expiresAt: Date.now() + LOCAL_STORY_TTL_MS,
+        data
+      };
+      writeLocalCacheMap(LOCAL_STORY_CACHE_KEY, map, 80);
+    }
+
+    function deleteCachedAlbumStoryLocal(albumId) {
+      if (!albumId) return;
+      const map = readLocalCacheMap(LOCAL_STORY_CACHE_KEY);
+      Object.keys(map).forEach(k => {
+        if (k.endsWith(`:${albumId}`)) delete map[k];
+      });
+      writeLocalCacheMap(LOCAL_STORY_CACHE_KEY, map, 80);
+    }
+
+    function getCachedAlbumPriceLocal(albumId) {
+      if (!albumId) return null;
+      const map = readLocalCacheMap(LOCAL_PRICE_CACHE_KEY);
+      const rec = map[albumId];
+      if (!rec || !rec.data) return null;
+      if (rec.expiresAt && Date.now() > Number(rec.expiresAt)) return null;
+      return rec.data;
+    }
+
+    function setCachedAlbumPriceLocal(albumId, data) {
+      if (!albumId || !data) return;
+      const map = readLocalCacheMap(LOCAL_PRICE_CACHE_KEY);
+      map[albumId] = {
+        cachedAt: Date.now(),
+        expiresAt: Date.now() + LOCAL_PRICE_TTL_MS,
+        data
+      };
+      writeLocalCacheMap(LOCAL_PRICE_CACHE_KEY, map, 120);
+    }
+
+    function clearAllLocalCaches() {
+      try { localStorage.removeItem(LOCAL_STORY_CACHE_KEY); } catch (_) {}
+      try { localStorage.removeItem(LOCAL_PRICE_CACHE_KEY); } catch (_) {}
+      state.albumPricesCache = {};
+      if (typeof state.streamCache === "object" && state.streamCache) {
+        state.streamCache = {};
+      }
+      Object.keys(ALBUMS).forEach(id => {
+        if (ALBUMS[id] && ALBUMS[id].isDiscogsImport) {
+          ALBUMS[id].storyLoaded = false;
+        }
+      });
+    }
+
+    async function refreshAlbumContext(albumId) {
+      const alb = ALBUMS[albumId];
+      if (!alb) return;
+      state.contextRefreshBusyId = albumId;
+      deleteCachedAlbumStoryLocal(albumId);
+      delete state.albumPricesCache[albumId];
+      try {
+        const pMap = readLocalCacheMap(LOCAL_PRICE_CACHE_KEY);
+        delete pMap[albumId];
+        writeLocalCacheMap(LOCAL_PRICE_CACHE_KEY, pMap, 120);
+      } catch (_) {}
+      alb.storyLoaded = false;
+      showToast("Refreshing live context (bypassing cache)…");
+      render();
+      try {
+        await Promise.all([
+          loadFullStoryForAlbum(albumId, true),
+          loadAlbumPrices(albumId, { force: true })
+        ]);
+        showToast("Context refreshed with live data");
+      } catch (_) {
+        showToast("Context refresh finished");
+      } finally {
+        if (state.contextRefreshBusyId === albumId) state.contextRefreshBusyId = null;
+        render();
+      }
+    }
+
+    // ---- Recently Viewed Record History (configurable retention days & max count) ----
+    function pruneRecentHistoryList(list, retentionDays, maxCount) {
+      const days = Number.isFinite(Number(retentionDays)) ? Number(retentionDays) : 7;
+      const cap = Math.max(1, Number.isFinite(Number(maxCount)) ? Number(maxCount) : 100);
+      const cutoff = days > 0 ? (Date.now() - days * 24 * 60 * 60 * 1000) : 0;
+      const seen = new Set();
+      const out = [];
+      (Array.isArray(list) ? list : []).forEach(item => {
+        if (!item || !item.id || seen.has(item.id)) return;
+        const ts = Number(item.viewedAt) || 0;
+        if (cutoff > 0 && ts > 0 && ts < cutoff) return;
+        seen.add(item.id);
+        out.push(item);
+      });
+      out.sort((a, b) => (Number(b.viewedAt) || 0) - (Number(a.viewedAt) || 0));
+      return out.slice(0, cap);
+    }
+
+    function loadRecentHistory() {
+      try {
+        const raw = localStorage.getItem(RECENT_HISTORY_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        state.recentHistory = pruneRecentHistoryList(parsed, state.historyRetentionDays, state.historyMaxCount);
+      } catch (_) {
+        state.recentHistory = [];
+      }
+      return state.recentHistory;
+    }
+
+    function saveRecentHistory() {
+      state.recentHistory = pruneRecentHistoryList(state.recentHistory, state.historyRetentionDays, state.historyMaxCount);
+      try {
+        localStorage.setItem(RECENT_HISTORY_STORAGE_KEY, JSON.stringify(state.recentHistory));
+      } catch (_) {}
+    }
+
+    function recordRecentRecordView(album) {
+      if (!album || !album.id) return;
+      const entry = {
+        id: String(album.id),
+        artist: String(album.artist || "Unknown Artist"),
+        title: String(album.title || "Untitled"),
+        year: String(album.year || ""),
+        label: String(album.label || ""),
+        catalogNo: String(album.catalogNo || ""),
+        cover: String(album.cover || ""),
+        releaseId: String((album.discogs && album.discogs.releaseId) || album.discogsReleaseId || ""),
+        viewedAt: Date.now()
+      };
+      const prev = Array.isArray(state.recentHistory) ? state.recentHistory.filter(x => x && x.id !== entry.id) : [];
+      state.recentHistory = pruneRecentHistoryList([entry, ...prev], state.historyRetentionDays, state.historyMaxCount);
+      saveRecentHistory();
+    }
+
+    function openRecentHistoryRecord(entryId) {
+      if (!entryId) return;
+      if (!ALBUMS[entryId]) {
+        const entry = (state.recentHistory || []).find(x => x && x.id === entryId);
+        if (!entry) return;
+        ALBUMS[entryId] = {
+          id: entry.id,
+          artist: entry.artist || "Unknown Artist",
+          title: entry.title || "Untitled",
+          year: entry.year || "",
+          label: entry.label || "Vinyl LP",
+          catalogNo: entry.catalogNo || "—",
+          cover: entry.cover || "",
+          genre: "Vinyl",
+          tagline: "",
+          story: [],
+          tracks: [],
+          personnel: [],
+          sessionFacts: [],
+          bestPressings: [],
+          similarAlbums: [],
+          ratings: { historic: { score: 8.5, note: "" }, audiophile: { score: 8.5, note: "" } },
+          pressing: { editionName: entry.label || "Vinyl LP", runoutSample: entry.catalogNo || "—", catalog: entry.catalogNo || "—", country: "—", plants: entry.label || "—", hallmarks: [], marketRange: "", versionsCount: "Vinyl LP" },
+          discogs: {
+            releaseId: entry.releaseId || "",
+            releaseUrl: entry.releaseId ? `https://www.discogs.com/release/${entry.releaseId}` : "",
+            masterUrl: "",
+            marketplaceUrl: ""
+          },
+          discogsReleaseId: entry.releaseId || "",
+          isDiscogsImport: true,
+          storyLoaded: false
+        };
+      }
+      openAlbumStory(entryId);
+    }
+
+    function clearRecentHistory() {
+      state.recentHistory = [];
+      try { localStorage.removeItem(RECENT_HISTORY_STORAGE_KEY); } catch (_) {}
+      render();
+      showToast("Cleared recent record history");
+    }
+
+    function setHistoryDepthConfig({ retentionDays, maxCount } = {}) {
+      if (retentionDays !== undefined && Number.isFinite(Number(retentionDays))) {
+        state.historyRetentionDays = Number(retentionDays);
+      }
+      if (maxCount !== undefined && Number.isFinite(Number(maxCount))) {
+        state.historyMaxCount = Number(maxCount);
+      }
+      saveRecentHistory();
+      if (typeof persistUserPreferences === "function") persistUserPreferences();
+      render();
+    }
+
+    // ---- Native iOS Vision (Barcode + Label OCR) & ShazamKit Bridges ----
+    const __nativeVisionPending = new Map();
+    const __nativeShazamPending = new Map();
+
+    if (typeof window !== "undefined") {
+      window.__endgrooveNativeVisionCallback = function(callbackId, payload) {
+        const resolver = __nativeVisionPending.get(callbackId);
+        if (resolver) {
+          __nativeVisionPending.delete(callbackId);
+          resolver(payload || { ok: false, barcode: "", textLines: [], catalogCandidates: [] });
+        }
+      };
+      window.__endgrooveNativeShazamCallback = function(callbackId, payload) {
+        const resolver = __nativeShazamPending.get(callbackId);
+        if (resolver) {
+          __nativeShazamPending.delete(callbackId);
+          resolver(payload || { matched: false });
+        }
+      };
+    }
+
+    function analyzeImageWithNativeVision(imageBase64, mode = "cover") {
+      return new Promise((resolve) => {
+        try {
+          const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS;
+          if (!handler || !imageBase64) return resolve(null);
+          const callbackId = `vis_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const timer = setTimeout(() => {
+            if (__nativeVisionPending.has(callbackId)) {
+              __nativeVisionPending.delete(callbackId);
+              resolve(null);
+            }
+          }, 3000);
+          __nativeVisionPending.set(callbackId, (res) => {
+            clearTimeout(timer);
+            resolve(res);
+          });
+          handler.postMessage({ action: "visionAnalyze", callbackId, imageBase64, mode });
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    function recognizeAudioWithNativeShazam(audioBase64) {
+      return new Promise((resolve) => {
+        try {
+          const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS;
+          if (!handler || !audioBase64) return resolve(null);
+          const callbackId = `shz_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const timer = setTimeout(() => {
+            if (__nativeShazamPending.has(callbackId)) {
+              __nativeShazamPending.delete(callbackId);
+              resolve(null);
+            }
+          }, 4500);
+          __nativeShazamPending.set(callbackId, (res) => {
+            clearTimeout(timer);
+            resolve(res);
+          });
+          handler.postMessage({ action: "shazamRecognize", callbackId, audioBase64 });
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    // ---- Deterministic Local Shelf Chat (0 AI calls for factual collection questions) ----
+    function tryLocalShelfChatAnswer(question) {
+      const q = String(question || "").trim();
+      if (!q) return null;
+      const lower = q.toLowerCase();
+      const shelfAlbums = (state.crateIds || []).map(id => ALBUMS[id]).filter(Boolean);
+      const wantAlbums = (state.wantlistIds || []).map(id => ALBUMS[id]).filter(Boolean);
+
+      // 1. Collection size
+      if (/\bhow many\b.*\b(records|albums|vinyl|lps)\b.*\b(do i|on my|in my|i own|i have)\b/i.test(lower) ||
+          /\b(shelf|collection)\s+(count|size)\b/i.test(lower)) {
+        const genreCount = new Set(shelfAlbums.map(a => String(a.genre || "").split("·")[0].trim()).filter(Boolean)).size;
+        return `You currently have ${shelfAlbums.length} ${shelfAlbums.length === 1 ? "record" : "records"} on My Shelf${genreCount ? ` across ${genreCount} genres` : ""}, plus ${wantAlbums.length} on your Wantlist.`;
+      }
+
+      // 2. Wantlist count / preview
+      if (/\b(wantlist|want list)\b/i.test(lower) && /\b(how many|what('s| is)|show|list)\b/i.test(lower)) {
+        if (!wantAlbums.length) return "Your Wantlist is currently empty. Bookmark any record while digging to save it for later.";
+        const preview = wantAlbums.slice(0, 5).map(a => `${a.artist} - ${a.title}`).join("\n• ");
+        return `You have ${wantAlbums.length} ${wantAlbums.length === 1 ? "record" : "records"} on your Wantlist:\n• ${preview}${wantAlbums.length > 5 ? `\n…and ${wantAlbums.length - 5} more.` : ""}`;
+      }
+
+      // 3. "Do I own <query>?" / "Have I got <query>?"
+      const ownMatch = lower.match(/\b(?:do i (?:own|have)|have i got|is .* on my shelf)\s+(.+?)\??$/i);
+      if (ownMatch && ownMatch[1]) {
+        const needle = ownMatch[1].replace(/\b(any|a|an|the|by|on vinyl|record|album|lp)\b/g, " ").replace(/\s+/g, " ").trim();
+        if (needle.length >= 2) {
+          const hits = shelfAlbums.filter(a => `${a.artist} ${a.title} ${a.label} ${a.genre}`.toLowerCase().includes(needle));
+          if (hits.length > 0) {
+            const list = hits.slice(0, 6).map(a => `${a.artist} - ${a.title}${a.year ? ` (${a.year})` : ""}`).join("\n• ");
+            return `Yes — found ${hits.length} match${hits.length === 1 ? "" : "es"} on your shelf:\n• ${list}`;
+          }
+          const wantHits = wantAlbums.filter(a => `${a.artist} ${a.title}`.toLowerCase().includes(needle));
+          if (wantHits.length > 0) {
+            return `Not on your shelf yet, but "${wantHits[0].artist} - ${wantHits[0].title}" is already on your Wantlist.`;
+          }
+          return `No records matching "${needle}" were found on your shelf (${shelfAlbums.length} records checked).`;
+        }
+      }
+
+      // 4. Most valuable / worth
+      if (/\b(most valuable|highest value|worth|priciest|most expensive)\b/i.test(lower) && /\b(my|shelf|collection|own|have)\b/i.test(lower)) {
+        const priced = shelfAlbums.map(a => {
+          const pCache = state.albumPricesCache && state.albumPricesCache[a.id];
+          const raw = (pCache && pCache.discogs && (pCache.discogs.medianPrice || pCache.discogs.lowestPrice)) || a.discogsLowestPrice || "";
+          const num = parseFloat(String(raw).replace(/[^0-9.]/g, ""));
+          return { album: a, price: Number.isFinite(num) ? num : 0, raw };
+        }).filter(x => x.price > 0).sort((a, b) => b.price - a.price);
+        if (!priced.length) return `None of your ${shelfAlbums.length} shelf records have cached price data yet — open a record to pull live marketplace prices.`;
+        const top = priced[0];
+        return `Your highest-priced cached record is ${top.album.artist} - ${top.album.title} at ~$${top.price.toFixed(2)} (${priced.length} shelf records have price data cached).`;
+      }
+
+      return null;
+    }
+
     async function loadAlbumPrices(albumId, { force = false } = {}) {
       const album = ALBUMS[albumId];
       if (!album) return null;
-      const cached = state.albumPricesCache[albumId];
-      if (!force && cached && cached.checkedAt && (Date.now() - cached.checkedAt) < 1000 * 60 * 5) {
+      const cached = state.albumPricesCache[albumId] || (!force ? getCachedAlbumPriceLocal(albumId) : null);
+      if (!force && cached && cached.checkedAt && (Date.now() - cached.checkedAt) < LOCAL_PRICE_TTL_MS) {
+        state.albumPricesCache[albumId] = cached;
         return cached;
       }
       if (!canCallCloudApi()) {
@@ -4960,13 +5346,15 @@
             releaseId: album.discogsReleaseId || "",
             token: state.discogsToken || "",
             oauthToken: state.discogsOAuthToken || "",
-            oauthTokenSecret: state.discogsOAuthSecret || ""
+            oauthTokenSecret: state.discogsOAuthSecret || "",
+            forceRefresh: Boolean(force)
           })
         });
         if (res.ok) {
           const data = await res.json().catch(() => ({}));
           if (data && data.ok) {
             state.albumPricesCache[albumId] = data;
+            setCachedAlbumPriceLocal(albumId, data);
             if (data.discogs && data.discogs.lowestPrice) album.discogsLowestPrice = data.discogs.lowestPrice;
             if (data.discogs && typeof data.discogs.numForSale === "number") album.discogsNumForSale = data.discogs.numForSale;
             if (force) showToast("Updated latest vinyl prices");
@@ -7983,6 +8371,14 @@
       if (!existing) return;
       const lang = getEffectiveLanguage();
       if (!forceRefresh && existing.storyLoaded && existing.storyLang === lang) return;
+      if (!forceRefresh) {
+        const localCached = getCachedAlbumStoryLocal(albumId, lang);
+        if (localCached && typeof localCached === "object") {
+          ALBUMS[albumId] = { ...existing, ...localCached, storyLoaded: true, storyLang: lang };
+          render();
+          return;
+        }
+      }
       if (state.storyLoadingId === albumId) return;
 
       state.storyLoadingId = albumId;
@@ -8002,7 +8398,7 @@
               const r = await fetch("/.netlify/functions/discogs", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action: "release", releaseId: relId, ...getDiscogsAuthPayload() })
+                body: JSON.stringify({ action: "release", releaseId: relId, forceRefresh: Boolean(forceRefresh), ...getDiscogsAuthPayload() })
               });
               if (r.ok) {
                 const j = await r.json();
@@ -8089,6 +8485,7 @@
                 catalogNo: updated.catalogNo,
                 releaseId: relId,
                 language: lang,
+                forceRefresh: Boolean(forceRefresh),
                 ...getDiscogsAuthPayload(),
                 ...getUserAiPayload()
               })
@@ -8292,6 +8689,7 @@
         loadFullStoryForAlbum(albumId);
       }
       if (alb) {
+        recordRecentRecordView(alb);
         recordUserSpin(alb, "record");
       }
       if (canCallCloudApi()) {
@@ -8462,6 +8860,19 @@
       try {
         if (!canCallCloudApi()) {
           throw new Error("PREVIEW_MODE");
+        }
+        // Try free on-device Apple ShazamKit on iOS before calling AudD / Gemini Audio
+        const shazamHit = await recognizeAudioWithNativeShazam(audioBase64);
+        if (shazamHit && shazamHit.matched && (shazamHit.artist || shazamHit.title)) {
+          const shazamQuery = `${shazamHit.artist || ""} ${shazamHit.album || shazamHit.title || ""}`.trim();
+          state.isScanning = false;
+          if (overlay) overlay.classList.add("hidden");
+          state.searchQuery = shazamQuery;
+          state.scanMode = "search";
+          showToast(`Shazam matched "${shazamHit.title || shazamQuery}" (0 AI used)`);
+          render();
+          if (typeof searchCatalogManual === "function") await searchCatalogManual(shazamQuery);
+          return;
         }
         const soundAbort = typeof AbortController === "function" ? new AbortController() : null;
         const soundTimer = soundAbort ? setTimeout(() => soundAbort.abort(), 24000) : null;
@@ -8674,7 +9085,7 @@
       }
     }
 
-    async function triggerScan(modeOverride) {
+    async function triggerScan(modeOverride, { forceRefresh = false } = {}) {
       if (state.isScanning) return;
       const mode = modeOverride || state.scanMode;
 
@@ -8720,19 +9131,45 @@
       if (overlay) overlay.classList.remove("hidden");
 
       try {
-        // 1. Try free on-device barcode decoding -> Discogs before calling server AI
-        if (mode === "barcode" && state.customPhotoUrl) {
-          if (sub) sub.textContent = "Checking barcode on-device first…";
-          const localBarcode = await detectBarcodeOnDevice(state.customPhotoUrl);
+        // 1. Try free on-device Vision (iOS native Barcode + Label OCR) or Web BarcodeDetector before calling server AI
+        if (!forceRefresh && (state.customPhotoBase64 || state.customPhotoUrl)) {
+          if (sub) sub.textContent = mode === "pressing" ? "Reading label on-device first…" : "Checking barcode on-device first…";
+          const nativeVis = await analyzeImageWithNativeVision(state.customPhotoBase64 || state.customPhotoUrl, mode);
+          const localBarcode = (nativeVis && nativeVis.barcode)
+            ? nativeVis.barcode
+            : ((mode === "barcode" && state.customPhotoUrl) ? await detectBarcodeOnDevice(state.customPhotoUrl) : "");
           if (localBarcode) {
             state.isScanning = false;
             if (overlay) overlay.classList.add("hidden");
             state.barcodeQuery = localBarcode;
             state.scanMode = "search";
-            showToast(`Barcode ${localBarcode} read on-device — searching Discogs…`);
+            showToast(`Barcode ${localBarcode} read on-device (0 AI used) — searching Discogs…`);
             render();
             await searchCatalogManual(localBarcode, { barcode: true });
             return;
+          }
+          if (mode === "pressing" && nativeVis && Array.isArray(nativeVis.catalogCandidates) && nativeVis.catalogCandidates.length > 0 && canCallCloudApi()) {
+            const catCandidate = nativeVis.catalogCandidates[0];
+            try {
+              const catRes = await fetch("/.netlify/functions/discogs", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "search", catno: catCandidate, ...getDiscogsAuthPayload() })
+              });
+              if (catRes.ok) {
+                const catData = await catRes.json().catch(() => ({}));
+                if (catData && catData.ok && Array.isArray(catData.results) && catData.results.length > 0) {
+                  state.isScanning = false;
+                  if (overlay) overlay.classList.add("hidden");
+                  state.searchQuery = catCandidate;
+                  state.searchResults = catData.results;
+                  state.scanMode = "search";
+                  showToast(`Matched catalog #${catCandidate} on-device (0 AI used)`);
+                  render();
+                  return;
+                }
+              }
+            } catch (_) {}
           }
         }
 
@@ -8754,6 +9191,7 @@
               secondaryMimeType: "image/jpeg",
               scanMode: mode,
               language: getEffectiveLanguage(),
+              forceRefresh: Boolean(forceRefresh),
               ...getDiscogsAuthPayload(),
               ...getUserAiPayload()
             })
@@ -13699,7 +14137,7 @@
       }
     }
 
-    async function dispatchChatToAgent(messages) {
+    async function dispatchChatToAgent(messages, { forceRefresh = false } = {}) {
       const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
       const apiKey = (state.chatApiKey || "").trim();
       const model = (state.chatModel || "").trim() || AI_CHAT_PROVIDERS[provider].defaultModel;
@@ -13774,6 +14212,7 @@
           apiKey,
           model,
           messages: messages.slice(-16),
+          forceRefresh: Boolean(forceRefresh),
           ...(ios ? { clientPlatform: "ios", requireUserAiKey: true } : {})
         })
       });
@@ -13784,14 +14223,16 @@
       return String(data.reply || "").trim();
     }
 
-    async function sendLookupChatMessage(overrideText) {
+    async function sendLookupChatMessage(overrideText, { forceRefresh = false } = {}) {
       const text = String(overrideText !== undefined ? overrideText : state.chatDraft || "").trim();
       if (!text || state.chatBusy) return;
       stopChatSpeech();
-      state.chatMessages = [
-        ...(state.chatMessages || []),
-        { role: "user", text, ts: Date.now() }
-      ].slice(-40);
+      if (!forceRefresh) {
+        state.chatMessages = [
+          ...(state.chatMessages || []),
+          { role: "user", text, ts: Date.now() }
+        ].slice(-40);
+      }
       state.chatDraft = "";
       state.chatError = "";
       state.chatBusy = true;
@@ -13800,7 +14241,8 @@
       scrollLookupChatToBottom();
 
       try {
-        const reply = await dispatchChatToAgent(state.chatMessages);
+        const localReply = !forceRefresh ? tryLocalShelfChatAnswer(text) : null;
+        const reply = localReply || await dispatchChatToAgent(state.chatMessages, { forceRefresh });
         state.chatMessages = [
           ...state.chatMessages,
           { role: "assistant", text: reply, ts: Date.now() }
@@ -13873,6 +14315,9 @@
                 <i data-lucide="${state.chatExpanded ? 'minimize-2' : 'maximize-2'}" class="w-3.5 h-3.5"></i>
               </button>
               ${msgs.length > 0 ? `
+                <button type="button" id="lookup-chat-refresh-btn" title="Refresh last answer (bypass cache)" aria-label="Refresh context" class="p-1.5 rounded-lg text-zinc-400 hover:text-amber-300 hover:bg-zinc-800 transition">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                </button>
                 <button type="button" id="lookup-chat-clear-btn" title="${t("clearChat")}" aria-label="${t("clearChat")}" class="p-1.5 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 transition">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
@@ -14981,6 +15426,11 @@
                 <button type="button" id="story-empty-crate" class="w-full px-4 py-2 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-xs font-medium transition">
                   ${t("myCrate")} (${state.crateIds.length})
                 </button>
+                ${(state.recentHistory || []).length > 0 ? `
+                  <button type="button" id="story-empty-recent" class="w-full px-4 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-300 text-xs font-medium transition">
+                    Recently Viewed (${state.recentHistory.length})
+                  </button>
+                ` : ''}
               </div>
             </div>
           </div>
@@ -15528,7 +15978,10 @@
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
                 <span>${t("scanAnother")}</span>
               </button>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="refresh-album-context-btn" title="Refresh Context (reload live metadata, story &amp; prices)" aria-label="Refresh Context" ${state.contextRefreshBusyId === album.id ? 'disabled' : ''} class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-amber-300 transition ${state.contextRefreshBusyId === album.id ? 'opacity-60' : ''}">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${state.contextRefreshBusyId === album.id ? 'animate-spin text-amber-400' : ''}"></i>
+                </button>
                 <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
                   ${album.catalogNo}
                 </button>
@@ -16900,19 +17353,69 @@
             </div>
           </div>
 
-          <!-- Shelf | Wantlist Top Switcher -->
-          <div id="shelf-section-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
-            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.shelfSection !== 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="disc-3" class="w-3.5 h-3.5"></i>
-              <span>My Shelf (${state.crateIds.length})</span>
+          <!-- Shelf | Wantlist | Recent Top Switcher -->
+          <div id="shelf-section-toggle" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
+            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection !== 'wantlist' && state.shelfSection !== 'recent' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="disc-3" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="truncate">Shelf (${state.crateIds.length})</span>
             </button>
-            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
-              <span>Wantlist (${(state.wantlistIds || []).length})</span>
+            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="bookmark" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="truncate">Wantlist (${(state.wantlistIds || []).length})</span>
+            </button>
+            <button type="button" data-shelf-section="recent" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'recent' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="history" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="truncate">Recent (${(state.recentHistory || []).length})</span>
             </button>
           </div>
 
-          ${state.shelfSection === 'wantlist' ? (() => {
+          ${state.shelfSection === 'recent' ? (() => {
+            const recentItems = pruneRecentHistoryList(state.recentHistory || [], state.historyRetentionDays, state.historyMaxCount);
+            const depthLabel = state.historyRetentionDays > 0
+              ? `Last ${state.historyRetentionDays === 7 ? '1 week' : `${state.historyRetentionDays} days`} · up to ${state.historyMaxCount} records`
+              : `Unlimited time · up to ${state.historyMaxCount} records`;
+            return `
+              <div id="recent-history-panel" class="space-y-3">
+                <div class="flex items-center justify-between gap-2 px-1">
+                  <span class="text-[11px] text-zinc-400">${depthLabel}</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="recent-configure-depth-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-semibold text-amber-300 transition">Settings</button>
+                    ${recentItems.length > 0 ? `<button type="button" id="recent-clear-history-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-medium text-zinc-400 hover:text-rose-300 transition">Clear</button>` : ''}
+                  </div>
+                </div>
+                ${recentItems.length === 0 ? `
+                  <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
+                    <i data-lucide="history" class="w-8 h-8 text-amber-400 mx-auto"></i>
+                    <p class="text-sm font-semibold text-white">No recently viewed records yet</p>
+                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">Every LP you scan, search, or open in Record View appears here so you can jump back in or save it to your Wantlist later.</p>
+                  </div>
+                ` : `
+                  <div class="space-y-2">
+                    ${recentItems.map(item => {
+                      const inShelf = state.crateIds.includes(item.id);
+                      const inWant = isInWantlist(item.id);
+                      const seenStr = item.viewedAt ? new Date(item.viewedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+                      return `
+                        <div class="recent-history-card p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center gap-3">
+                          <img src="${item.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(item.title || '')}" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10 cursor-pointer" />
+                          <div class="min-w-0 flex-1">
+                            <p data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn text-xs font-bold text-white truncate cursor-pointer hover:text-amber-300">${escapeStoryText(item.title || 'Untitled')}</p>
+                            <p class="text-[11px] text-zinc-400 truncate">${escapeStoryText(item.artist || 'Unknown Artist')}${item.year ? ' · ' + escapeStoryText(item.year) : ''}</p>
+                            <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              ${seenStr ? `<span class="text-[10px] text-zinc-500">Seen ${escapeStoryText(seenStr)}</span>` : ''}
+                              ${inShelf ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[9.5px] font-semibold text-emerald-300">On Shelf</span>` : ''}
+                              ${!inShelf && inWant ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9.5px] font-semibold text-amber-300">Wantlist</span>` : ''}
+                            </div>
+                          </div>
+                          <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-semibold text-zinc-200 transition">Open</button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              </div>
+            `;
+          })() : state.shelfSection === 'wantlist' ? (() => {
             const wIds = (state.wantlistIds || []).filter(id => Boolean(ALBUMS[id]));
             const storeNames = Array.from(new Set(wIds.map(id => (state.wantlistMeta[id] && state.wantlistMeta[id].storeName) || "").filter(Boolean)));
             const filteredIds = wIds.filter(id => {
@@ -18608,6 +19111,41 @@
               </div>
             </div>
 
+            <!-- Recent Record History Depth (Default: 1 week / 100 records) -->
+            <div id="settings-history-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="history" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Recent Record History</span>
+                </div>
+                <span class="text-[10.5px] font-mono text-zinc-400">${(state.recentHistory || []).length} saved</span>
+              </div>
+              <p class="text-[11px] text-zinc-400 leading-snug">Choose how long recently viewed records stay in your Recent tab before expiring.</p>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Keep for</span>
+                  <select id="settings-history-days-select" aria-label="Recent history retention days" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
+                    ${[
+                      { v: 1, l: "1 day" },
+                      { v: 7, l: "1 week (default)" },
+                      { v: 30, l: "30 days" },
+                      { v: 90, l: "90 days" },
+                      { v: 0, l: "Unlimited" }
+                    ].map(o => `<option value="${o.v}" ${Number(state.historyRetentionDays) === o.v ? 'selected' : ''}>${o.l}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Max records</span>
+                  <select id="settings-history-max-select" aria-label="Recent history max records" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
+                    ${[25, 50, 100, 250, 500].map(n => `<option value="${n}" ${Number(state.historyMaxCount) === n ? 'selected' : ''}>${n}${n === 100 ? ' (default)' : ''}</option>`).join("")}
+                  </select>
+                </label>
+              </div>
+              <div class="flex items-center justify-end">
+                <button type="button" id="settings-clear-history-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">Clear History</button>
+              </div>
+            </div>
+
           </section>
 
           <!-- ==================== ADVANCED SETTINGS (Collapsed by default) ==================== -->
@@ -18628,6 +19166,21 @@
                 <button type="button" id="settings-advanced-tour-btn" class="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition">Run Guided Tour →</button>
               </div>
               ${renderSettingsAiChatCard()}
+
+              <!-- Context & Cache Control -->
+              <div id="settings-cache-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="database" class="w-4 h-4 text-amber-400"></i>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Cache &amp; Context Refresh</span>
+                  </div>
+                  <button type="button" id="settings-clear-cache-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
+                    <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                    <span>Clear Local Cache</span>
+                  </button>
+                </div>
+                <p class="text-[11px] text-zinc-400 leading-snug">Endgroove caches liner notes, Discogs metadata, prices, and stream links to skip redundant AI &amp; API calls. Tap Refresh Context on any record or clear local cache here to force fresh reloads.</p>
+              </div>
 
             <!-- Send Feedback (Bug Reports & Suggestions) -->
             <div id="settings-send-feedback-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
@@ -19081,7 +19634,7 @@
       }
       const retrySamePhotoBtn = document.getElementById("retry-same-photo-btn");
       if (retrySamePhotoBtn) {
-        retrySamePhotoBtn.addEventListener("click", () => triggerScan());
+        retrySamePhotoBtn.addEventListener("click", () => triggerScan(undefined, { forceRefresh: true }));
       }
       const scanFailedSearchBtn = document.getElementById("scan-failed-search-btn");
       if (scanFailedSearchBtn) {
@@ -19090,6 +19643,68 @@
           state.scanMode = "search";
           stopLiveCamera(true);
           render();
+        });
+      }
+      const refreshAlbumContextBtn = document.getElementById("refresh-album-context-btn");
+      if (refreshAlbumContextBtn && state.selectedAlbumId) {
+        refreshAlbumContextBtn.addEventListener("click", () => refreshAlbumContext(state.selectedAlbumId));
+      }
+      const storyEmptyRecentBtn = document.getElementById("story-empty-recent");
+      if (storyEmptyRecentBtn) {
+        storyEmptyRecentBtn.addEventListener("click", () => {
+          state.activeTab = "crate";
+          state.shelfSection = "recent";
+          render();
+        });
+      }
+      const lookupChatRefreshBtn = document.getElementById("lookup-chat-refresh-btn");
+      if (lookupChatRefreshBtn) {
+        lookupChatRefreshBtn.addEventListener("click", () => {
+          const lastUserMsg = [...(state.chatMessages || [])].reverse().find(m => m && m.role === "user");
+          if (lastUserMsg && lastUserMsg.text) {
+            sendLookupChatMessage(lastUserMsg.text, { forceRefresh: true });
+          }
+        });
+      }
+      document.querySelectorAll(".open-recent-album-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const rid = btn.dataset.openRecentAlbum;
+          if (rid) openRecentHistoryRecord(rid);
+        });
+      });
+      const recentConfigBtn = document.getElementById("recent-configure-depth-btn");
+      if (recentConfigBtn) {
+        recentConfigBtn.addEventListener("click", () => {
+          state.activeTab = "settings";
+          render();
+        });
+      }
+      const recentClearBtn = document.getElementById("recent-clear-history-btn");
+      if (recentClearBtn) {
+        recentClearBtn.addEventListener("click", () => clearRecentHistory());
+      }
+      const settingsClearHistoryBtn = document.getElementById("settings-clear-history-btn");
+      if (settingsClearHistoryBtn) {
+        settingsClearHistoryBtn.addEventListener("click", () => clearRecentHistory());
+      }
+      const settingsHistoryDaysSel = document.getElementById("settings-history-days-select");
+      if (settingsHistoryDaysSel) {
+        settingsHistoryDaysSel.addEventListener("change", (e) => {
+          setHistoryDepthConfig({ retentionDays: Number(e.target.value) });
+        });
+      }
+      const settingsHistoryMaxSel = document.getElementById("settings-history-max-select");
+      if (settingsHistoryMaxSel) {
+        settingsHistoryMaxSel.addEventListener("change", (e) => {
+          setHistoryDepthConfig({ maxCount: Number(e.target.value) });
+        });
+      }
+      const settingsClearCacheBtn = document.getElementById("settings-clear-cache-btn");
+      if (settingsClearCacheBtn) {
+        settingsClearCacheBtn.addEventListener("click", () => {
+          clearAllLocalCaches();
+          render();
+          showToast("Cleared local cache — next load will refresh live context");
         });
       }
       const lookupTipsBtn = document.getElementById("lookup-tips-btn");
@@ -22344,6 +22959,7 @@
     // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
+    loadRecentHistory();
     loadUserPreferencesLocalAndNative();
     restoreAuthSessionFromNativeAndRefresh();
     if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {

@@ -1,5 +1,13 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import {
+  CACHE_TTL_MS,
+  hashCacheKey,
+  normalizeCacheToken,
+  openSharedCacheStore,
+  readCacheEntry,
+  writeCacheEntry
+} from "./lib/cache.mjs";
 import { verifyToken } from "./auth.mjs";
 
 export const FREE_MONTHLY_AI_SCANS = 15;
@@ -783,7 +791,8 @@ export async function handleIdentifyRequest(req, options = {}) {
     provider,
     apiKey,
     model,
-    baseUrl
+    baseUrl,
+    forceRefresh = false
   } = body || {};
 
   const userProvider = String(aiProvider || provider || "").trim().toLowerCase();
@@ -824,6 +833,32 @@ export async function handleIdentifyRequest(req, options = {}) {
   }
   if (isStoryOnly && (!reqArtist || !reqTitle)) {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
+  }
+
+  const bypassCache = Boolean(forceRefresh);
+  const storyCacheKey = isStoryOnly
+    ? `story:v1:${language}:${reqReleaseId ? `r-${String(reqReleaseId).trim()}` : hashCacheKey(normalizeCacheToken(reqArtist), normalizeCacheToken(reqTitle), normalizeCacheToken(reqYear))}`
+    : "";
+  const visionCacheKey = (!isStoryOnly && !isSoundScan && typeof imageBase64 === "string" && imageBase64.length >= 256)
+    ? `vision:v1:${hashCacheKey(scanMode, language, imageBase64, secondaryImageBase64 || "")}`
+    : "";
+  const activeCacheKey = storyCacheKey || visionCacheKey;
+  const activeCacheTtl = isStoryOnly ? CACHE_TTL_MS.STORY : CACHE_TTL_MS.VISION;
+  const cacheStore = activeCacheKey ? await openSharedCacheStore(req.url, options.cacheStore || null, options.storeFactory || null) : null;
+
+  if (activeCacheKey && !bypassCache) {
+    const cached = await readCacheEntry(cacheStore, activeCacheKey, {
+      forceRefresh: false,
+      useMemoryL1: !options.cacheStore && !options.quotaStore
+    });
+    if (cached.hit && cached.value && cached.value.ok && cached.value.album) {
+      return Response.json({
+        ...cached.value,
+        cached: true,
+        cachedAt: cached.cachedAt,
+        quota: currentQuota
+      });
+    }
   }
 
   // Free Tier: enforce 15 monthly AI scans on both Web and iOS when using server GEMINI_API_KEY
@@ -1237,8 +1272,9 @@ ${fastScanSchemaSpec}`);
       });
     }
 
-    return Response.json({
+    const responsePayload = {
       ok: true,
+      cached: false,
       storySource: recognitionSource || `gemini:${gemResult.model}`,
       recognitionSource: recognitionSource || `gemini:${gemResult.model}`,
       recognizedTrack: recognizedTrack || "",
@@ -1249,7 +1285,15 @@ ${fastScanSchemaSpec}`);
       quota: currentQuota,
       model: gemResult.model,
       album
-    });
+    };
+    if (activeCacheKey) {
+      const { quota: _ignoredQuota, ...cacheablePayload } = responsePayload;
+      await writeCacheEntry(cacheStore, activeCacheKey, cacheablePayload, {
+        ttlMs: activeCacheTtl,
+        useMemoryL1: !options.cacheStore && !options.quotaStore
+      });
+    }
+    return Response.json(responsePayload);
   } catch (err) {
     return Response.json({ ok: false, error: err.message || "Story generation failed" }, { status: 500 });
   }

@@ -1,5 +1,13 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import {
+  CACHE_TTL_MS,
+  hashCacheKey,
+  normalizeCacheToken,
+  openSharedCacheStore,
+  readCacheEntry,
+  writeCacheEntry
+} from "./lib/cache.mjs";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -1042,7 +1050,7 @@ async function lookupBandcampRetailer({ searchUrl, artist, title }) {
   return base;
 }
 
-export async function handlePricesRequest(req, { historyStore: injectedHistoryStore, storeFactory = null } = {}) {
+export async function handlePricesRequest(req, { historyStore: injectedHistoryStore, storeFactory = null, cacheStore: injectedCacheStore = null } = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -1058,6 +1066,18 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
   const releaseId = String(body.releaseId || "").trim();
   if (!artist && !title && !releaseId) {
     return Response.json({ error: "Missing album artist, title, or releaseId" }, { status: 400 });
+  }
+  const forceRefresh = Boolean(body.forceRefresh);
+  const priceCacheKey = `prices:v1:${releaseId ? `r-${releaseId}` : hashCacheKey(normalizeCacheToken(artist), normalizeCacheToken(title))}`;
+  const priceCacheStore = await openSharedCacheStore(req.url, injectedCacheStore, storeFactory);
+  if (!forceRefresh) {
+    const hit = await readCacheEntry(priceCacheStore, priceCacheKey, {
+      forceRefresh: false,
+      useMemoryL1: !injectedCacheStore && !injectedHistoryStore
+    });
+    if (hit.hit && hit.value && hit.value.ok) {
+      return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+    }
   }
 
   const qPlain = encodeURIComponent(cleanRetailerQuery(artist, title));
@@ -1202,8 +1222,9 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
     camelCamelCamel: `https://camelcamelcamel.com/search?sq=${camelQuery}`
   };
 
-  return Response.json({
+  const pricePayload = {
     ok: true,
+    cached: false,
     checkedAt: Date.now(),
     pricedStoresCount,
     totalStoresCount: allStores.length,
@@ -1214,7 +1235,14 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
     priceHistory,
     recentSales,
     historyLinks
-  });
+  };
+  if (pricedStoresCount > 0) {
+    await writeCacheEntry(priceCacheStore, priceCacheKey, pricePayload, {
+      ttlMs: CACHE_TTL_MS.PRICES,
+      useMemoryL1: !injectedCacheStore && !injectedHistoryStore
+    });
+  }
+  return Response.json(pricePayload);
 }
 
 export default async (req) => handlePricesRequest(req);

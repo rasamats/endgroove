@@ -374,7 +374,7 @@ test("CUJ 2: Free tier allows 15 scans, blocks #16 with HTTP 402 Plan Modal, and
     }
     return statuses;
   })()`);
-  assert.equal(quotaResults.slice(0, 15).every(s => s === 200), true, "First 15 free scans must succeed");
+  assert.equal(quotaResults.slice(0, 15).every(s => s === 200), true, `First 15 free scans must succeed (got: ${JSON.stringify(quotaResults)})`);
   assert.equal(quotaResults[15], 402, "16th free scan must return HTTP 402 quotaExceeded");
 
   // Plan Modal exposes all 4 providers (Gemini, OpenAI, Anthropic, Custom OpenAI-compatible)
@@ -769,4 +769,156 @@ test("CUJ 9: Lookup Tip button toggles tips panel with real clicks and Settings 
   const settingsHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(!settingsHtml.includes('id="settings-tips-card"'), "Settings must not render Lookup Tips card");
   assert.ok(!/<h2[^>]*>(Accounts|App &amp; Support|About)<\/h2>/.test(settingsHtml), "Settings must not render decorative pseudo-rubric headings");
+});
+
+// ============================================================================
+// CUJ 10: Caching, Zero-AI Shortcuts & Refresh Context (Force Cache Reload)
+// ============================================================================
+test("CUJ 10: Shared cache hits skip AI, forceRefresh reloads fresh, deterministic local shelf chat works with 0 AI, and Refresh Context UI is wired", async () => {
+  const { readCacheEntry, writeCacheEntry, clearMemoryCache, hashCacheKey } = await import("../netlify/functions/lib/cache.mjs");
+  const { handleChatRequest } = await import("../netlify/functions/chat.mjs");
+
+  clearMemoryCache();
+  const backing = createCloudBlobBackend();
+  const store = backing.getStore("endgroove-cache");
+  const key = `story:v1:en:${hashCacheKey("miles davis", "kind of blue")}`;
+
+  // Miss -> Write -> Hit -> forceRefresh bypass
+  assert.equal((await readCacheEntry(store, key, { useMemoryL1: false })).hit, false);
+  await writeCacheEntry(store, key, { ok: true, album: { title: "Kind of Blue" } }, { ttlMs: 60_000, useMemoryL1: false });
+  const hit = await readCacheEntry(store, key, { useMemoryL1: false });
+  assert.equal(hit.hit, true);
+  assert.equal(hit.value.album.title, "Kind of Blue");
+  const bypassed = await readCacheEntry(store, key, { forceRefresh: true, useMemoryL1: false });
+  assert.equal(bypassed.hit, false, "forceRefresh must bypass cache");
+
+  // Chat server cache test (mock global fetch to count real AI invocations)
+  const origFetch = globalThis.fetch;
+  let aiCalls = 0;
+  globalThis.fetch = async () => {
+    aiCalls += 1;
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: `Fresh AI reply #${aiCalls}` }] } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const makeReq = (forceRefresh = false) => new Request("https://dev--endgroove.netlify.app/.netlify/functions/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "gemini",
+        apiKey: "test-key",
+        messages: [{ role: "user", text: "Best pressing of Miles Davis Kind of Blue?" }],
+        forceRefresh
+      })
+    });
+    const r1 = await (await handleChatRequest(makeReq(false), { cacheStore: store })).json();
+    assert.equal(r1.ok, true);
+    assert.equal(r1.cached, false);
+    assert.equal(aiCalls, 1);
+
+    const r2 = await (await handleChatRequest(makeReq(false), { cacheStore: store })).json();
+    assert.equal(r2.ok, true);
+    assert.equal(r2.cached, true, "Second identical chat question must hit shared cache");
+    assert.equal(aiCalls, 1, "Cached chat hit must make 0 additional AI calls");
+
+    const r3 = await (await handleChatRequest(makeReq(true), { cacheStore: store })).json();
+    assert.equal(r3.ok, true);
+    assert.equal(r3.cached, false, "forceRefresh must bypass chat cache");
+    assert.equal(aiCalls, 2, "forceRefresh must invoke AI fresh");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // Client-side: Deterministic local shelf chat (0 AI) + Refresh Context buttons
+  const { evalInApp } = bootEndgrooveApp();
+  const localChecks = evalInApp(`(() => {
+    ALBUMS["test-kob"] = { id: "test-kob", artist: "Miles Davis", title: "Kind of Blue", year: "1959", genre: "Jazz", label: "Columbia", catalogNo: "CL 1355", discogsLowestPrice: "$45.00", tracks: [], story: ["Classic"], pressing: {} };
+    state.crateIds = ["test-kob"];
+    state.wantlistIds = [];
+    const countAns = tryLocalShelfChatAnswer("How many records do I have on my shelf?");
+    const ownAns = tryLocalShelfChatAnswer("Do I own Miles Davis?");
+    const openEnded = tryLocalShelfChatAnswer("Recommend a moody 1970s Japanese jazz fusion LP");
+    state.selectedAlbumId = "test-kob";
+    state.activeTab = "story";
+    render();
+    const storyHtml = document.getElementById("app-viewport").innerHTML;
+    state.activeTab = "settings";
+    state.showAdvancedSettings = true;
+    render();
+    const settingsHtml = document.getElementById("app-viewport").innerHTML;
+    return {
+      countAns,
+      ownAns,
+      openEnded,
+      hasRefreshContextBtn: storyHtml.includes('id="refresh-album-context-btn"'),
+      hasSettingsClearCacheBtn: settingsHtml.includes('id="settings-clear-cache-btn"')
+    };
+  })()`);
+  assert.ok(localChecks.countAns && localChecks.countAns.includes("1 record"), "Local shelf chat must answer collection count with 0 AI");
+  assert.ok(localChecks.ownAns && localChecks.ownAns.includes("Miles Davis - Kind of Blue"), "Local shelf chat must answer ownership queries with 0 AI");
+  assert.equal(localChecks.openEnded, null, "Open-ended discovery questions must still go to AI");
+  assert.equal(localChecks.hasRefreshContextBtn, true, "Record View must render Refresh Context button");
+  assert.equal(localChecks.hasSettingsClearCacheBtn, true, "Advanced Settings must render Clear Local Cache button");
+});
+
+// ============================================================================
+// CUJ 11: Recently Viewed Record History & Configurable Depth (Default 1 week / 100)
+// ============================================================================
+test("CUJ 11: Opening records logs Recent History, prunes by configurable days/count (default 7d / 100), and renders Recent tab + Settings controls", () => {
+  const { evalInApp } = bootEndgrooveApp();
+
+  const res = evalInApp(`(() => {
+    state.recentHistory = [];
+    const defaultDays = state.historyRetentionDays;
+    const defaultMax = state.historyMaxCount;
+
+    ALBUMS["rec-1"] = { id: "rec-1", artist: "Bill Evans", title: "Sunday at the Village Vanguard", year: "1961", label: "Riverside", catalogNo: "RLP 376", tracks: [], story: [], pressing: {} };
+    ALBUMS["rec-2"] = { id: "rec-2", artist: "John Coltrane", title: "A Love Supreme", year: "1965", label: "Impulse!", catalogNo: "A-77", tracks: [], story: [], pressing: {} };
+
+    openAlbumStory("rec-1");
+    openAlbumStory("rec-2");
+
+    // Inject an expired 10-day-old item and verify default 7-day pruning removes it
+    const tenDaysAgo = Date.now() - 10 * 24 * 60 * 60 * 1000;
+    state.recentHistory.push({ id: "rec-old", artist: "Old Artist", title: "Expired Record", viewedAt: tenDaysAgo });
+    saveRecentHistory();
+    const afterPruneIds = state.recentHistory.map(x => x.id);
+
+    // Check Recent tab in Collection
+    state.activeTab = "crate";
+    state.shelfSection = "recent";
+    render();
+    const recentHtml = document.getElementById("app-viewport").innerHTML;
+
+    // Update depth via Settings config helper and verify preference persistence
+    setHistoryDepthConfig({ retentionDays: 30, maxCount: 50 });
+    const prefs = collectUserPreferences();
+
+    state.activeTab = "settings";
+    render();
+    const settingsHtml = document.getElementById("app-viewport").innerHTML;
+
+    return {
+      defaultDays,
+      defaultMax,
+      afterPruneIds,
+      hasRecentPanel: recentHtml.includes('id="recent-history-panel"'),
+      showsColtrane: recentHtml.includes("A Love Supreme"),
+      showsBillEvans: recentHtml.includes("Sunday at the Village Vanguard"),
+      prefsDays: prefs.historyRetentionDays,
+      prefsMax: prefs.historyMaxCount,
+      hasHistorySettingsCard: settingsHtml.includes('id="settings-history-card"')
+    };
+  })()`);
+
+  assert.equal(res.defaultDays, 7, "Default history retention must be 7 days (1 week)");
+  assert.equal(res.defaultMax, 100, "Default history max count must be 100 records");
+  assert.deepEqual(Array.from(res.afterPruneIds), ["rec-2", "rec-1"], "Most recent record must appear first and 10-day-old entry must be pruned under 1-week default");
+  assert.equal(res.hasRecentPanel, true, "Recent tab in Collection must render recent history panel");
+  assert.equal(res.showsColtrane, true);
+  assert.equal(res.showsBillEvans, true);
+  assert.equal(res.prefsDays, 30, "Updated retention days must serialize in user preferences");
+  assert.equal(res.prefsMax, 50, "Updated max count must serialize in user preferences");
+  assert.equal(res.hasHistorySettingsCard, true, "Settings must render Recent Record History depth controls");
 });

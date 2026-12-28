@@ -1,3 +1,11 @@
+import {
+  CACHE_TTL_MS,
+  hashCacheKey,
+  normalizeCacheToken,
+  openSharedCacheStore,
+  readCacheEntry,
+  writeCacheEntry
+} from "./lib/cache.mjs";
 import crypto from "node:crypto";
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
@@ -541,6 +549,16 @@ export default async (req) => {
       params.set("format", "vinyl");
       params.set("per_page", "12");
 
+      const forceRefresh = Boolean(body.forceRefresh);
+      const searchCacheKey = `discogs:search:v1:${hashCacheKey(params.toString())}`;
+      const cacheStore = await openSharedCacheStore(req.url);
+      if (!forceRefresh) {
+        const hit = await readCacheEntry(cacheStore, searchCacheKey);
+        if (hit.hit && hit.value && Array.isArray(hit.value.results)) {
+          return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+        }
+      }
+
       let res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders });
       let data = await res.json().catch(() => ({}));
 
@@ -576,7 +594,11 @@ export default async (req) => {
           cover: r.cover_image && !r.cover_image.includes("spacer.gif") ? r.cover_image : (r.thumb || "")
         };
       });
-      return Response.json({ ok: true, results });
+      const payload = { ok: true, results };
+      if (results.length > 0) {
+        await writeCacheEntry(cacheStore, searchCacheKey, payload, { ttlMs: CACHE_TTL_MS.DISCOGS_SEARCH });
+      }
+      return Response.json({ ...payload, cached: false });
     }
 
     if (action === "release") {
@@ -584,6 +606,15 @@ export default async (req) => {
       const reqTitle = String(body.title || "").trim();
       if (!releaseId && !reqTitle && !reqArtist) {
         return Response.json({ error: "Missing releaseId" }, { status: 400 });
+      }
+      const forceRefresh = Boolean(body.forceRefresh);
+      const relCacheKey = `discogs:release:v1:${releaseId ? `r-${String(releaseId).trim()}` : hashCacheKey(normalizeCacheToken(reqArtist), normalizeCacheToken(reqTitle))}`;
+      const cacheStore = await openSharedCacheStore(req.url);
+      if (!forceRefresh) {
+        const hit = await readCacheEntry(cacheStore, relCacheKey);
+        if (hit.hit && hit.value && hit.value.ok) {
+          return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+        }
       }
       const relHeaders = { ...headers };
       if (!relHeaders["Authorization"]) {
@@ -682,10 +713,11 @@ export default async (req) => {
         });
       }
 
-      return Response.json({
-        ok: true,
-        release: baseRelease
-      });
+      const relPayload = { ok: true, release: baseRelease };
+      if (baseRelease.title || baseRelease.tracks.length > 0) {
+        await writeCacheEntry(cacheStore, relCacheKey, relPayload, { ttlMs: CACHE_TTL_MS.DISCOGS_RELEASE });
+      }
+      return Response.json({ ...relPayload, cached: false });
     }
 
     return Response.json({ error: "Unknown action" }, { status: 400 });

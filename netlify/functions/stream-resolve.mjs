@@ -1,3 +1,11 @@
+import {
+  CACHE_TTL_MS,
+  hashCacheKey,
+  normalizeCacheToken,
+  openSharedCacheStore,
+  readCacheEntry,
+  writeCacheEntry
+} from "./lib/cache.mjs";
 // Netlify Function: Resolve direct playable track & album links across Apple Music, Spotify, Tidal, and YouTube
 // Supports both batch album hydration (`tracks: [...]`) and single-track on-demand resolution (`trackTitle: "..."`)
 // Works out-of-the-box with zero API keys via iTunes Search API + Odesli/Songlink + YouTube watch resolution,
@@ -638,22 +646,30 @@ export default async (req) => {
       return jsonResponse({ ok: false, error: "Missing artist or title" }, 400);
     }
 
-    if (service === "apple") {
-      const resolved = await resolveApple(artist, title, tracks, trackTitle);
-      return jsonResponse({ ok: true, service: "apple", ...resolved });
+    const forceRefresh = Boolean(body.forceRefresh);
+    const streamCacheKey = `stream:v1:${hashCacheKey(service, normalizeCacheToken(artist), normalizeCacheToken(title), normalizeCacheToken(trackTitle), tracks.map(normalizeCacheToken).join("|"))}`;
+    const cacheStore = await openSharedCacheStore(req.url);
+    if (!forceRefresh && ["apple", "spotify", "tidal", "youtube"].includes(service)) {
+      const hit = await readCacheEntry(cacheStore, streamCacheKey);
+      if (hit.hit && hit.value && hit.value.ok) {
+        return jsonResponse({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+      }
     }
-    if (service === "spotify") {
-      const resolved = await resolveSpotifyAlbum(artist, title, tracks, trackTitle);
-      return jsonResponse({ ok: true, service: "spotify", ...resolved });
-    }
-    if (service === "tidal") {
-      const resolved = await resolveTidalAlbum(artist, title, tracks, trackTitle);
-      return jsonResponse({ ok: true, service: "tidal", ...resolved });
-    }
-    if (service === "youtube") {
-      const resolved = await resolveYouTube(artist, title, tracks, trackTitle);
-      return jsonResponse({ ok: true, service: "youtube", ...resolved });
-    }
+
+    const resolveAndCache = async (svc, fn) => {
+      const resolved = await fn();
+      const payload = { ok: true, service: svc, ...resolved };
+      const hasUsefulLink = Boolean(resolved && (resolved.albumUrl || resolved.trackUrl || Object.keys(resolved.tracks || {}).length > 0));
+      if (hasUsefulLink) {
+        await writeCacheEntry(cacheStore, streamCacheKey, payload, { ttlMs: CACHE_TTL_MS.STREAM });
+      }
+      return jsonResponse({ ...payload, cached: false });
+    };
+
+    if (service === "apple") return await resolveAndCache("apple", () => resolveApple(artist, title, tracks, trackTitle));
+    if (service === "spotify") return await resolveAndCache("spotify", () => resolveSpotifyAlbum(artist, title, tracks, trackTitle));
+    if (service === "tidal") return await resolveAndCache("tidal", () => resolveTidalAlbum(artist, title, tracks, trackTitle));
+    if (service === "youtube") return await resolveAndCache("youtube", () => resolveYouTube(artist, title, tracks, trackTitle));
 
     return jsonResponse({ ok: false, error: "Unsupported streaming service" }, 400);
   } catch (err) {
