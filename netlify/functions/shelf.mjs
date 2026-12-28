@@ -93,6 +93,9 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
     let albumCrateMap = body.albumCrateMap && typeof body.albumCrateMap === "object" ? body.albumCrateMap : {};
     let albumRatings = body.albumRatings && typeof body.albumRatings === "object" ? body.albumRatings : {};
     let importedAlbums = body.importedAlbums && typeof body.importedAlbums === "object" ? body.importedAlbums : {};
+    let wantlistIds = Array.isArray(body.wantlistIds) ? body.wantlistIds : (existing && Array.isArray(existing.wantlistIds) ? existing.wantlistIds : []);
+    let wantlistMeta = body.wantlistMeta && typeof body.wantlistMeta === "object" ? body.wantlistMeta : (existing && existing.wantlistMeta && typeof existing.wantlistMeta === "object" ? existing.wantlistMeta : {});
+    let storeSessions = Array.isArray(body.storeSessions) ? body.storeSessions.slice(0, 60) : (existing && Array.isArray(existing.storeSessions) ? existing.storeSessions : []);
 
     // Prevent accidental empty-shelf clobbering before a new device/session hydrates from cloud
     const allowEmptyOverwrite = Boolean(body.allowEmptyOverwrite);
@@ -109,6 +112,9 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       if (existing.albumCrateMap && typeof existing.albumCrateMap === "object") albumCrateMap = existing.albumCrateMap;
       if (existing.albumRatings && typeof existing.albumRatings === "object") albumRatings = existing.albumRatings;
       if (existing.importedAlbums && typeof existing.importedAlbums === "object") importedAlbums = existing.importedAlbums;
+      if (wantlistIds.length === 0 && Array.isArray(existing.wantlistIds) && existing.wantlistIds.length > 0) wantlistIds = existing.wantlistIds;
+      if (Object.keys(wantlistMeta).length === 0 && existing.wantlistMeta && typeof existing.wantlistMeta === "object") wantlistMeta = existing.wantlistMeta;
+      if (storeSessions.length === 0 && Array.isArray(existing.storeSessions) && existing.storeSessions.length > 0) storeSessions = existing.storeSessions;
     }
 
     const effectiveUser = user || (existing && existing.username) || accountId.replace(/[^a-z0-9._-]/g, "").slice(0, 28);
@@ -130,6 +136,9 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       feedClearedAt: Math.max(0, Number(body.feedClearedAt) || 0),
       shelfViewPrefs: body.shelfViewPrefs && typeof body.shelfViewPrefs === "object" ? body.shelfViewPrefs : undefined,
       importedAlbums,
+      wantlistIds,
+      wantlistMeta,
+      storeSessions,
       updatedAt: Date.now()
     };
 

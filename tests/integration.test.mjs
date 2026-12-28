@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.53", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.53-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.54", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.54-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.53"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.54"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.53"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "53"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.54"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "54"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8987,4 +8987,147 @@ test("145. iOS OAuth uses ASWebAuthenticationSession with endgroove:// callback 
   const discogsOAuthSrc = fs.readFileSync("netlify/functions/discogs-oauth.mjs", "utf8");
   assert.ok(discogsOAuthSrc.includes('url.searchParams.get("ios_oauth") === "1"'));
   assert.ok(discogsOAuthSrc.includes("endgroove://auth"));
+});
+
+test("146. Open Full Album renders above tracklist rows and single Wantlist syncs with shelf.mjs and discogs.mjs", async () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    const a = { id: "wl146", title: "Kind of Blue", artist: "Miles Davis", year: "1959", label: "Columbia", catalogNo: "CL 1355", tracks: [{ side: "A1", title: "So What", length: "9:22" }], discogs: { releaseId: 12345 } };
+    ALBUMS["wl146"] = a;
+    state.selectedAlbumId = "wl146";
+    state.activeTab = "story";
+    state.storySection = "tracks";
+    render();
+  `);
+  const tracksHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  const openBtnIdx = tracksHtml.indexOf('id="open-full-album-stream-btn"');
+  const firstTrackIdx = tracksHtml.indexOf('class="track-play-link');
+  assert.ok(openBtnIdx !== -1 && firstTrackIdx !== -1 && openBtnIdx < firstTrackIdx, "Open Full Album button must appear ABOVE the tracklist");
+
+  // Bookmark into Wantlist with store tag, price, condition, then move to Shelf
+  evalInApp(`
+    enableStoreMode({ name: "Radio-Active Records", address: "5975 N Federal Hwy" });
+    toggleWantlist("wl146", { forceAdd: true, storePrice: "28", condition: "VG+" });
+    state.activeTab = "crate";
+    state.shelfSection = "wantlist";
+    render();
+  `);
+  const wantHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(wantHtml.includes("Radio-Active Records"), "Wantlist card should show spotted store name");
+  assert.ok(wantHtml.includes("$28"), "Wantlist card should show sticker price");
+  assert.ok(wantHtml.includes("VG+"), "Wantlist card should show condition badge");
+
+  evalInApp(`moveWantlistToShelf("wl146");`);
+  assert.equal(evalInApp(`state.crateIds.includes("wl146")`), true, "Move to Shelf adds record to crateIds");
+  assert.equal(evalInApp(`state.wantlistIds.includes("wl146")`), false, "Move to Shelf removes record from wantlistIds");
+
+  // Verify shelf.mjs persists wantlistIds, wantlistMeta & storeSessions
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; },
+    async setJSON(k, v) { mem.set(k, JSON.stringify(v)); }
+  };
+  const postRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=vinylfan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      crateIds: ["wl146"],
+      wantlistIds: ["wl999"],
+      wantlistMeta: { wl999: { storeName: "Radio-Active Records", storePrice: "25", condition: "NM" } },
+      storeSessions: [{ id: "s1", dateKey: "2026-12-27", storeName: "Radio-Active Records", scannedIds: ["wl999"], savedIds: ["wl999"], boughtIds: [] }]
+    })
+  }), { store: mockStore });
+  assert.equal(postRes.status, 200);
+  const saved = await postRes.json();
+  assert.deepEqual(saved.wantlistIds, ["wl999"]);
+  assert.equal(saved.wantlistMeta.wl999.storeName, "Radio-Active Records");
+  assert.equal(saved.storeSessions.length, 1);
+
+  // Verify discogs.mjs wantlist_add & wantlist_import endpoints
+  const discogsMod = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  let capturedUrl = "";
+  let capturedMethod = "";
+  globalThis.fetch = async (u, opts) => {
+    capturedUrl = String(u);
+    capturedMethod = (opts && opts.method) || "GET";
+    return new Response(JSON.stringify({ id: 12345, notes: "Spotted at Radio-Active Records" }), { status: 201 });
+  };
+  try {
+    const res = await discogsMod.default(new Request("https://endgroove.netlify.app/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "wantlist_add", token: "tok", username: "emil", releaseId: 12345, notes: "Spotted at Radio-Active Records" })
+    }));
+    assert.equal(res.status, 200);
+    assert.equal(capturedMethod, "PUT");
+    assert.ok(capturedUrl.includes("/users/emil/wants/12345"));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("147. Live camera video allows tap-to-capture, analyzes light/glare/focus, and identify.mjs supports front+back covers and candidates", async () => {
+  assert.ok(INDEX_HTML.includes('id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover pointer-events-none"'), "Video must have pointer-events-none so iOS taps bubble to #live-vf-stage");
+  assert.ok(INDEX_HTML.includes("function analyzeCanvasFrameQuality("), "Must include live frame quality analyzer");
+  assert.ok(INDEX_HTML.includes('triggerNativeHaptic("selection")'), "Must fire native haptic on focus/light lock");
+
+  const identSrc = fs.readFileSync("netlify/functions/identify.mjs", "utf8");
+  assert.ok(identSrc.includes("secondaryImageBase64"), "identify.mjs must support 2-shot front+back/barcode refinement");
+  assert.ok(identSrc.includes("either FRONT cover artwork or BACK cover"), "Vision prompt must explicitly support both front and back covers");
+  assert.ok(identSrc.includes("candidates"), "identify.mjs must return medium-confidence candidate matches");
+});
+
+test("148. nearby-stores.mjs detects record shops via Overpass and iOS bridges CoreLocation & audio route", async () => {
+  const { handleNearbyStoresRequest, haversineMeters } = await import("../netlify/functions/nearby-stores.mjs");
+  assert.ok(haversineMeters(26.19, -80.11, 26.1902, -80.1101) < 50);
+
+  const mockFetch = async () => new Response(JSON.stringify({
+    elements: [
+      { type: "node", id: 101, lat: 26.1901, lon: -80.1101, tags: { name: "Radio-Active Records", shop: "music", "addr:street": "N Federal Hwy" } },
+      { type: "node", id: 102, lat: 26.1930, lon: -80.1101, tags: { name: "Farther Vinyl Shop", shop: "records" } }
+    ]
+  }), { status: 200 });
+
+  const res = await handleNearbyStoresRequest(new Request("https://endgroove.netlify.app/.netlify/functions/nearby-stores", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lat: 26.1900, lng: -80.1100, radiusMeters: 400 })
+  }), { fetchImpl: mockFetch });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.currentStore.name, "Radio-Active Records");
+  assert.equal(data.currentStore.inStore, true);
+  assert.equal(data.stores.length, 2);
+
+  const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
+  assert.ok(plist.includes("NSLocationWhenInUseUsageDescription"), "iOS Info.plist must include When-In-Use location usage description");
+  const swift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(swift.includes("CLLocationManagerDelegate"), "EndgrooveWebView.swift must implement CoreLocation delegate");
+  assert.ok(swift.includes('case "requestLocation":'), "EndgrooveWebView.swift must handle requestLocation");
+  assert.ok(swift.includes('case "getAudioRoute":'), "EndgrooveWebView.swift must handle getAudioRoute for headphone-safe Store Mode");
+});
+
+test("149. Record Store Mode shows Already Own It banner, sticker price verdict, and speaker guard", () => {
+  const { evalInApp } = createClientHarness();
+  evalInApp(`
+    const owned = { id: "own149", title: "A Love Supreme", artist: "John Coltrane", year: "1965", label: "Impulse!", catalogNo: "A-77", tracks: [{ side: "A1", title: "Acknowledgement", length: "7:47" }] };
+    ALBUMS["own149"] = owned;
+    state.crateIds = ["own149"];
+    state.selectedAlbumId = "own149";
+    state.albumPricesCache["own149"] = { ok: true, discogs: { lowestPrice: "$28.00", medianPrice: "$40.00", highestPrice: "$85.00" } };
+    enableStoreMode({ name: "Radio-Active Records" });
+    state.storePriceDraftById["own149"] = "30";
+    state.storeHeadphonesConnected = false;
+    state.activeTab = "story";
+    state.storySection = "pressing";
+    render();
+  `);
+  const html = evalInApp(`document.getElementById("app-viewport").innerHTML`);
+  assert.ok(html.includes('id="already-own-banner"'), "Must show Already on Your Shelf duplicate alert");
+  assert.ok(html.includes('id="store-mode-result-card"'), "Must show Record Store Mode price check card");
+  assert.ok(html.includes("Great deal"), "Sticker $30 vs $40 median must show Great deal verdict");
+  assert.ok(html.includes('id="store-save-and-next-btn"'), "Must show 1-tap Wantlist & Scan Next button");
 });

@@ -2315,7 +2315,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.53";
+    const APP_VERSION = "0.1.54";
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2330,6 +2330,18 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.54",
+        date: "2026-12-27",
+        notes: [
+          "Moved Open Full Album button above the LP Tracklist for instant previewing",
+          "Added single Wantlist tab (inside My Shelf) with Discogs Wantlist sync, store tags, asking price, condition, and 1-tap Move to Shelf",
+          "Fixed tap-on-video capture in live camera viewfinder on iOS and added 3-frame sharpest-shot burst capture",
+          "Added front & back album cover recognition, 2-shot back/barcode refinement, and medium-confidence candidate picker",
+          "Added live lighting, glare & focus lock HUD with native iOS haptic feedback and optional auto-capture",
+          "Added Location Services & Record Store Mode: nearby record shop detection, Already Own It duplicate alerts, live Discogs price check vs sticker price, headphone-safe audio guard, one-handed Save & Scan Next, and Digging Session logs"
+        ]
+      },
       {
         version: "0.1.53",
         date: "2026-12-27",
@@ -3262,6 +3274,26 @@
       chatVoiceReplies: false,
       chatListening: false,
       selectedAlbumId: null,
+      wantlistIds: [],
+      wantlistMeta: {}, // { [albumId]: { addedAt, storeName, storePrice, condition, notes, discogsSynced, discogsReleaseId } }
+      shelfSection: "shelf", // 'shelf' | 'wantlist'
+      wantlistStoreFilter: "all", // 'all' | 'spotted' | <storeName>
+      wantlistImportBusy: false,
+      storeMode: false,
+      storeDetecting: false,
+      storeName: "",
+      storeAddress: "",
+      nearbyStores: [],
+      storeSessions: [], // [{ id, storeName, address, startedAt, scannedIds, savedIds, boughtIds }]
+      storePriceDraftById: {},
+      storeConditionDraftById: {},
+      storeHeadphonesConnected: null,
+      storeAudioGuardPrompt: null,
+      cameraAutoCapture: false,
+      cameraQuality: { status: "idle", label: "", locked: false, score: 0 },
+      scanCandidates: [],
+      refineSecondShotForId: null,
+      lastScanPrimaryBase64: "",
       sampleClassicDraftIds: [],
       scanMode: "cover", // 'cover' | 'pressing' | 'barcode' | 'search'
       barcodeQuery: "",
@@ -3852,6 +3884,9 @@
           if (parsed.importedAlbums) registerImportedAlbums(parsed.importedAlbums);
           state.crateIds = Array.isArray(parsed.crateIds) ? parsed.crateIds.filter(id => Boolean(ALBUMS[id])) : [];
           state.discogsCollectionIds = Array.isArray(parsed.discogsCollectionIds) ? parsed.discogsCollectionIds.filter(id => Boolean(ALBUMS[id])) : [];
+          state.wantlistIds = Array.isArray(parsed.wantlistIds) ? parsed.wantlistIds.filter(id => Boolean(ALBUMS[id])) : [];
+          state.wantlistMeta = parsed.wantlistMeta && typeof parsed.wantlistMeta === "object" ? { ...parsed.wantlistMeta } : {};
+          state.storeSessions = Array.isArray(parsed.storeSessions) ? parsed.storeSessions.slice(0, 60) : [];
           if (Array.isArray(parsed.crates)) {
             state.crates = parsed.crates.filter(c => c && c.id && c.name);
           }
@@ -3900,6 +3935,9 @@
         streamingService: state.streamingService,
         shelfViewPrefs: { ...getShelfViewPrefs(), updatedAt: Number(state.shelfViewPrefsUpdatedAt || 0) || Date.now() },
         importedAlbums: compactMap,
+        wantlistIds: state.wantlistIds,
+        wantlistMeta: state.wantlistMeta,
+        storeSessions: (state.storeSessions || []).slice(0, 60),
         updatedAt: Date.now()
       };
       try {
@@ -3984,6 +4022,15 @@
             }
             if (data.albumRatings && typeof data.albumRatings === "object") {
               state.albumRatings = { ...data.albumRatings };
+            }
+            if (Array.isArray(data.wantlistIds)) {
+              state.wantlistIds = data.wantlistIds.filter(id => Boolean(ALBUMS[id]));
+            }
+            if (data.wantlistMeta && typeof data.wantlistMeta === "object") {
+              state.wantlistMeta = { ...data.wantlistMeta };
+            }
+            if (Array.isArray(data.storeSessions)) {
+              state.storeSessions = data.storeSessions.slice(0, 60);
             }
             if (typeof data.profilePublic === "boolean") {
               state.profilePublic = data.profilePublic;
@@ -5947,6 +5994,9 @@
             feedClearedAt: Math.max(0, Number(state.feedClearedAt) || 0),
             shelfViewPrefs: { ...getShelfViewPrefs(), updatedAt: Number(state.shelfViewPrefsUpdatedAt || 0) || Date.now() },
             streamingService: state.streamingService,
+            wantlistIds: state.wantlistIds,
+            wantlistMeta: state.wantlistMeta,
+            storeSessions: (state.storeSessions || []).slice(0, 60),
             importedAlbums: compactImportedAlbumsMap(state.importedAlbums)
           })
         });
@@ -8300,8 +8350,10 @@
             headers: { "Content-Type": "application/json" },
             signal: scanAbort ? scanAbort.signal : undefined,
             body: JSON.stringify({
-              imageBase64: state.customPhotoBase64,
+              imageBase64: state.refineSecondShotForId && state.lastScanPrimaryBase64 ? state.lastScanPrimaryBase64 : state.customPhotoBase64,
               mimeType: "image/jpeg",
+              secondaryImageBase64: state.refineSecondShotForId && state.lastScanPrimaryBase64 ? state.customPhotoBase64 : "",
+              secondaryMimeType: "image/jpeg",
               scanMode: mode,
               language: getEffectiveLanguage(),
               ...getDiscogsAuthPayload(),
@@ -8328,12 +8380,20 @@
         if (!identified.cover) identified.cover = state.customPhotoUrl;
         state.importedAlbums[identified.id] = identified;
         ALBUMS[identified.id] = identified;
+        state.lastScanPrimaryBase64 = state.customPhotoBase64 || state.lastScanPrimaryBase64 || "";
+        state.refineSecondShotForId = null;
+        state.scanCandidates = Array.isArray(data.candidates) ? data.candidates : [];
         state.selectedAlbumId = identified.id;
         state.lastIdentifiedAlbumId = identified.id;
         state.customPhotoUrl = null;
         state.customPhotoBase64 = null;
         state.scanError = null;
+        if (state.storeMode) {
+          recordStoreSessionEvent("scanned", identified.id);
+          fetchAlbumLatestPrices(identified);
+        }
         persistCrate();
+        triggerNativeHaptic("success");
 
         if (title) title.textContent = "Album Identified!";
         if (sub) sub.textContent = `${identified.artist} — ${identified.title}`;
@@ -8344,7 +8404,12 @@
           state.isScanning = false;
           state.storySection = mode === "pressing" ? "pressing" : "story";
           state.activeTab = "story";
-          showToast(`Identified "${identified.title}"`);
+          const dup = findDuplicateOnShelf(identified);
+          if (dup) {
+            showToast(`Already on your shelf: "${dup.title}"`);
+          } else {
+            showToast(`Identified "${identified.title}"`);
+          }
           render();
         }, 350);
         return;
@@ -9537,6 +9602,377 @@
 
     function discogsSearchUrl(query) {
       return `https://www.discogs.com/search/?q=${encodeURIComponent(query)}&type=master`;
+    }
+
+    // ---- Wantlist, Duplicate Detection & Record Store Mode ----
+    function isInWantlist(albumId) {
+      return Boolean(albumId && Array.isArray(state.wantlistIds) && state.wantlistIds.includes(albumId));
+    }
+
+    function findDuplicateOnShelf(album) {
+      if (!album) return null;
+      if (state.crateIds.includes(album.id)) return album;
+      const targetArtist = normKey(album.artist || "");
+      const targetTitle = normKey(album.title || "");
+      if (!targetArtist || !targetTitle) return null;
+      for (const id of state.crateIds) {
+        const existing = ALBUMS[id];
+        if (!existing) continue;
+        if (normKey(existing.artist || "") === targetArtist && normKey(existing.title || "") === targetTitle) {
+          return existing;
+        }
+      }
+      return null;
+    }
+
+    async function syncWantlistItemToDiscogs(albumId, actionType) {
+      const album = ALBUMS[albumId];
+      if (!album || !isDiscogsConnected() || !canCallCloudApi()) return false;
+      const releaseId = (album.discogs && album.discogs.releaseId) || album.discogsReleaseId || "";
+      if (!releaseId) return false;
+      const meta = (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+      const noteParts = [];
+      if (meta.storeName) noteParts.push(`Spotted at ${meta.storeName}`);
+      if (meta.storePrice) noteParts.push(`$${meta.storePrice}`);
+      if (meta.condition) noteParts.push(meta.condition);
+      if (meta.notes) noteParts.push(meta.notes);
+      try {
+        const res = await fetch("/.netlify/functions/discogs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: actionType === "remove" ? "wantlist_remove" : "wantlist_add",
+            releaseId,
+            notes: noteParts.join(" · "),
+            ...getDiscogsAuthPayload()
+          })
+        });
+        if (res.ok && actionType !== "remove") {
+          if (!state.wantlistMeta[albumId]) state.wantlistMeta[albumId] = {};
+          state.wantlistMeta[albumId].discogsSynced = true;
+          state.wantlistMeta[albumId].discogsReleaseId = releaseId;
+          persistCrate();
+          return true;
+        }
+        return res.ok;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function toggleWantlist(albumId, opts = {}) {
+      if (!albumId || !ALBUMS[albumId]) return;
+      if (!Array.isArray(state.wantlistIds)) state.wantlistIds = [];
+      if (!state.wantlistMeta || typeof state.wantlistMeta !== "object") state.wantlistMeta = {};
+      const exists = state.wantlistIds.includes(albumId);
+      if (exists && !opts.forceAdd) {
+        state.wantlistIds = state.wantlistIds.filter(id => id !== albumId);
+        const removedMeta = state.wantlistMeta[albumId];
+        delete state.wantlistMeta[albumId];
+        persistCrate();
+        if (removedMeta && removedMeta.discogsSynced) {
+          syncWantlistItemToDiscogs(albumId, "remove");
+        }
+        showToast("Removed from Wantlist");
+        triggerNativeHaptic("light");
+        render();
+        return;
+      }
+      if (!exists) {
+        state.wantlistIds = [albumId, ...state.wantlistIds];
+      }
+      const prev = state.wantlistMeta[albumId] || {};
+      const priceDraft = opts.storePrice != null ? opts.storePrice : (state.storePriceDraftById[albumId] != null ? state.storePriceDraftById[albumId] : prev.storePrice);
+      const condDraft = opts.condition || state.storeConditionDraftById[albumId] || prev.condition || "";
+      const storeLabel = opts.storeName != null ? opts.storeName : (state.storeMode && state.storeName ? state.storeName : (prev.storeName || ""));
+      state.wantlistMeta[albumId] = {
+        ...prev,
+        addedAt: prev.addedAt || Date.now(),
+        storeName: storeLabel,
+        storePrice: priceDraft !== undefined && priceDraft !== null && String(priceDraft).trim() !== "" ? String(priceDraft).trim() : "",
+        condition: condDraft,
+        notes: opts.notes != null ? String(opts.notes) : (prev.notes || ""),
+        discogsReleaseId: (ALBUMS[albumId].discogs && ALBUMS[albumId].discogs.releaseId) || ALBUMS[albumId].discogsReleaseId || prev.discogsReleaseId || ""
+      };
+      if (state.storeMode) {
+        recordStoreSessionEvent("saved", albumId);
+      }
+      persistCrate();
+      triggerNativeHaptic("success");
+      if (isDiscogsConnected()) {
+        syncWantlistItemToDiscogs(albumId, "add").then((synced) => {
+          if (synced) render();
+        });
+      }
+      showToast(storeLabel ? `Saved to Wantlist (${storeLabel})` : "Saved to Wantlist");
+      render();
+    }
+
+    function updateWantlistMeta(albumId, patch) {
+      if (!albumId) return;
+      if (!state.wantlistMeta || typeof state.wantlistMeta !== "object") state.wantlistMeta = {};
+      state.wantlistMeta[albumId] = {
+        ...(state.wantlistMeta[albumId] || { addedAt: Date.now() }),
+        ...patch
+      };
+      persistCrate();
+    }
+
+    function moveWantlistToShelf(albumId) {
+      if (!albumId || !ALBUMS[albumId]) return;
+      const meta = (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+      if (!state.crateIds.includes(albumId)) {
+        toggleCrate(albumId);
+      }
+      state.wantlistIds = (state.wantlistIds || []).filter(id => id !== albumId);
+      delete state.wantlistMeta[albumId];
+      if (state.storeMode) {
+        recordStoreSessionEvent("bought", albumId);
+      }
+      persistCrate();
+      if (meta && meta.discogsSynced) {
+        syncWantlistItemToDiscogs(albumId, "remove");
+      }
+      triggerNativeHaptic("success");
+      showToast(`Moved "${ALBUMS[albumId].title}" to My Shelf`);
+      render();
+    }
+
+    async function importDiscogsWantlist() {
+      if (!isDiscogsConnected() || !canCallCloudApi()) {
+        showToast("Connect Discogs in Settings to import your Wantlist");
+        return;
+      }
+      if (state.wantlistImportBusy) return;
+      state.wantlistImportBusy = true;
+      render();
+      try {
+        const res = await fetch("/.netlify/functions/discogs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "wantlist_import",
+            page: 1,
+            perPage: 100,
+            ...getDiscogsAuthPayload()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        const items = Array.isArray(data.items) ? data.items : [];
+        let added = 0;
+        for (const item of items) {
+          const aid = item.id;
+          if (!ALBUMS[aid]) {
+            const stub = {
+              id: aid,
+              title: item.title || "Untitled",
+              artist: item.artist || "Unknown Artist",
+              year: item.year || "",
+              label: item.label || "",
+              catalogNo: item.catalogNo || "—",
+              genre: item.genre || "Vinyl",
+              cover: item.coverUrl || VINYL_FALLBACK_SVG,
+              tagline: "Imported from Discogs Wantlist",
+              story: [],
+              sessionFacts: [],
+              personnel: [],
+              tracks: [],
+              bestPressings: [],
+              ratings: { historic: { score: 8.5, note: "" }, audiophile: { score: 8.5, note: "" } },
+              pressing: { editionName: item.label || "Vinyl LP", runoutSample: item.catalogNo || "—", catalog: item.catalogNo || "—", country: "—", plants: item.label || "—", hallmarks: [], marketRange: "Tap Marketplace for live pricing", versionsCount: `Release #${item.releaseId}` },
+              discogs: { releaseId: item.releaseId, releaseUrl: `https://www.discogs.com/release/${item.releaseId}`, marketplaceUrl: `https://www.discogs.com/sell/release/${item.releaseId}?ev=rb` },
+              discogsReleaseId: item.releaseId,
+              isDiscogsImport: true,
+              storyLoaded: false
+            };
+            ALBUMS[aid] = stub;
+            state.importedAlbums[aid] = stub;
+          }
+          if (!state.wantlistIds.includes(aid)) {
+            state.wantlistIds.push(aid);
+            added++;
+          }
+          state.wantlistMeta[aid] = {
+            ...(state.wantlistMeta[aid] || {}),
+            addedAt: item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now(),
+            notes: item.notes || (state.wantlistMeta[aid] && state.wantlistMeta[aid].notes) || "",
+            discogsSynced: true,
+            discogsReleaseId: item.releaseId
+          };
+        }
+        persistCrate();
+        showToast(added > 0 ? `Imported ${added} Discogs wantlist ${added === 1 ? 'record' : 'records'}` : "Discogs Wantlist is up to date");
+      } catch (e) {
+        showToast(`Could not import Discogs Wantlist: ${e.message || "error"}`);
+      } finally {
+        state.wantlistImportBusy = false;
+        render();
+      }
+    }
+
+    function recordStoreSessionEvent(eventType, albumId) {
+      if (!state.storeMode || !albumId) return;
+      if (!Array.isArray(state.storeSessions)) state.storeSessions = [];
+      const storeLabel = (state.storeName || "Record Store").trim();
+      const todayKey = new Date().toISOString().slice(0, 10);
+      let sess = state.storeSessions.find(s => s && s.dateKey === todayKey && (s.storeName || "").toLowerCase() === storeLabel.toLowerCase());
+      if (!sess) {
+        sess = {
+          id: `session-${Date.now()}`,
+          dateKey: todayKey,
+          storeName: storeLabel,
+          address: state.storeAddress || "",
+          startedAt: Date.now(),
+          scannedIds: [],
+          savedIds: [],
+          boughtIds: []
+        };
+        state.storeSessions = [sess, ...state.storeSessions].slice(0, 60);
+      }
+      const field = eventType === "saved" ? "savedIds" : (eventType === "bought" ? "boughtIds" : "scannedIds");
+      if (!Array.isArray(sess[field])) sess[field] = [];
+      if (!sess[field].includes(albumId)) sess[field].unshift(albumId);
+    }
+
+    function getPreviousVisitsToStore(storeName) {
+      const target = String(storeName || "").trim().toLowerCase();
+      if (!target || !Array.isArray(state.storeSessions)) return [];
+      const todayKey = new Date().toISOString().slice(0, 10);
+      return state.storeSessions.filter(s => s && (s.storeName || "").trim().toLowerCase() === target && s.dateKey !== todayKey);
+    }
+
+    function getPriceComparisonVerdict(albumId, stickerPriceRaw) {
+      const sticker = parseFloat(String(stickerPriceRaw || "").replace(/[^0-9.]/g, ""));
+      if (!Number.isFinite(sticker) || sticker <= 0) return null;
+      const p = state.albumPricesCache[albumId];
+      const discogs = p && p.discogs ? p.discogs : null;
+      if (!discogs) return null;
+      const parsePrice = (val) => {
+        if (typeof val === "number" && Number.isFinite(val)) return val;
+        const m = String(val || "").match(/(\d+(?:\.\d+)?)/);
+        return m ? parseFloat(m[1]) : NaN;
+      };
+      const median = parsePrice(discogs.medianPrice || discogs.median || discogs.lowestPrice);
+      if (!Number.isFinite(median) || median <= 0) return null;
+      const diff = Math.round((sticker - median) * 100) / 100;
+      const pct = diff / median;
+      if (pct <= -0.12) {
+        return { tone: "emerald", label: `Great deal (−$${Math.abs(diff).toFixed(0)} vs Discogs)` };
+      }
+      if (pct >= 0.18) {
+        return { tone: "rose", label: `Above median (+$${diff.toFixed(0)} vs Discogs)` };
+      }
+      return { tone: "amber", label: `Fair price (${diff >= 0 ? "+" : "−"}$${Math.abs(diff).toFixed(0)} vs Discogs)` };
+    }
+
+    function refreshNativeAudioRoute() {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "getAudioRoute" });
+        }
+      } catch (e) {}
+    }
+
+    window.endgrooveNativeAudioRoute = function(payload) {
+      if (payload && typeof payload.headphonesConnected === "boolean") {
+        state.storeHeadphonesConnected = payload.headphonesConnected;
+        render();
+      }
+    };
+
+    function enableStoreMode(storeObj) {
+      state.storeMode = true;
+      state.storeName = (storeObj && storeObj.name) ? String(storeObj.name).trim() : (state.storeName || "Local Record Store");
+      state.storeAddress = (storeObj && storeObj.address) ? String(storeObj.address).trim() : "";
+      refreshNativeAudioRoute();
+      triggerNativeHaptic("success");
+      const prev = getPreviousVisitsToStore(state.storeName);
+      const prevCount = prev.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
+      if (prevCount > 0) {
+        showToast(`Record Store Mode: ${state.storeName} · ${prevCount} spotted on past visits`);
+      } else {
+        showToast(`Record Store Mode active · ${state.storeName}`);
+      }
+      render();
+    }
+
+    function disableStoreMode() {
+      state.storeMode = false;
+      state.storeAudioGuardPrompt = null;
+      showToast("Exited Record Store Mode");
+      render();
+    }
+
+    async function lookupNearbyStoresAtCoords(lat, lng) {
+      if (!canCallCloudApi()) {
+        state.storeDetecting = false;
+        enableStoreMode({ name: "Local Record Store", address: "" });
+        return;
+      }
+      try {
+        const res = await fetch("/.netlify/functions/nearby-stores", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lat, lng, radiusMeters: 400 })
+        });
+        const data = await res.json().catch(() => ({}));
+        const stores = (data && Array.isArray(data.stores)) ? data.stores : [];
+        state.nearbyStores = stores;
+        if (data && data.currentStore) {
+          enableStoreMode(data.currentStore);
+        } else if (stores.length > 0) {
+          enableStoreMode(stores[0]);
+        } else {
+          enableStoreMode({ name: "Local Record Store", address: "" });
+          showToast("No mapped record shop within 400m — Store Mode enabled manually");
+        }
+      } catch (e) {
+        enableStoreMode({ name: "Local Record Store", address: "" });
+      } finally {
+        state.storeDetecting = false;
+        render();
+      }
+    }
+
+    window.endgrooveNativeLocation = function(payload) {
+      if (payload && payload.ok && Number.isFinite(Number(payload.lat)) && Number.isFinite(Number(payload.lng))) {
+        lookupNearbyStoresAtCoords(Number(payload.lat), Number(payload.lng));
+      } else {
+        state.storeDetecting = false;
+        showToast((payload && payload.error) || "Location unavailable — tap In Store to enable manually");
+        render();
+      }
+    };
+
+    function detectNearbyRecordStore() {
+      if (state.storeDetecting) return;
+      state.storeDetecting = true;
+      render();
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "requestLocation" });
+          return;
+        }
+      } catch (e) {}
+      if (typeof navigator !== "undefined" && navigator.geolocation && typeof navigator.geolocation.getCurrentPosition === "function") {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            lookupNearbyStoresAtCoords(pos.coords.latitude, pos.coords.longitude);
+          },
+          () => {
+            state.storeDetecting = false;
+            enableStoreMode({ name: "Local Record Store", address: "" });
+            showToast("Location blocked — enabled Store Mode manually");
+          },
+          { enableHighAccuracy: false, timeout: 6500, maximumAge: 60000 }
+        );
+      } else {
+        state.storeDetecting = false;
+        enableStoreMode({ name: "Local Record Store", address: "" });
+      }
     }
 
     function toggleCrate(albumId) {
@@ -11835,8 +12271,139 @@
       }
     }
 
+    let liveQualityTimer = null;
+    let liveQualityGoodStreak = 0;
+    let liveQualityWasLocked = false;
+    let liveQualityCanvas = null;
+
+    function stopLiveFrameAnalyzer() {
+      if (liveQualityTimer) {
+        clearInterval(liveQualityTimer);
+        liveQualityTimer = null;
+      }
+      liveQualityGoodStreak = 0;
+      liveQualityWasLocked = false;
+      state.cameraQuality = { status: "idle", label: "", locked: false, score: 0 };
+    }
+
+    function analyzeCanvasFrameQuality(ctx, w, h, mode) {
+      try {
+        const imgData = ctx.getImageData(0, 0, w, h).data;
+        const n = w * h;
+        if (!n) return { status: "idle", label: "", locked: false, score: 0 };
+        const gray = new Float32Array(n);
+        let sumLuma = 0;
+        let brightPixels = 0;
+        for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+          const y = 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+          gray[p] = y;
+          sumLuma += y;
+          if (y > 245) brightPixels++;
+        }
+        const meanLuma = sumLuma / n;
+        const glareRatio = brightPixels / n;
+
+        // Center-weighted Laplacian sharpness variance
+        let lapSum = 0;
+        let lapSqSum = 0;
+        let count = 0;
+        const xStart = Math.floor(w * 0.15);
+        const xEnd = Math.floor(w * 0.85);
+        const yStart = Math.floor(h * 0.15);
+        const yEnd = Math.floor(h * 0.85);
+        for (let y = yStart; y < yEnd; y++) {
+          const row = y * w;
+          for (let x = xStart; x < xEnd; x++) {
+            const idx = row + x;
+            const lap = -4 * gray[idx] + gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w];
+            lapSum += lap;
+            lapSqSum += lap * lap;
+            count++;
+          }
+        }
+        const lapMean = count ? lapSum / count : 0;
+        const sharpness = count ? Math.max(0, (lapSqSum / count) - (lapMean * lapMean)) : 0;
+
+        const minLuma = mode === "pressing" ? 36 : 42;
+        const minSharpness = mode === "barcode" ? 130 : (mode === "pressing" ? 110 : 85);
+
+        if (meanLuma < minLuma) {
+          return { status: "dark", label: "Too dark — tap flash", locked: false, score: sharpness };
+        }
+        if (glareRatio > 0.22) {
+          return { status: "glare", label: "Glare — tilt sleeve slightly", locked: false, score: sharpness };
+        }
+        if (sharpness < minSharpness) {
+          return { status: "blur", label: mode === "pressing" ? "Tilt for deadwax light & hold steady" : "Hold steady to focus", locked: false, score: sharpness };
+        }
+        const readyLabel = state.cameraAutoCapture
+          ? "Locked · Holding to auto-snap…"
+          : (mode === "barcode" ? "Barcode crisp — tap to snap" : (mode === "pressing" ? "Good light & angle — tap to snap" : "Good light & focus — tap to snap"));
+        return { status: "good", label: readyLabel, locked: true, score: sharpness };
+      } catch (e) {
+        return { status: "idle", label: "", locked: false, score: 0 };
+      }
+    }
+
+    function startLiveFrameAnalyzer() {
+      stopLiveFrameAnalyzer();
+      if (!state.cameraLive) return;
+      if (typeof document === "undefined") return;
+      if (!liveQualityCanvas) {
+        liveQualityCanvas = document.createElement("canvas");
+        liveQualityCanvas.width = 96;
+        liveQualityCanvas.height = 96;
+      }
+      const ctx = liveQualityCanvas.getContext ? liveQualityCanvas.getContext("2d", { willReadFrequently: true }) : null;
+      if (!ctx || typeof ctx.getImageData !== "function") return;
+
+      liveQualityTimer = setInterval(() => {
+        if (!state.cameraLive || state.isScanning) return;
+        const vid = document.getElementById("live-camera-video");
+        if (!vid || (vid.readyState != null && vid.readyState < 2)) return;
+        try {
+          ctx.drawImage(vid, 0, 0, 96, 96);
+          const q = analyzeCanvasFrameQuality(ctx, 96, 96, state.scanMode);
+          state.cameraQuality = q;
+
+          // Direct DOM update to avoid full re-render flicker
+          const pill = document.getElementById("live-camera-hint-pill");
+          const stage = document.getElementById("live-vf-stage");
+          if (pill && q.label) {
+            pill.textContent = q.label;
+            pill.classList.toggle("border-emerald-400/70", q.locked);
+            pill.classList.toggle("text-emerald-300", q.locked);
+            pill.classList.toggle("bg-emerald-950/80", q.locked);
+            pill.classList.toggle("border-amber-400/50", q.status === "dark" || q.status === "glare");
+            pill.classList.toggle("text-amber-200", q.status === "dark" || q.status === "glare");
+          }
+          if (stage) {
+            stage.classList.toggle("border-emerald-400", q.locked);
+            stage.classList.toggle("ring-2", q.locked);
+            stage.classList.toggle("ring-emerald-400/40", q.locked);
+          }
+
+          if (q.locked) {
+            liveQualityGoodStreak++;
+            if (!liveQualityWasLocked && liveQualityGoodStreak >= 2) {
+              liveQualityWasLocked = true;
+              triggerNativeHaptic("selection");
+            }
+            if (state.cameraAutoCapture && liveQualityGoodStreak >= 4) {
+              liveQualityGoodStreak = 0;
+              captureLiveCameraFrame();
+            }
+          } else {
+            liveQualityGoodStreak = 0;
+            liveQualityWasLocked = false;
+          }
+        } catch (e) {}
+      }, 220);
+    }
+
     function stopLiveCamera(silent = false) {
       stopLiveBarcodeLoop();
+      stopLiveFrameAnalyzer();
       if (liveCameraStream) {
         try {
           if (typeof liveCameraStream.getTracks === "function") {
@@ -11883,6 +12450,7 @@
           if (rawVal && rawVal.length >= 8) {
             state.barcodeQuery = rawVal;
             stopLiveCamera(true);
+            triggerNativeHaptic("success");
             showToast(`Detected barcode ${rawVal}`);
             render();
             searchCatalogManual(rawVal, { barcode: true });
@@ -11914,6 +12482,7 @@
       } else {
         stopLiveBarcodeLoop();
       }
+      startLiveFrameAnalyzer();
     }
 
     async function startLiveCamera(facingOverride) {
@@ -12071,9 +12640,10 @@
         return false;
       }
       playCameraShutterSound();
+      triggerNativeHaptic("medium");
       const vw = vid.videoWidth || 1280;
       const vh = vid.videoHeight || 960;
-      const maxDim = state.scanMode === "pressing" ? 960 : 768;
+      const maxDim = (state.scanMode === "pressing" || state.scanMode === "barcode") ? 1280 : 1024;
       let outW = vw;
       let outH = vh;
       if (outW > maxDim || outH > maxDim) {
@@ -12087,13 +12657,40 @@
       }
 
       try {
-        const canvas = document.createElement("canvas");
-        canvas.width = outW;
-        canvas.height = outH;
-        const ctx = canvas.getContext("2d");
-        if (ctx && typeof ctx.drawImage === "function") {
-          ctx.drawImage(vid, 0, 0, outW, outH);
+        // 3-frame sharpest-shot micro-burst (~120ms) to beat hand shake in dim record stores
+        let bestCanvas = null;
+        let bestScore = -1;
+        const probe = document.createElement("canvas");
+        probe.width = 96;
+        probe.height = 96;
+        const probeCtx = probe.getContext ? probe.getContext("2d", { willReadFrequently: true }) : null;
+        const burstCount = (probeCtx && typeof probeCtx.getImageData === "function") ? 3 : 1;
+
+        for (let i = 0; i < burstCount; i++) {
+          const c = document.createElement("canvas");
+          c.width = outW;
+          c.height = outH;
+          const ctx = c.getContext("2d");
+          if (ctx && typeof ctx.drawImage === "function") {
+            ctx.drawImage(vid, 0, 0, outW, outH);
+          }
+          let score = 0;
+          if (probeCtx && typeof probeCtx.drawImage === "function") {
+            try {
+              probeCtx.drawImage(c, 0, 0, 96, 96);
+              score = analyzeCanvasFrameQuality(probeCtx, 96, 96, state.scanMode).score || 0;
+            } catch (e) {}
+          }
+          if (!bestCanvas || score >= bestScore) {
+            bestCanvas = c;
+            bestScore = score;
+          }
+          if (i < burstCount - 1) {
+            await new Promise(r => setTimeout(r, 55));
+          }
         }
+
+        const canvas = bestCanvas;
 
         // In Barcode mode, try instant native BarcodeDetector before Vision scan
         if (state.scanMode === "barcode" && typeof window !== "undefined" && typeof window.BarcodeDetector === "function") {
@@ -12104,6 +12701,7 @@
             if (rawVal && rawVal.length >= 8) {
               state.barcodeQuery = rawVal;
               stopLiveCamera(true);
+              triggerNativeHaptic("success");
               showToast(`Scanned barcode ${rawVal}`);
               render();
               searchCatalogManual(rawVal, { barcode: true });
@@ -12113,7 +12711,7 @@
         }
 
         const dataUrl = typeof canvas.toDataURL === "function"
-          ? canvas.toDataURL("image/jpeg", 0.85)
+          ? canvas.toDataURL("image/jpeg", 0.90)
           : "";
         const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
         if (!base64) {
@@ -12945,6 +13543,66 @@
           <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
           <input id="file-audio-upload-input" type="file" accept="application/octet-stream,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
+          <!-- Record Store Mode Bar (Location Detection + Manual Toggle) -->
+          <div id="store-mode-bar" class="mb-3">
+            ${state.storeMode ? (() => {
+              const prevVisits = getPreviousVisitsToStore(state.storeName);
+              const prevSavedCount = prevVisits.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
+              const todayKey = new Date().toISOString().slice(0, 10);
+              const todaySess = (state.storeSessions || []).find(s => s && s.dateKey === todayKey && (s.storeName || "").toLowerCase() === (state.storeName || "").toLowerCase());
+              const todayScanned = todaySess && Array.isArray(todaySess.scannedIds) ? todaySess.scannedIds.length : 0;
+              const todaySaved = todaySess && Array.isArray(todaySess.savedIds) ? todaySess.savedIds.length : 0;
+              return `
+                <div class="p-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-400/40 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                      <div class="min-w-0">
+                        <p class="text-[11px] font-bold text-emerald-300 truncate">In Store · ${escapeStoryText(state.storeName || 'Record Store')}</p>
+                        <p class="text-[10px] text-zinc-400 truncate">${todayScanned} scanned · ${todaySaved} wantlisted${state.storeHeadphonesConnected === false ? ' · Speaker guard on' : ''}</p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" id="edit-store-name-btn" class="px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[10px] font-medium text-zinc-200 hover:text-white transition">Rename</button>
+                      <button type="button" id="exit-store-mode-btn" class="px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[10px] font-semibold text-zinc-300 hover:text-white transition">Exit</button>
+                    </div>
+                  </div>
+                  ${prevSavedCount > 0 ? `
+                    <p class="text-[10.5px] text-amber-300/95 bg-amber-500/10 border border-amber-400/25 rounded-xl px-2.5 py-1">
+                      Welcome back · You spotted ${prevSavedCount} ${prevSavedCount === 1 ? 'record' : 'records'} here on past visits.
+                    </p>
+                  ` : ''}
+                  ${state.refineSecondShotForId && ALBUMS[state.refineSecondShotForId] ? `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[10.5px] text-amber-200">
+                      <span class="truncate">2nd shot: snap back cover / barcode for <strong>${escapeStoryText(ALBUMS[state.refineSecondShotForId].title)}</strong></span>
+                      <button type="button" id="cancel-refine-shot-btn" class="text-[10px] font-bold text-amber-300 underline shrink-0">Cancel</button>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            })() : `
+              <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                <div class="flex items-center gap-2 min-w-0">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span class="text-[11px] font-medium text-zinc-300 truncate">Browsing a record store?</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" id="detect-store-btn" ${state.storeDetecting ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[10.5px] font-bold transition ${state.storeDetecting ? 'opacity-70' : ''}">
+                    <i data-lucide="${state.storeDetecting ? 'loader-2' : 'locate-fixed'}" class="w-3 h-3 ${state.storeDetecting ? 'animate-spin' : ''}"></i>
+                    <span>${state.storeDetecting ? 'Locating…' : 'Detect Store'}</span>
+                  </button>
+                  <button type="button" id="manual-store-mode-btn" class="px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10.5px] font-semibold text-zinc-200 transition">In Store</button>
+                </div>
+              </div>
+              ${state.refineSecondShotForId && ALBUMS[state.refineSecondShotForId] ? `
+                <div class="mt-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-200">
+                  <span class="truncate">2nd shot: snap back cover / barcode for <strong>${escapeStoryText(ALBUMS[state.refineSecondShotForId].title)}</strong></span>
+                  <button type="button" id="cancel-refine-shot-btn" class="text-[10.5px] font-bold text-amber-300 underline shrink-0">Cancel</button>
+                </div>
+              ` : ''}
+            `}
+          </div>
+
           <!-- Lookup Top Mode Bar: Scan | Listen | Search | Upload -->
           <div id="scan-mode-bar" class="grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80 mb-4">
             <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
@@ -13119,7 +13777,7 @@
             <!-- Live Camera Viewfinder -->
             <div id="live-vf-stage" class="scan-empty-vf relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
               ${state.cameraLive ? `
-                <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover pointer-events-none"></video>
                 <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/40 pointer-events-none"></div>
               ` : (hasPreview ? `
                 <img id="scan-photo-preview-img" src="${previewSrc}" alt="${album ? album.title : 'Uploaded vinyl photo'}" class="w-full h-full object-cover" />
@@ -13181,6 +13839,10 @@
                 </div>
                 ${state.cameraLive ? `
                   <div class="pointer-events-auto flex items-center gap-1.5">
+                    <button type="button" id="camera-autocapture-btn" aria-label="Toggle auto capture on good focus" class="px-2 h-7 rounded-full ${state.cameraAutoCapture ? 'bg-emerald-400 text-zinc-950 font-bold' : 'bg-black/70 text-zinc-200 border border-white/15 font-medium'} backdrop-blur-md text-[10px] flex items-center gap-1 transition">
+                      <i data-lucide="sparkles" class="w-3 h-3"></i>
+                      <span>Auto</span>
+                    </button>
                     ${state.cameraTorchSupported ? `
                       <button type="button" id="camera-torch-btn" aria-label="Toggle flashlight" class="w-7 h-7 rounded-full ${state.cameraTorchOn ? 'bg-amber-400 text-zinc-950' : 'bg-black/70 text-zinc-200 border border-white/15'} backdrop-blur-md flex items-center justify-center transition">
                         <i data-lucide="${state.cameraTorchOn ? 'zap' : 'zap-off'}" class="w-3.5 h-3.5"></i>
@@ -13836,6 +14498,23 @@
                   </div>
                 </div>
               ` : ''}
+              <a id="open-full-album-stream-btn" href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="mb-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border ${svc.pillClass} text-xs font-semibold transition">
+                <i data-lucide="play" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Open Full Album on ${svc.name}</span>
+                <i data-lucide="external-link" class="w-3 h-3 opacity-80 shrink-0"></i>
+              </a>
+              ${state.storeMode && state.storeAudioGuardPrompt ? `
+                <div id="store-audio-guard-banner" class="mb-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-amber-200">Store Mode · Speaker Active</p>
+                    <p class="text-[11px] text-zinc-300 truncate">No headphones detected. Open ${escapeStoryText(state.storeAudioGuardPrompt.label || svc.name)} anyway?</p>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <a id="store-audio-guard-confirm" href="${escapeHtml(state.storeAudioGuardPrompt.url)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-bold text-[11px]">Play</a>
+                    <button type="button" id="store-audio-guard-dismiss" class="p-1 text-zinc-400 hover:text-white" aria-label="Cancel"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                  </div>
+                </div>
+              ` : ''}
               <div class="divide-y divide-zinc-800/70">
                 ${album.tracks.length ? album.tracks.map(t => {
                   const rowKey = `${album.id}::${normKey(t.title)}`;
@@ -13855,11 +14534,6 @@
                 `;
                 }).join('') : `<p class="text-xs text-zinc-400 py-2">Tracklist will appear once loaded from Discogs.</p>`}
               </div>
-              <a id="open-full-album-stream-btn" href="${streamingAlbumUrl(album)}" target="_blank" rel="noopener noreferrer" class="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border ${svc.pillClass} text-xs font-semibold transition">
-                <i data-lucide="disc-3" class="w-3.5 h-3.5 shrink-0"></i>
-                <span>Open Full Album on ${svc.name}</span>
-                <i data-lucide="external-link" class="w-3 h-3 opacity-80 shrink-0"></i>
-              </a>
             </div>
 
             <!-- Streaming Service Switcher -->
@@ -14202,6 +14876,10 @@
                 <button type="button" id="copy-cat-btn" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono text-zinc-300 hover:text-white transition">
                   ${album.catalogNo}
                 </button>
+                <button type="button" id="save-wantlist-btn" aria-label="Toggle Wantlist" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition ${isInWantlist(album.id) ? 'bg-amber-500/20 text-amber-300 border border-amber-400/45' : 'bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200'}">
+                  <i data-lucide="${isInWantlist(album.id) ? 'bookmark-check' : 'bookmark'}" class="w-3.5 h-3.5"></i>
+                  <span>${isInWantlist(album.id) ? 'Wantlist' : 'Want'}</span>
+                </button>
                 <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition ${inCrate ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'}">
                   <i data-lucide="${inCrate ? 'check' : 'plus'}" class="w-3.5 h-3.5"></i>
                   <span>${inCrate ? t("onShelf") : t("addToShelf")}</span>
@@ -14215,6 +14893,120 @@
               </div>
             </div>
 
+            ${(() => {
+              const dup = findDuplicateOnShelf(album);
+              const wanted = isInWantlist(album.id);
+              const wantMeta = (state.wantlistMeta && state.wantlistMeta[album.id]) || {};
+              let banner = "";
+              if (dup) {
+                banner += `
+                  <div id="already-own-banner" class="mb-3 px-3 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-emerald-300">Already on Your Shelf</p>
+                        <p class="text-[10.5px] text-emerald-200/80 truncate">${escapeStoryText(dup.year || '')} ${escapeStoryText(dup.label || '')} ${dup.catalogNo && dup.catalogNo !== '—' ? '· ' + escapeStoryText(dup.catalogNo) : ''}</p>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              } else if (wanted) {
+                banner += `
+                  <div id="in-wantlist-banner" class="mb-3 px-3 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <i data-lucide="bookmark-check" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-amber-300">In Your Wantlist</p>
+                        <p class="text-[10.5px] text-zinc-300 truncate">${wantMeta.storeName ? `Spotted at ${escapeStoryText(wantMeta.storeName)}` : 'Saved for later'}${wantMeta.storePrice ? ` · $${escapeStoryText(wantMeta.storePrice)}` : ''}${wantMeta.condition ? ` · ${escapeStoryText(wantMeta.condition)}` : ''}</p>
+                      </div>
+                    </div>
+                    <button type="button" id="story-wantlist-bought-btn" class="px-2.5 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-[10.5px] font-bold shrink-0">Bought → Shelf</button>
+                  </div>
+                `;
+              }
+              if (state.storeMode) {
+                const p = state.albumPricesCache[album.id];
+                const d = p && p.discogs ? p.discogs : null;
+                const priceBusy = state.albumPricesBusyId === album.id;
+                const draftPrice = state.storePriceDraftById[album.id] != null ? state.storePriceDraftById[album.id] : (wantMeta.storePrice || "");
+                const draftCond = state.storeConditionDraftById[album.id] || wantMeta.condition || "VG+";
+                const verdict = getPriceComparisonVerdict(album.id, draftPrice);
+                banner += `
+                  <div id="store-mode-result-card" class="mb-3 p-3 rounded-2xl bg-zinc-950/90 border border-emerald-400/35 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <i data-lucide="store" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                        <span class="text-[11px] font-bold text-emerald-300 truncate">${escapeStoryText(state.storeName || 'Record Store Mode')} · Price Check</span>
+                      </div>
+                      <button type="button" id="store-refresh-price-btn" class="text-[10px] font-semibold text-amber-400 hover:text-amber-300">${priceBusy ? 'Checking…' : 'Refresh'}</button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5 text-center">
+                      <div class="p-1.5 rounded-xl bg-zinc-900 border border-zinc-800">
+                        <p class="text-[9.5px] uppercase text-zinc-500 font-semibold">Low</p>
+                        <p class="text-xs font-bold text-zinc-100">${d && d.lowestPrice ? escapeStoryText(String(d.lowestPrice)) : (priceBusy ? '…' : '—')}</p>
+                      </div>
+                      <div class="p-1.5 rounded-xl bg-zinc-900 border border-amber-400/30">
+                        <p class="text-[9.5px] uppercase text-amber-400 font-semibold">Median</p>
+                        <p class="text-xs font-bold text-amber-300">${d && (d.medianPrice || d.median) ? escapeStoryText(String(d.medianPrice || d.median)) : (priceBusy ? '…' : '—')}</p>
+                      </div>
+                      <div class="p-1.5 rounded-xl bg-zinc-900 border border-zinc-800">
+                        <p class="text-[9.5px] uppercase text-zinc-500 font-semibold">High</p>
+                        <p class="text-xs font-bold text-zinc-100">${d && d.highestPrice ? escapeStoryText(String(d.highestPrice)) : (priceBusy ? '…' : '—')}</p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <input id="store-sticker-price-input" type="number" step="0.5" min="0" inputmode="decimal" value="${escapeHtml(String(draftPrice))}" placeholder="Sticker $?" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                      <select id="store-condition-select" aria-label="Sleeve condition" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 focus:outline-none focus:border-amber-400">
+                        ${['NM', 'VG+', 'VG', 'G+', 'Sealed'].map(c => `<option value="${c}" ${draftCond === c ? 'selected' : ''}>${c}</option>`).join('')}
+                      </select>
+                    </div>
+                    ${verdict ? `
+                      <div id="store-price-verdict" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold ${verdict.tone === 'emerald' ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/35' : (verdict.tone === 'rose' ? 'bg-rose-500/15 text-rose-300 border border-rose-400/35' : 'bg-amber-500/15 text-amber-200 border border-amber-400/35')}">
+                        ${escapeStoryText(verdict.label)}
+                      </div>
+                    ` : ''}
+                    <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <button type="button" id="store-save-and-next-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                        <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
+                        <span>Wantlist &amp; Scan Next</span>
+                      </button>
+                      <button type="button" id="story-refine-back-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
+                        <i data-lucide="camera" class="w-3.5 h-3.5 text-amber-400"></i>
+                        <span>Snap Back / Barcode</span>
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }
+              if (state.lastIdentifiedAlbumId === album.id && Array.isArray(state.scanCandidates) && state.scanCandidates.length > 0) {
+                banner += `
+                  <div id="scan-candidates-card" class="mb-3 p-3 rounded-2xl bg-zinc-900/90 border border-amber-400/30 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-[11px] font-bold text-amber-300">Not the exact pressing? Tap a close match:</p>
+                      <button type="button" id="dismiss-candidates-btn" class="text-[10px] text-zinc-400 hover:text-white">Hide</button>
+                    </div>
+                    <div class="space-y-1.5">
+                      ${state.scanCandidates.map((c, idx) => `
+                        <button type="button" data-pick-candidate="${idx}" class="pick-candidate-btn w-full text-left px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 transition flex items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <p class="text-xs font-semibold text-white truncate">${escapeStoryText(c.title)} · ${escapeStoryText(c.artist)}</p>
+                            <p class="text-[10px] text-zinc-400 truncate">${[c.year, c.label, c.catalogNo, c.reason].filter(Boolean).map(escapeStoryText).join(' · ')}</p>
+                          </div>
+                          <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                        </button>
+                      `).join('')}
+                    </div>
+                    ${!state.storeMode ? `
+                      <button type="button" id="story-refine-back-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                        <i data-lucide="camera" class="w-3.5 h-3.5 text-amber-400"></i>
+                        <span>Add Back Cover / Barcode Photo to Refine</span>
+                      </button>
+                    ` : ''}
+                  </div>
+                `;
+              }
+              return banner;
+            })()}
             <!-- Cover + Peeking Spinning Vinyl (single tap to open expanded viewer; remembers Front/Back) -->
             <div class="flex items-center gap-4">
               ${(() => {
@@ -15452,6 +16244,96 @@
             </div>
           </div>
 
+          <!-- Shelf | Wantlist Top Switcher -->
+          <div id="shelf-section-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
+            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.shelfSection !== 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="disc-3" class="w-3.5 h-3.5"></i>
+              <span>My Shelf (${state.crateIds.length})</span>
+            </button>
+            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+              <span>Wantlist (${(state.wantlistIds || []).length})</span>
+            </button>
+          </div>
+
+          ${state.shelfSection === 'wantlist' ? (() => {
+            const wIds = (state.wantlistIds || []).filter(id => Boolean(ALBUMS[id]));
+            const storeNames = Array.from(new Set(wIds.map(id => (state.wantlistMeta[id] && state.wantlistMeta[id].storeName) || "").filter(Boolean)));
+            const filteredIds = wIds.filter(id => {
+              const m = state.wantlistMeta[id] || {};
+              if (state.wantlistStoreFilter === "spotted") return Boolean(m.storeName);
+              if (state.wantlistStoreFilter !== "all") return (m.storeName || "") === state.wantlistStoreFilter;
+              return true;
+            });
+            const sessions = Array.isArray(state.storeSessions) ? state.storeSessions.slice(0, 5) : [];
+            return `
+              <div id="wantlist-panel" class="space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" data-wantlist-filter="all" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">All (${wIds.length})</button>
+                    <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">Spotted in Store</button>
+                    ${storeNames.slice(0, 4).map(sn => `
+                      <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
+                    `).join('')}
+                  </div>
+                  ${isDiscogsConnected() ? `
+                    <button type="button" id="import-discogs-wantlist-btn" ${state.wantlistImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
+                      <i data-lucide="${state.wantlistImportBusy ? 'loader-2' : 'download'}" class="w-3 h-3 ${state.wantlistImportBusy ? 'animate-spin' : ''}"></i>
+                      <span>${state.wantlistImportBusy ? 'Importing…' : 'Sync Discogs'}</span>
+                    </button>
+                  ` : ''}
+                </div>
+
+                ${sessions.length > 0 ? `
+                  <div id="digging-sessions-card" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-1.5">
+                    <p class="text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">Recent Digging Sessions</p>
+                    ${sessions.map(s => `
+                      <div class="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-zinc-800/60 last:border-0">
+                        <span class="font-semibold text-zinc-200 truncate">${escapeStoryText(s.storeName || 'Record Store')} <span class="text-zinc-500 font-normal">· ${escapeStoryText(s.dateKey || '')}</span></span>
+                        <span class="text-zinc-400 shrink-0">${(s.scannedIds || []).length} scanned · ${(s.savedIds || []).length} saved · ${(s.boughtIds || []).length} bought</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
+                ${filteredIds.length === 0 ? `
+                  <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
+                    <i data-lucide="bookmark" class="w-8 h-8 text-amber-400 mx-auto"></i>
+                    <p class="text-sm font-semibold text-white">Your Wantlist is empty</p>
+                    <p class="text-xs text-zinc-400 max-w-[250px] mx-auto">Bookmark records while browsing a store to track asking prices, condition, and move them to your Shelf or Discogs later.</p>
+                  </div>
+                ` : `
+                  <div class="space-y-2.5">
+                    ${filteredIds.map(id => {
+                      const a = ALBUMS[id];
+                      const m = state.wantlistMeta[id] || {};
+                      const spottedDate = m.addedAt ? new Date(m.addedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+                      return `
+                        <div class="wantlist-item-card p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center gap-3">
+                          <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(a.title || '')}" data-open-wantlist-album="${a.id}" class="open-wantlist-album-btn w-14 h-14 rounded-xl object-cover shrink-0 border border-white/10 cursor-pointer" />
+                          <div class="min-w-0 flex-1">
+                            <p data-open-wantlist-album="${a.id}" class="open-wantlist-album-btn text-xs font-bold text-white truncate cursor-pointer hover:text-amber-300">${escapeStoryText(a.title || 'Untitled')}</p>
+                            <p class="text-[11px] text-zinc-400 truncate">${escapeStoryText(a.artist || 'Unknown Artist')}${a.year ? ' · ' + escapeStoryText(a.year) : ''}</p>
+                            <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                              ${m.storeName ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-semibold text-emerald-300">${escapeStoryText(m.storeName)}${spottedDate ? ' · ' + spottedDate : ''}</span>` : ''}
+                              ${m.storePrice ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-bold text-amber-300">$${escapeStoryText(m.storePrice)}</span>` : ''}
+                              ${m.condition ? `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-[9.5px] font-semibold text-zinc-300">${escapeStoryText(m.condition)}</span>` : ''}
+                              ${m.discogsSynced ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">Discogs</span>` : ''}
+                            </div>
+                          </div>
+                          <div class="flex flex-col gap-1.5 shrink-0">
+                            <button type="button" data-move-wantlist-shelf="${a.id}" class="move-wantlist-shelf-btn px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-[10.5px] font-bold transition">→ Shelf</button>
+                            <button type="button" data-remove-wantlist="${a.id}" class="remove-wantlist-btn px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-rose-300 text-[10px] font-medium transition">Remove</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              </div>
+            `;
+          })() : `
+
           ${state.crateIds.length > 0 ? `
             <!-- Prominent List | 3D Crate View Switcher -->
             <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
@@ -15800,6 +16682,7 @@
 
             ${state.crateViewMode === 'crate' ? '' : renderShelfListHtml()}
 
+          `}
           `}
         </div>
       `;
@@ -17293,11 +18176,14 @@
         });
       }
 
-      // Live Camera-in-Viewfinder Controls
+      // Live Camera-in-Viewfinder Controls (tap anywhere on live video to capture)
       const liveVfStage = document.getElementById("live-vf-stage");
-      if (liveVfStage && !state.customPhotoUrl) {
+      if (liveVfStage && (state.cameraLive || !state.customPhotoUrl)) {
         liveVfStage.style.cursor = "pointer";
-        liveVfStage.addEventListener("click", () => {
+        liveVfStage.addEventListener("click", (e) => {
+          if (e && e.target && typeof e.target.closest === "function" && e.target.closest("button, #vf-scan-submodes, a, input")) {
+            return;
+          }
           if (state.cameraLive) {
             captureLiveCameraFrame();
           } else if (!state.cameraStarting) {
@@ -18585,6 +19471,175 @@
       if (saveBtn) {
         saveBtn.addEventListener("click", () => toggleCrate(state.selectedAlbumId));
       }
+      const saveWantBtn = document.getElementById("save-wantlist-btn");
+      if (saveWantBtn) {
+        saveWantBtn.addEventListener("click", () => toggleWantlist(state.selectedAlbumId));
+      }
+      const storyBoughtBtn = document.getElementById("story-wantlist-bought-btn");
+      if (storyBoughtBtn) {
+        storyBoughtBtn.addEventListener("click", () => moveWantlistToShelf(state.selectedAlbumId));
+      }
+      const detectStoreBtn = document.getElementById("detect-store-btn");
+      if (detectStoreBtn) {
+        detectStoreBtn.addEventListener("click", () => detectNearbyRecordStore());
+      }
+      const manualStoreBtn = document.getElementById("manual-store-mode-btn");
+      if (manualStoreBtn) {
+        manualStoreBtn.addEventListener("click", () => enableStoreMode({ name: state.storeName || "Local Record Store", address: "" }));
+      }
+      const exitStoreBtn = document.getElementById("exit-store-mode-btn");
+      if (exitStoreBtn) {
+        exitStoreBtn.addEventListener("click", () => disableStoreMode());
+      }
+      const editStoreNameBtn = document.getElementById("edit-store-name-btn");
+      if (editStoreNameBtn) {
+        editStoreNameBtn.addEventListener("click", () => {
+          const next = typeof window.prompt === "function" ? window.prompt("Record store name:", state.storeName || "") : "";
+          if (next && next.trim()) {
+            state.storeName = next.trim().slice(0, 60);
+            render();
+          }
+        });
+      }
+      const autoCapBtn = document.getElementById("camera-autocapture-btn");
+      if (autoCapBtn) {
+        autoCapBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.cameraAutoCapture = !state.cameraAutoCapture;
+          triggerNativeHaptic("selection");
+          showToast(state.cameraAutoCapture ? "Auto-capture ON — hold steady to snap" : "Auto-capture OFF");
+          render();
+        });
+      }
+      const storeStickerInput = document.getElementById("store-sticker-price-input");
+      if (storeStickerInput && state.selectedAlbumId) {
+        storeStickerInput.addEventListener("input", (e) => {
+          const aid = state.selectedAlbumId;
+          state.storePriceDraftById[aid] = e.target.value;
+          if (isInWantlist(aid)) updateWantlistMeta(aid, { storePrice: e.target.value });
+          const verdictEl = document.getElementById("store-price-verdict");
+          const v = getPriceComparisonVerdict(aid, e.target.value);
+          if (verdictEl && v) {
+            verdictEl.textContent = v.label;
+          } else if (!verdictEl && v) {
+            render();
+          }
+        });
+      }
+      const storeCondSelect = document.getElementById("store-condition-select");
+      if (storeCondSelect && state.selectedAlbumId) {
+        storeCondSelect.addEventListener("change", (e) => {
+          const aid = state.selectedAlbumId;
+          state.storeConditionDraftById[aid] = e.target.value;
+          if (isInWantlist(aid)) updateWantlistMeta(aid, { condition: e.target.value });
+        });
+      }
+      const storeRefreshPriceBtn = document.getElementById("store-refresh-price-btn");
+      if (storeRefreshPriceBtn && state.selectedAlbumId && ALBUMS[state.selectedAlbumId]) {
+        storeRefreshPriceBtn.addEventListener("click", () => fetchAlbumLatestPrices(ALBUMS[state.selectedAlbumId], true));
+      }
+      const storeSaveNextBtn = document.getElementById("store-save-and-next-btn");
+      if (storeSaveNextBtn && state.selectedAlbumId) {
+        storeSaveNextBtn.addEventListener("click", () => {
+          toggleWantlist(state.selectedAlbumId, { forceAdd: true });
+          state.activeTab = "scan";
+          state.scanMode = "cover";
+          state.customPhotoUrl = null;
+          state.customPhotoBase64 = null;
+          render();
+          if (isLiveCameraSupported()) startLiveCamera();
+        });
+      }
+      const refineBackBtn = document.getElementById("story-refine-back-btn");
+      if (refineBackBtn && state.selectedAlbumId) {
+        refineBackBtn.addEventListener("click", () => {
+          state.refineSecondShotForId = state.selectedAlbumId;
+          state.activeTab = "scan";
+          state.scanMode = "cover";
+          state.customPhotoUrl = null;
+          state.customPhotoBase64 = null;
+          render();
+          if (isLiveCameraSupported()) startLiveCamera();
+        });
+      }
+      const cancelRefineBtn = document.getElementById("cancel-refine-shot-btn");
+      if (cancelRefineBtn) {
+        cancelRefineBtn.addEventListener("click", () => {
+          state.refineSecondShotForId = null;
+          render();
+        });
+      }
+      const dismissCandBtn = document.getElementById("dismiss-candidates-btn");
+      if (dismissCandBtn) {
+        dismissCandBtn.addEventListener("click", () => {
+          state.scanCandidates = [];
+          render();
+        });
+      }
+      document.querySelectorAll(".pick-candidate-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.pickCandidate);
+          const cand = state.scanCandidates && state.scanCandidates[idx];
+          if (!cand) return;
+          state.scanCandidates = [];
+          state.activeTab = "scan";
+          state.scanMode = "search";
+          const q = [cand.artist, cand.title, cand.catalogNo].filter(Boolean).join(" ");
+          state.manualLookupQuery = q;
+          render();
+          searchCatalogManual(q);
+        });
+      });
+      // Headphone-safe audio guard on Play Full Album in Store Mode
+      const fullAlbumBtn = document.getElementById("open-full-album-stream-btn");
+      if (fullAlbumBtn && state.storeMode && state.storeHeadphonesConnected === false) {
+        fullAlbumBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          state.storeAudioGuardPrompt = { url: fullAlbumBtn.getAttribute("href") || "", label: getServiceConfig().name };
+          render();
+        });
+      }
+      const guardDismissBtn = document.getElementById("store-audio-guard-dismiss");
+      if (guardDismissBtn) {
+        guardDismissBtn.addEventListener("click", () => {
+          state.storeAudioGuardPrompt = null;
+          render();
+        });
+      }
+      // Shelf | Wantlist section switcher & Wantlist actions
+      document.querySelectorAll(".shelf-section-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.shelfSection = btn.dataset.shelfSection === "wantlist" ? "wantlist" : "shelf";
+          render();
+        });
+      });
+      document.querySelectorAll(".wantlist-filter-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.wantlistStoreFilter = btn.dataset.wantlistFilter || "all";
+          render();
+        });
+      });
+      const importWantlistBtn = document.getElementById("import-discogs-wantlist-btn");
+      if (importWantlistBtn) {
+        importWantlistBtn.addEventListener("click", () => importDiscogsWantlist());
+      }
+      document.querySelectorAll(".open-wantlist-album-btn").forEach(el => {
+        el.addEventListener("click", () => {
+          const aid = el.dataset.openWantlistAlbum;
+          if (aid && ALBUMS[aid]) {
+            state.selectedAlbumId = aid;
+            state.activeTab = "story";
+            state.storySection = "pressing";
+            render();
+          }
+        });
+      });
+      document.querySelectorAll(".move-wantlist-shelf-btn").forEach(btn => {
+        btn.addEventListener("click", () => moveWantlistToShelf(btn.dataset.moveWantlistShelf));
+      });
+      document.querySelectorAll(".remove-wantlist-btn").forEach(btn => {
+        btn.addEventListener("click", () => toggleWantlist(btn.dataset.removeWantlist));
+      });
 
       const copyCat = document.getElementById("copy-cat-btn");
       if (copyCat) {

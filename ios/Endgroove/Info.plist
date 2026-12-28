@@ -39,6 +39,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Endgroove uses your location while open to detect when you're in a record store for live price checks, duplicate alerts, and digging logs.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Endgroove uses the camera to scan vinyl records, album covers, labels, and barcodes.</string>
 	<key>NSMicrophoneUsageDescription</key>

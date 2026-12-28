@@ -1,4 +1,6 @@
+import AVFoundation
 import AuthenticationServices
+import CoreLocation
 import SafariServices
 import Security
 import SwiftUI
@@ -80,7 +82,14 @@ struct EndgrooveWebView: UIViewRepresentable {
         coordinator.loadingObservation?.invalidate()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding, CLLocationManagerDelegate {
+        private lazy var locationManager: CLLocationManager = {
+            let mgr = CLLocationManager()
+            mgr.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            mgr.delegate = self
+            return mgr
+        }()
+        private var pendingLocationRequest = false
         var parent: EndgrooveWebView
         private var authSession: ASWebAuthenticationSession?
         weak var webView: WKWebView?
@@ -307,8 +316,106 @@ struct EndgrooveWebView: UIViewRepresentable {
             case "deleteSecret":
                 guard let key = body["key"] as? String, !key.isEmpty else { return }
                 Self.deleteKeychainSecret(key: key)
+            case "requestLocation":
+                DispatchQueue.main.async { [weak self] in
+                    self?.requestCurrentLocation()
+                }
+            case "getAudioRoute":
+                DispatchQueue.main.async { [weak self] in
+                    self?.reportAudioRoute()
+                }
             default:
                 break
+            }
+        }
+
+        // MARK: - CoreLocation & Audio Route (Record Store Mode)
+
+        private func requestCurrentLocation() {
+            pendingLocationRequest = true
+            let status: CLAuthorizationStatus
+            if #available(iOS 14.0, *) {
+                status = locationManager.authorizationStatus
+            } else {
+                status = CLLocationManager.authorizationStatus()
+            }
+            switch status {
+            case .notDetermined:
+                locationManager.requestWhenInUseAuthorization()
+            case .authorizedWhenInUse, .authorizedAlways:
+                locationManager.requestLocation()
+            case .denied, .restricted:
+                pendingLocationRequest = false
+                emitLocationToWeb(payload: ["ok": false, "error": "Location access denied. Enable Location While Using in iOS Settings."])
+            @unknown default:
+                pendingLocationRequest = false
+                emitLocationToWeb(payload: ["ok": false, "error": "Location unavailable."])
+            }
+        }
+
+        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+            guard pendingLocationRequest else { return }
+            let status: CLAuthorizationStatus
+            if #available(iOS 14.0, *) {
+                status = manager.authorizationStatus
+            } else {
+                status = CLLocationManager.authorizationStatus()
+            }
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                manager.requestLocation()
+            } else if status == .denied || status == .restricted {
+                pendingLocationRequest = false
+                emitLocationToWeb(payload: ["ok": false, "error": "Location access denied."])
+            }
+        }
+
+        func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+            pendingLocationRequest = false
+            guard let loc = locations.last else {
+                emitLocationToWeb(payload: ["ok": false, "error": "No location fix returned."])
+                return
+            }
+            emitLocationToWeb(payload: [
+                "ok": true,
+                "lat": loc.coordinate.latitude,
+                "lng": loc.coordinate.longitude,
+                "accuracy": loc.horizontalAccuracy
+            ])
+        }
+
+        func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+            pendingLocationRequest = false
+            emitLocationToWeb(payload: ["ok": false, "error": error.localizedDescription])
+        }
+
+        private func emitLocationToWeb(payload: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript("window.endgrooveNativeLocation && window.endgrooveNativeLocation(\(json));", completionHandler: nil)
+            }
+        }
+
+        private func reportAudioRoute() {
+            let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+            let headphoneTypes: Set<AVAudioSession.Port> = [
+                .headphones,
+                .bluetoothA2DP,
+                .bluetoothHFP,
+                .bluetoothLE,
+                .usbAudio,
+                .airPlay
+            ]
+            let connected = outputs.contains { headphoneTypes.contains($0.portType) }
+            let routeName = outputs.first?.portName ?? "Speaker"
+            let payload: [String: Any] = [
+                "headphonesConnected": connected,
+                "routeName": routeName
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript("window.endgrooveNativeAudioRoute && window.endgrooveNativeAudioRoute(\(json));", completionHandler: nil)
             }
         }
 

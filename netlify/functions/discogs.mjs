@@ -364,6 +364,87 @@ export default async (req) => {
       });
     }
 
+    if (action === "wantlist_add") {
+      if (!authHeader || !username || !releaseId) {
+        return Response.json({ error: "Missing Discogs auth, username, or releaseId" }, { status: 400 });
+      }
+      const u = encodeURIComponent(username);
+      const rid = encodeURIComponent(String(releaseId));
+      const putBody = {};
+      if (body && typeof body.notes === "string" && body.notes.trim()) {
+        putBody.notes = body.notes.trim().slice(0, 250);
+      }
+      const res = await fetch(
+        `https://api.discogs.com/users/${u}/wants/${rid}`,
+        {
+          method: "PUT",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify(putBody)
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return Response.json({ error: data.message || `Discogs wantlist add failed (${res.status})` }, { status: res.status });
+      }
+      return Response.json({ ok: true, id: data.id || Number(releaseId) || releaseId, notes: data.notes || putBody.notes || "" });
+    }
+
+    if (action === "wantlist_remove") {
+      if (!authHeader || !username || !releaseId) {
+        return Response.json({ error: "Missing Discogs auth, username, or releaseId" }, { status: 400 });
+      }
+      const u = encodeURIComponent(username);
+      const rid = encodeURIComponent(String(releaseId));
+      const res = await fetch(
+        `https://api.discogs.com/users/${u}/wants/${rid}`,
+        { method: "DELETE", headers }
+      );
+      if (!res.ok && res.status !== 404) {
+        const data = await res.json().catch(() => ({}));
+        return Response.json({ error: data.message || `Discogs wantlist remove failed (${res.status})` }, { status: res.status });
+      }
+      return Response.json({ ok: true, removed: true });
+    }
+
+    if (action === "wantlist_import") {
+      if (!authHeader || !username) {
+        return Response.json({ error: "Missing Discogs auth or username" }, { status: 400 });
+      }
+      const u = encodeURIComponent(username);
+      const res = await fetch(
+        `https://api.discogs.com/users/${u}/wants?page=${Number(page) || 1}&per_page=${Math.min(Number(perPage) || 100, 100)}&sort=added&sort_order=desc`,
+        { headers }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return Response.json({ error: data.message || `Discogs wantlist import failed (${res.status})` }, { status: res.status });
+      }
+      const wants = Array.isArray(data.wants) ? data.wants : [];
+      const items = wants.map((w) => {
+        const info = w.basic_information || {};
+        const artists = Array.isArray(info.artists) ? info.artists.map((a) => String(a.name || "").replace(/\s*\(\d+\)$/, "")).filter(Boolean).join(", ") : "Unknown Artist";
+        const labels = Array.isArray(info.labels) && info.labels[0] ? info.labels[0] : {};
+        return {
+          id: `discogs-${w.id}`,
+          releaseId: w.id,
+          title: info.title || "Untitled",
+          artist: artists,
+          year: info.year ? String(info.year) : "",
+          label: labels.name || "",
+          catalogNo: labels.catno || "",
+          genre: (Array.isArray(info.genres) && info.genres[0]) || (Array.isArray(info.styles) && info.styles[0]) || "Vinyl",
+          coverUrl: info.cover_image || info.thumb || "",
+          notes: w.notes || "",
+          dateAdded: w.date_added || ""
+        };
+      });
+      return Response.json({
+        ok: true,
+        items,
+        pagination: data.pagination || { page: 1, pages: 1, items: items.length }
+      });
+    }
+
     if (action === "suggest") {
       const field = String(body.field || "query").toLowerCase();
       const q = String(body.query || "").trim();

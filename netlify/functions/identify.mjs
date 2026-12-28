@@ -89,7 +89,7 @@ function parseGeminiJson(rawText) {
   }
 }
 
-async function callUserProviderJson({ provider, apiKey, model = "", baseUrl = "", prompt = "", imageBase64 = "", mimeType = "image/jpeg", storyMode = false }) {
+async function callUserProviderJson({ provider, apiKey, model = "", baseUrl = "", prompt = "", imageBase64 = "", mimeType = "image/jpeg", secondaryImageBase64 = "", secondaryMimeType = "image/jpeg", storyMode = false }) {
   const cleanProvider = String(provider || "").trim().toLowerCase();
   const cleanKey = String(apiKey || "").trim();
   if (!cleanKey) return { ok: false, error: "Missing user AI API key", status: 400 };
@@ -104,6 +104,12 @@ async function callUserProviderJson({ provider, apiKey, model = "", baseUrl = ""
         content.push({
           type: "image",
           source: { type: "base64", media_type: mimeType || "image/jpeg", data: imageBase64 }
+        });
+      }
+      if (secondaryImageBase64) {
+        content.push({
+          type: "image",
+          source: { type: "base64", media_type: secondaryMimeType || "image/jpeg", data: secondaryImageBase64 }
         });
       }
       content.push({ type: "text", text: prompt });
@@ -146,7 +152,8 @@ async function callUserProviderJson({ provider, apiKey, model = "", baseUrl = ""
       const userContent = imageBase64
         ? [
             { type: "text", text: prompt },
-            { type: "image_url", image_url: { url: `data:${mimeType || "image/jpeg"};base64,${imageBase64}` } }
+            { type: "image_url", image_url: { url: `data:${mimeType || "image/jpeg"};base64,${imageBase64}` } },
+            ...(secondaryImageBase64 ? [{ type: "image_url", image_url: { url: `data:${secondaryMimeType || "image/jpeg"};base64,${secondaryImageBase64}` } }] : [])
           ]
         : prompt;
       const res = await fetch(endpoint, {
@@ -643,6 +650,8 @@ export default async (req) => {
     imageBase64,
     audioBase64,
     mimeType = "image/jpeg",
+    secondaryImageBase64 = "",
+    secondaryMimeType = "image/jpeg",
     scanMode = "cover",
     language = "en",
     artist: reqArtist,
@@ -741,6 +750,10 @@ export default async (req) => {
   "artist": "string",
   "title": "string",
   "trackTitle": "string (only for audio/sound recognition, else empty)",
+  "sideDetected": "front | back | label | barcode",
+  "barcodeDetected": "digits only if visible, else empty",
+  "confidence": "high | medium | low",
+  "candidates": [{"artist": "string", "title": "string", "year": "YYYY", "label": "string", "catalogNo": "string", "reason": "short note"}],
   "year": "YYYY",
   "label": "string",
   "catalogNo": "string",
@@ -783,9 +796,11 @@ CRITICAL: If the audio is silence, noise, speech without recognizable music, or 
 Write descriptive fields in language "${describeLanguage(language)}". Keep artist, album, and track titles canonical.
 ${fastScanSchemaSpec}`
       : `You are Endgroove, an expert vinyl record archivist and discographer.
-Analyze this photograph of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve or cover art")}).
-Identify the exact album and pressing details ONLY if you can genuinely recognize the release from this photo.
-CRITICAL: If the photo is blurry, dark, obstructed, does not clearly show a vinyl record/sleeve/label/barcode, or you cannot confidently identify the exact artist and album title, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
+Analyze ${secondaryImageBase64 ? "these two photographs (front + back/label/barcode)" : "this photograph"} of a vinyl record (${scanMode === "pressing" ? "center label or deadwax/runout matrix" : (scanMode === "barcode" ? "printed UPC/EAN barcode and nearby sleeve markings" : "album sleeve — either FRONT cover artwork or BACK cover with tracklist, credits, catalog number, label logos, and barcode")}).
+Be thorough: inspect ALL visible clues including cover artwork, spine/corner catalog numbers, record label logos, tracklists on back covers, copyright/phonographic (℗/©) lines, matrix/runout etchings, and UPC/EAN barcodes. Back covers with tracklists and catalog numbers are often MORE reliable than front covers for identifying the exact pressing.
+Identify the exact album and pressing details ONLY if you can genuinely recognize the release from the photo(s).
+If confidence is "medium" (e.g., partial glare, multiple similar pressings, or partially obscured text), still provide your best match AND populate "candidates" with up to 3 plausible releases so the user can confirm without retaking.
+CRITICAL: If the photo is completely blurry, dark, obstructed, does not show a vinyl record/sleeve/label/barcode, or you have zero reliable clues, DO NOT guess and DO NOT substitute a famous classic album. Instead return ONLY: {"notFound": true, "reason": "brief explanation"}.
 Be concise and fast. Write descriptive fields in language "${describeLanguage(language)}".
 Keep artist name, album title, and catalog numbers in their canonical original form.
 ${fastScanSchemaSpec}`);
@@ -804,6 +819,9 @@ ${fastScanSchemaSpec}`);
     parts.push({ inline_data: { mime_type: cleanAudioMime, data: audioBase64 } });
   } else if (!isStoryOnly) {
     parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
+    if (secondaryImageBase64) {
+      parts.push({ inline_data: { mime_type: secondaryMimeType || "image/jpeg", data: secondaryImageBase64 } });
+    }
   }
 
   try {
@@ -851,6 +869,8 @@ ${fastScanSchemaSpec}`);
         prompt,
         imageBase64: isStoryOnly ? "" : imageBase64,
         mimeType,
+        secondaryImageBase64: isStoryOnly ? "" : secondaryImageBase64,
+        secondaryMimeType,
         storyMode: isStoryOnly
       });
       if (gemResult.ok) {
@@ -1040,11 +1060,28 @@ ${fastScanSchemaSpec}`);
       storySource: recognitionSource || `gemini:${gemResult.model}`
     };
 
+    const rawCandidates = Array.isArray(info.candidates) ? info.candidates : [];
+    const candidates = rawCandidates
+      .filter((c) => c && c.artist && c.title)
+      .slice(0, 3)
+      .map((c) => ({
+        artist: String(c.artist).trim(),
+        title: String(c.title).trim(),
+        year: String(c.year || "").trim(),
+        label: String(c.label || "").trim(),
+        catalogNo: String(c.catalogNo || "").trim(),
+        reason: String(c.reason || "").trim()
+      }));
+
     return Response.json({
       ok: true,
       storySource: recognitionSource || `gemini:${gemResult.model}`,
       recognitionSource: recognitionSource || `gemini:${gemResult.model}`,
       recognizedTrack: recognizedTrack || "",
+      sideDetected: String(info.sideDetected || "").trim().toLowerCase() || (scanMode === "pressing" ? "label" : (scanMode === "barcode" ? "barcode" : "front")),
+      barcodeDetected: String(info.barcodeDetected || "").replace(/[^0-9]/g, ""),
+      confidence: String(info.confidence || "high").trim().toLowerCase(),
+      candidates,
       model: gemResult.model,
       album
     });
