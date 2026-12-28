@@ -90,6 +90,11 @@ struct EndgrooveWebView: UIViewRepresentable {
             return mgr
         }()
         private var pendingLocationRequest = false
+        private let hapticLight = UIImpactFeedbackGenerator(style: .light)
+        private let hapticMedium = UIImpactFeedbackGenerator(style: .medium)
+        private let hapticHeavy = UIImpactFeedbackGenerator(style: .heavy)
+        private let hapticSelection = UISelectionFeedbackGenerator()
+        private let hapticNotification = UINotificationFeedbackGenerator()
         var parent: EndgrooveWebView
         private var authSession: ASWebAuthenticationSession?
         weak var webView: WKWebView?
@@ -263,24 +268,51 @@ struct EndgrooveWebView: UIViewRepresentable {
                 let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
                 try? data.write(to: tmpURL)
                 presentActivitySheet(items: [tmpURL])
+            case "prepareHaptic":
+                DispatchQueue.main.async { [weak self] in
+                    self?.hapticLight.prepare()
+                    self?.hapticMedium.prepare()
+                    self?.hapticSelection.prepare()
+                    self?.hapticNotification.prepare()
+                }
             case "haptic":
                 let style = (body["style"] as? String ?? "light").lowercased()
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
                     switch style {
                     case "success":
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        self.hapticNotification.prepare()
+                        self.hapticNotification.notificationOccurred(.success)
                     case "warning":
-                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        self.hapticNotification.prepare()
+                        self.hapticNotification.notificationOccurred(.warning)
                     case "error":
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                        self.hapticNotification.prepare()
+                        self.hapticNotification.notificationOccurred(.error)
                     case "selection":
-                        UISelectionFeedbackGenerator().selectionChanged()
+                        self.hapticSelection.prepare()
+                        self.hapticSelection.selectionChanged()
                     case "medium":
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        self.hapticMedium.prepare()
+                        if #available(iOS 13.0, *) {
+                            self.hapticMedium.impactOccurred(intensity: 1.0)
+                        } else {
+                            self.hapticMedium.impactOccurred()
+                        }
                     case "heavy":
-                        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                        self.hapticHeavy.prepare()
+                        if #available(iOS 13.0, *) {
+                            self.hapticHeavy.impactOccurred(intensity: 1.0)
+                        } else {
+                            self.hapticHeavy.impactOccurred()
+                        }
                     default:
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        self.hapticLight.prepare()
+                        if #available(iOS 13.0, *) {
+                            self.hapticLight.impactOccurred(intensity: 1.0)
+                        } else {
+                            self.hapticLight.impactOccurred()
+                        }
                     }
                 }
             case "updateWidget":
@@ -485,6 +517,11 @@ struct EndgrooveWebView: UIViewRepresentable {
                 var items = comps.queryItems ?? []
                 if !items.contains(where: { $0.name == "ios_oauth" }) {
                     items.append(URLQueryItem(name: "ios_oauth", value: "1"))
+                }
+                if comps.path.lowercased().hasPrefix("/.netlify/identity/authorize"),
+                   !items.contains(where: { $0.name == "redirect_to" }),
+                   let scheme = comps.scheme, let host = comps.host {
+                    items.append(URLQueryItem(name: "redirect_to", value: "\(scheme)://\(host)/?ios_oauth=1"))
                 }
                 comps.queryItems = items
                 if let updated = comps.url {

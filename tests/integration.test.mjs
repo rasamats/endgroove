@@ -8031,8 +8031,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.54", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.54-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.55", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.55-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8059,7 +8059,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.54"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.55"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8178,8 +8178,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.54"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "54"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.55"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "55"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8442,115 +8442,85 @@ test("135. iOS includes PrivacyInfo.xcprivacy, ExportOptions.plist, TestFlight C
   assert.ok(doc.includes("group.app.endgroove.ios"));
 });
 
-test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) while keeping free Wikipedia stories and Discogs search", async () => {
-  const { default: identifyHandler } = await import("../netlify/functions/identify.mjs");
-  const { default: chatHandler } = await import("../netlify/functions/chat.mjs");
-
+test("136. Free Tier grants 15 monthly AI scans on iOS & Web, blocks scan #16 with HTTP 402, and keeps BYOK & Wikipedia/Discogs free", async () => {
+  const { handleIdentifyRequest, FREE_MONTHLY_AI_SCANS, resetQuotaMemoryForTests } = await import("../netlify/functions/identify.mjs");
+  resetQuotaMemoryForTests();
   const origGemKey = process.env.GEMINI_API_KEY;
   const origAudd = process.env.AUDD_API_TOKEN;
   const origFetch = global.fetch;
-  process.env.GEMINI_API_KEY = "SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS";
+  process.env.GEMINI_API_KEY = "SERVER_FREE_TIER_KEY";
   delete process.env.AUDD_API_TOKEN;
 
-  const calledUrls = [];
-  global.fetch = async (url, opts) => {
+  const memMap = new Map();
+  const mockQuotaStore = {
+    async get(k) { return memMap.has(k) ? memMap.get(k) : null; },
+    async setJSON(k, v) { memMap.set(k, v); }
+  };
+
+  global.fetch = async (url) => {
     const u = String(url);
-    calledUrls.push(u);
-    if (u.includes("wikipedia.org/w/api.php") && u.includes("list=search")) {
-      return new Response(JSON.stringify({
-        query: { search: [{ title: "Kind of Blue", snippet: "Kind of Blue is a studio album by Miles Davis." }] }
-      }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }
-    if (u.includes("wikipedia.org/w/api.php") && u.includes("prop=extracts")) {
-      return new Response(JSON.stringify({
-        query: {
-          pages: {
-            "999": {
-              title: "Kind of Blue",
-              fullurl: "https://en.wikipedia.org/wiki/Kind_of_Blue",
-              extract: "Kind of Blue is a studio album by American jazz trumpeter Miles Davis, recorded in March and April 1959 at Columbia's 30th Street Studio in New York City and released on August 17, 1959."
-            }
-          }
-        }
-      }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }
-    if (u.includes("itunes.apple.com")) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }
-    if (u.includes("api.discogs.com")) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }
     if (u.includes("generativelanguage.googleapis.com")) {
       return new Response(JSON.stringify({
         candidates: [{ content: { parts: [{ text: JSON.stringify({ artist: "Miles Davis", title: "Kind of Blue", year: "1959" }) }] } }]
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
+    if (u.includes("itunes.apple.com") || u.includes("api.discogs.com")) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     return new Response("{}", { status: 200 });
   };
 
   try {
-    // 1. iOS photo scan without user key must NOT use server GEMINI_API_KEY
-    const iosPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+    const clientQuotaId = "ios_free_tier_tester";
+    // 1. iOS Free Tier scan #1 succeeds using server key and decrements remaining to 14
+    const scan1 = await handleIdentifyRequest(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
-      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", requireUserAiKey: true })
-    }));
-    const iosPhotoJson = await iosPhotoRes.json();
-    assert.equal(iosPhotoRes.status, 401);
-    assert.equal(iosPhotoJson.needsApiKey, true);
-    assert.equal(iosPhotoJson.byokRequired, true);
-    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.55" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", clientQuotaId })
+    }), { quotaStore: mockQuotaStore });
+    const scan1Json = await scan1.json();
+    assert.equal(scan1.status, 200);
+    assert.equal(scan1Json.ok, true);
+    assert.equal(scan1Json.quota.tier, "free");
+    assert.equal(scan1Json.quota.used, 1);
+    assert.equal(scan1Json.quota.remaining, FREE_MONTHLY_AI_SCANS - 1);
 
-    // 2. iOS story request without user key falls back cleanly to free Wikipedia + Discogs without touching server Gemini key
-    calledUrls.length = 0;
-    const iosStoryRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
-      body: JSON.stringify({ action: "story", artist: "Miles Davis", title: "Kind of Blue", clientPlatform: "ios", requireUserAiKey: true })
-    }));
-    const iosStoryJson = await iosStoryRes.json();
-    assert.equal(iosStoryRes.status, 200);
-    assert.equal(iosStoryJson.ok, true);
-    assert.equal(calledUrls.some(u => u.includes("generativelanguage.googleapis.com")), false, "iOS story without user key must not call Gemini");
+    // 2. Simulate exhausted 15/15 quota -> scan #16 returns HTTP 402 quotaExceeded
+    const monthKey = `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`;
+    await mockQuotaStore.setJSON(`quota:${monthKey}:client:${clientQuotaId}`, { used: FREE_MONTHLY_AI_SCANS, updatedAt: Date.now() });
 
-    // 3. iOS photo scan WITH user's own Gemini key succeeds using the user's key
-    calledUrls.length = 0;
-    const iosUserKeyRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+    const scan16 = await handleIdentifyRequest(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
-      body: JSON.stringify({
-        imageBase64: "AAAA",
-        mimeType: "image/jpeg",
-        clientPlatform: "ios",
-        requireUserAiKey: true,
-        aiProvider: "gemini",
-        aiApiKey: "USER_OWN_GEMINI_KEY_123"
-      })
-    }));
-    assert.equal(iosUserKeyRes.status, 200);
-    assert.equal(calledUrls.some(u => u.includes("USER_OWN_GEMINI_KEY_123")), true);
-    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), false);
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.55" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", clientQuotaId })
+    }), { quotaStore: mockQuotaStore });
+    const scan16Json = await scan16.json();
+    assert.equal(scan16.status, 402);
+    assert.equal(scan16Json.quotaExceeded, true);
+    assert.equal(scan16Json.quota.remaining, 0);
 
-    // 4. iOS Record Chat without user key refuses server fallback
-    const iosChatRes = await chatHandler(new Request("https://endgroove.netlify.app/.netlify/functions/chat", {
+    // 3. Adding own API key (BYOK) bypasses quota immediately and returns unlimited tier
+    const byokRes = await handleIdentifyRequest(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.40" },
-      body: JSON.stringify({ provider: "gemini", messages: [{ role: "user", text: "Recommend jazz LPs" }], clientPlatform: "ios", requireUserAiKey: true })
-    }));
-    const iosChatJson = await iosChatRes.json();
-    assert.equal(iosChatRes.status, 400);
-    assert.equal(iosChatJson.needsApiKey, true);
-    assert.equal(iosChatJson.byokRequired, true);
+      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 EndgrooveiOS/0.1.55" },
+      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", clientPlatform: "ios", clientQuotaId, aiProvider: "gemini", aiApiKey: "USER_OWN_KEY" })
+    }), { quotaStore: mockQuotaStore });
+    const byokJson = await byokRes.json();
+    assert.equal(byokRes.status, 200);
+    assert.equal(byokJson.ok, true);
+    assert.equal(byokJson.quota.tier, "byok");
+    assert.equal(byokJson.quota.unlimited, true);
 
-    // 5. Web (non-iOS) still uses server GEMINI_API_KEY fallback
-    calledUrls.length = 0;
-    const webPhotoRes = await identifyHandler(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
+    // 4. action: "quota" reports remaining count without consuming a scan
+    const qRes = await handleIdentifyRequest(new Request("https://endgroove.netlify.app/.netlify/functions/identify", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 Safari/605.1.15" },
-      body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg" })
-    }));
-    assert.equal(webPhotoRes.status, 200);
-    assert.equal(calledUrls.some(u => u.includes("SERVER_SECRET_KEY_DO_NOT_USE_ON_IOS")), true);
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "quota", clientQuotaId })
+    }), { quotaStore: mockQuotaStore });
+    const qJson = await qRes.json();
+    assert.equal(qRes.status, 200);
+    assert.equal(qJson.quota.used, FREE_MONTHLY_AI_SCANS);
+    assert.equal(qJson.quota.remaining, 0);
   } finally {
     global.fetch = origFetch;
     if (origGemKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -8558,19 +8528,7 @@ test("136. iOS app enforces user AI keys (no server GEMINI_API_KEY fallback) whi
     if (origAudd === undefined) delete process.env.AUDD_API_TOKEN;
     else process.env.AUDD_API_TOKEN = origAudd;
   }
-
-  // 6. Client helpers in index.html detect iOS and attach clientPlatform + requireUserAiKey
-  const { evalInApp } = createClientHarness();
-  const webPayload = evalInApp("getUserAiPayload()");
-  assert.equal(webPayload.clientPlatform, undefined);
-  evalInApp('window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage() {} } } };');
-  assert.equal(evalInApp("isNativeIOSApp()"), true);
-  const iosPayload = evalInApp("getUserAiPayload()");
-  assert.equal(iosPayload.clientPlatform, "ios");
-  assert.equal(iosPayload.requireUserAiKey, true);
-  assert.ok(INDEX_HTML.includes("open-settings-ai-key-btn"));
 });
-
 test("137. UX Styles are temporarily disabled in Settings Appearance and reset saved styles back to Classic", () => {
   const { evalInApp, elements, storage } = createClientHarness({
     initialStorage: { endgroove_ux_style_v1: "linn" }
@@ -9130,4 +9088,175 @@ test("149. Record Store Mode shows Already Own It banner, sticker price verdict,
   assert.ok(html.includes('id="store-mode-result-card"'), "Must show Record Store Mode price check card");
   assert.ok(html.includes("Great deal"), "Sticker $30 vs $40 median must show Great deal verdict");
   assert.ok(html.includes('id="store-save-and-next-btn"'), "Must show 1-tap Wantlist & Scan Next button");
+});
+
+
+// ============================================================================
+// 150. Plan & AI Key Modal + Settings Plan Card
+// ============================================================================
+test("150. Settings displays Plan & AI Scans card and Plan Modal lets users switch to BYOK unlimited", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    state.activeTab = "settings";
+    state.planQuota = { tier: "free", used: 12, limit: 15, remaining: 3, unlimited: false };
+    render();
+    const settingsHtml = document.getElementById("app-viewport").innerHTML;
+    openPlanModal("quota");
+    const modalHtml = document.getElementById("app-viewport").innerHTML;
+    closePlanModal();
+    return {
+      hasPlanCard: settingsHtml.includes('id="settings-plan-card"') && settingsHtml.includes("3/15 AI scans left"),
+      hasRunTourBtn: settingsHtml.includes('id="settings-run-tour-btn"'),
+      modalShowsPro: modalHtml.includes("Endgroove Pro") && modalHtml.includes("$2.99/mo"),
+      modalShowsByok: modalHtml.includes('id="plan-byok-form"') && modalHtml.includes("Bring Your Own Free Key")
+    };
+  })()`);
+  assert.equal(res.hasPlanCard, true);
+  assert.equal(res.hasRunTourBtn, true);
+  assert.equal(res.modalShowsPro, true);
+  assert.equal(res.modalShowsByok, true);
+});
+
+// ============================================================================
+// 151. 5-Step Re-Runnable Guided Tour Walkthrough
+// ============================================================================
+test("151. Guided Tour walks through 5 steps, saves completion, and can be re-run anytime", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const autoOpened = maybeAutoOpenGuidedTour(true);
+    render();
+    const s0 = document.getElementById("app-viewport").innerHTML;
+    openGuidedTour(1);
+    const s1 = document.getElementById("app-viewport").innerHTML;
+    openGuidedTour(2);
+    const s2 = document.getElementById("app-viewport").innerHTML;
+    openGuidedTour(3);
+    const s3 = document.getElementById("app-viewport").innerHTML;
+    openGuidedTour(4);
+    const s4 = document.getElementById("app-viewport").innerHTML;
+    closeGuidedTour(true);
+    const autoSecond = maybeAutoOpenGuidedTour(true);
+    return {
+      autoOpened,
+      step0Ok: s0.includes("Welcome to Endgroove") && s0.includes("15 Free AI Scans"),
+      step1Ok: s1.includes("Connect Discogs"),
+      step2Ok: s2.includes("Choose Your Streaming Service") && s2.includes("Spotify"),
+      step3Ok: s3.includes("Record Store Mode"),
+      step4Ok: s4.includes("Ready to Spin"),
+      autoSecond
+    };
+  })()`);
+  assert.equal(res.autoOpened, true);
+  assert.equal(res.step0Ok, true);
+  assert.equal(res.step1Ok, true);
+  assert.equal(res.step2Ok, true);
+  assert.equal(res.step3Ok, true);
+  assert.equal(res.step4Ok, true);
+  assert.equal(res.autoSecond, false, "Once completed, tour should not auto-open again unless user clicks Run Guided Tour");
+});
+
+// ============================================================================
+// 152. Real Round Deadwax / Barcode Quality Lock & Instant Motion Reset
+// ============================================================================
+test("152. analyzeCanvasFrameQuality requires real round deadwax/barcode geometry and clears immediately on motion", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const w = 96, h = 96;
+    function makeCtx(fillFn) {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const v = fillFn(x, y);
+          const idx = (y * w + x) * 4;
+          data[idx] = data[idx + 1] = data[idx + 2] = v;
+          data[idx + 3] = 255;
+        }
+      }
+      return { getImageData: () => ({ data }) };
+    }
+    const noiseCtx = makeCtx((x, y) => ((x + y) % 2 === 0 ? 150 : 90));
+    const qNoisePressing = analyzeCanvasFrameQuality(noiseCtx, w, h, "pressing");
+
+    const deadwaxCtx = makeCtx((x, y) => {
+      const r = Math.hypot(x - 48, y - 48);
+      if (r <= 19) return ((x * 3 + y) % 4 === 0) ? 210 : 170;
+      return ((x + y * 2) % 3 === 0) ? 75 : 45;
+    });
+    const qDeadwax = analyzeCanvasFrameQuality(deadwaxCtx, w, h, "pressing");
+
+    const shiftedCtx = makeCtx((x, y) => ((x > 48) ? 200 : 40));
+    const qMoving = analyzeCanvasFrameQuality(shiftedCtx, w, h, "pressing", { prevGray: qDeadwax.gray });
+
+    const horizCtx = makeCtx((x, y) => (y % 4 < 2 ? 210 : 40));
+    const qHorizBarcode = analyzeCanvasFrameQuality(horizCtx, w, h, "barcode");
+    const vertCtx = makeCtx((x, y) => (x % 4 < 2 ? 210 : 40));
+    const qVertBarcode = analyzeCanvasFrameQuality(vertCtx, w, h, "barcode");
+
+    return {
+      noisePressingLocked: qNoisePressing.locked,
+      deadwaxLocked: qDeadwax.locked,
+      movingLocked: qMoving.locked,
+      movingStatus: qMoving.status,
+      horizBarcodeLocked: qHorizBarcode.locked,
+      vertBarcodeLocked: qVertBarcode.locked
+    };
+  })()`);
+  assert.equal(res.noisePressingLocked, false, "Checkerboard noise without round label must NOT lock in pressing mode");
+  assert.equal(res.deadwaxLocked, true, "Concentric bright label + dark deadwax ring should lock in pressing mode");
+  assert.equal(res.movingLocked, false, "Camera movement must immediately clear lock state");
+  assert.equal(res.movingStatus, "moving");
+  assert.equal(res.horizBarcodeLocked, false, "Horizontal lines must NOT lock in barcode mode");
+  assert.equal(res.vertBarcodeLocked, true, "Crisp vertical barcode stripes should lock in barcode mode");
+});
+
+// ============================================================================
+// 153. iOS OAuth Safari-Control Bounce, Prepared Haptics, & Case-Insensitive Discogs Key Sync
+// ============================================================================
+test("153. iOS OAuth bounces ?ios_oauth=1 to endgroove://auth, Swift retains/prepares haptics, and auth.mjs normalizes accountId case", async () => {
+  const { evalInApp } = createClientHarness();
+  const bounceUrl = evalInApp(`(() => {
+    let redirected = "";
+    const fakeLoc = {
+      search: "?ios_oauth=1",
+      hash: "#access_token=abc123&token_type=bearer",
+      replace(u) { redirected = u; }
+    };
+    handleIosOAuthBounce(fakeLoc);
+    return redirected;
+  })()`);
+  assert.equal(bounceUrl, "endgroove://auth#access_token=abc123&token_type=bearer");
+
+  const wvSwift = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
+  assert.ok(wvSwift.includes("private let hapticMedium = UIImpactFeedbackGenerator"), "Swift must retain persistent haptic generators");
+  assert.ok(wvSwift.includes('case "prepareHaptic"'), "Swift must support prepareHaptic bridge action");
+  assert.ok(wvSwift.includes("ios_oauth=1"), "Swift startOAuthSession must pass redirect_to=?ios_oauth=1 for Netlify Identity");
+
+  const appSwift = fs.readFileSync("ios/Endgroove/EndgrooveApp.swift", "utf8");
+  assert.ok(appSwift.includes("ios_oauth"), "EndgrooveApp must strip ios_oauth query param on deep-link return");
+
+  const { handleAuthRequest, signToken } = await import("../netlify/functions/auth.mjs");
+  const mockStoreData = new Map();
+  const mockStore = {
+    async get(k) { return mockStoreData.has(k) ? mockStoreData.get(k) : null; },
+    async setJSON(k, v) { mockStoreData.set(k, v); },
+    async delete(k) { mockStoreData.delete(k); }
+  };
+  const upperTok = signToken({ sub: "User@Example.COM", email: "User@Example.COM", handle: "user" });
+  const lowerTok = signToken({ sub: "user@example.com", email: "user@example.com", handle: "user" });
+
+  const saveRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${upperTok}` },
+    body: JSON.stringify({ action: "savediscogscreds", discogsToken: "PAT_SECRET_123", discogsUsername: "emilvinyl" })
+  }), { store: mockStore });
+  assert.equal(saveRes.status, 200);
+
+  const getRes = await handleAuthRequest(new Request("https://endgroove.netlify.app/.netlify/functions/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${lowerTok}` },
+    body: JSON.stringify({ action: "getapikeys" })
+  }), { store: mockStore });
+  const getJson = await getRes.json();
+  assert.equal(getRes.status, 200);
+  assert.equal(getJson.apiKeys.discogs.token, "PAT_SECRET_123", "Discogs PAT must persist regardless of accountId casing");
 });

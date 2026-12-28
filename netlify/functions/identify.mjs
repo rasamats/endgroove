@@ -1,4 +1,117 @@
 import crypto from "node:crypto";
+import { openScopedBlobStore } from "./lib/blob-store.mjs";
+import { verifyToken } from "./auth.mjs";
+
+export const FREE_MONTHLY_AI_SCANS = 15;
+const _memoryQuotaStore = new Map();
+
+export function resetQuotaMemoryForTests() {
+  _memoryQuotaStore.clear();
+}
+
+function getQuotaMonthKey(now = new Date()) {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function getQuotaResetDate(now = new Date()) {
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return nextMonth.toISOString().slice(0, 10);
+}
+
+async function openQuotaStore(reqUrl, injectedStore = null) {
+  if (injectedStore) return injectedStore;
+  try {
+    const store = await openScopedBlobStore("endgroove-quotas", reqUrl);
+    if (store && typeof store.get === "function" && typeof store.setJSON === "function") {
+      return store;
+    }
+  } catch {}
+  return {
+    async get(key) {
+      return _memoryQuotaStore.has(key) ? _memoryQuotaStore.get(key) : null;
+    },
+    async setJSON(key, val) {
+      _memoryQuotaStore.set(key, val);
+    }
+  };
+}
+
+function resolveQuotaSubject(req, body) {
+  const rawAuth = String(body?.authToken || req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (rawAuth) {
+    const verified = verifyToken(rawAuth);
+    if (verified && verified.sub) {
+      return `acct:${String(verified.sub).trim().toLowerCase()}`;
+    }
+  }
+  const clientId = String(body?.clientQuotaId || req.headers.get("x-endgroove-client-id") || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 80);
+  if (clientId) return `client:${clientId}`;
+  const fwd = String(req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  if (fwd) {
+    const h = crypto.createHash("sha256").update(fwd).digest("hex").slice(0, 16);
+    return `ip:${h}`;
+  }
+  return "anon:default";
+}
+
+function isProAccount(subject, body) {
+  if (String(body?.subscriptionTier || "").trim().toLowerCase() === "pro") return true;
+  const allowlist = String(process.env.ENDGROOVE_PRO_ACCOUNTS || "")
+    .split(",")
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (!allowlist.length) return false;
+  const cleanSub = subject.replace(/^acct:/, "").toLowerCase();
+  return allowlist.includes(cleanSub);
+}
+
+async function readQuotaRecord(store, blobKey) {
+  try {
+    const rec = await store.get(blobKey, { type: "json" });
+    if (rec && typeof rec === "object") return rec;
+  } catch {
+    if (_memoryQuotaStore.has(blobKey)) return _memoryQuotaStore.get(blobKey);
+  }
+  return { used: 0, updatedAt: 0 };
+}
+
+async function writeQuotaRecord(store, blobKey, rec) {
+  try {
+    await store.setJSON(blobKey, rec);
+  } catch {
+    _memoryQuotaStore.set(blobKey, rec);
+  }
+}
+
+function buildQuotaPayload({ tier, used, limit, month, resetDate }) {
+  const safeUsed = Math.max(0, Number(used) || 0);
+  if (tier === "byok" || tier === "pro") {
+    return {
+      tier,
+      used: safeUsed,
+      limit: null,
+      remaining: null,
+      unlimited: true,
+      month,
+      resetDate
+    };
+  }
+  const safeLimit = Number(limit) || FREE_MONTHLY_AI_SCANS;
+  return {
+    tier: "free",
+    used: safeUsed,
+    limit: safeLimit,
+    remaining: Math.max(0, safeLimit - safeUsed),
+    unlimited: false,
+    month,
+    resetDate
+  };
+}
 
 const USER_AGENT = "EndgrooveApp/1.0 (+https://endgroove.netlify.app)";
 
@@ -633,7 +746,7 @@ function buildFallbackStoryAlbum({
   };
 }
 
-export default async (req) => {
+export async function handleIdentifyRequest(req, options = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -646,7 +759,7 @@ export default async (req) => {
   }
 
   const {
-    action = "identify", // 'identify' | 'scan' | 'story' | 'sound'
+    action = "identify", // 'identify' | 'scan' | 'story' | 'sound' | 'quota'
     imageBase64,
     audioBase64,
     mimeType = "image/jpeg",
@@ -673,6 +786,34 @@ export default async (req) => {
     baseUrl
   } = body || {};
 
+  const userProvider = String(aiProvider || provider || "").trim().toLowerCase();
+  const userApiKey = String(aiApiKey || apiKey || "").trim();
+  const userModel = String(aiModel || model || "").trim();
+  const userBaseUrl = String(aiBaseUrl || baseUrl || "").trim();
+  const hasUserNonGeminiKey = Boolean(userApiKey && (userProvider === "openai" || userProvider === "anthropic" || userProvider === "custom"));
+  const userGeminiKey = (userProvider === "gemini" && userApiKey) ? userApiKey : "";
+  const hasUserAiKey = Boolean(userGeminiKey || hasUserNonGeminiKey);
+
+  const monthKey = getQuotaMonthKey();
+  const resetDate = getQuotaResetDate();
+  const quotaSubject = resolveQuotaSubject(req, body);
+  const quotaBlobKey = `quota:${monthKey}:${quotaSubject}`;
+  const quotaStore = await openQuotaStore(req.url, options.quotaStore || null);
+  const quotaRecord = await readQuotaRecord(quotaStore, quotaBlobKey);
+  const proFlag = isProAccount(quotaSubject, body) || quotaRecord.tier === "pro";
+  const effectiveTier = hasUserAiKey ? "byok" : (proFlag ? "pro" : "free");
+  let currentQuota = buildQuotaPayload({
+    tier: effectiveTier,
+    used: quotaRecord.used || 0,
+    limit: FREE_MONTHLY_AI_SCANS,
+    month: monthKey,
+    resetDate
+  });
+
+  if (action === "quota") {
+    return Response.json({ ok: true, quota: currentQuota });
+  }
+
   const isStoryOnly = action === "story";
   const isSoundScan = action === "sound";
   if (!isStoryOnly && !isSoundScan && !imageBase64) {
@@ -685,29 +826,36 @@ export default async (req) => {
     return Response.json({ ok: false, error: "Missing artist or title" }, { status: 400 });
   }
 
-  const isIosApp =
-    String(body?.clientPlatform || "").trim().toLowerCase() === "ios" ||
-    body?.requireUserAiKey === true ||
-    /EndgrooveiOS\//i.test(req.headers.get("user-agent") || "");
-  const serverGeminiKey = isIosApp ? "" : (process.env.GEMINI_API_KEY || "").trim();
-  const userProvider = String(aiProvider || provider || "").trim().toLowerCase();
-  const userApiKey = String(aiApiKey || apiKey || "").trim();
-  const userModel = String(aiModel || model || "").trim();
-  const userBaseUrl = String(aiBaseUrl || baseUrl || "").trim();
-  const hasUserNonGeminiKey = Boolean(userApiKey && (userProvider === "openai" || userProvider === "anthropic" || userProvider === "custom"));
-  const userGeminiKey = (userProvider === "gemini" && userApiKey) ? userApiKey : "";
+  // Free Tier: enforce 15 monthly AI scans on both Web and iOS when using server GEMINI_API_KEY
+  const consumesAiQuota = !isStoryOnly && effectiveTier === "free";
+  if (consumesAiQuota && currentQuota.remaining <= 0) {
+    return Response.json(
+      {
+        ok: false,
+        quotaExceeded: true,
+        needsApiKey: true,
+        quota: currentQuota,
+        error: `You've used all ${FREE_MONTHLY_AI_SCANS} free AI scans this month. Upgrade to Endgroove Pro or add your own free API key for unlimited scans.`
+      },
+      { status: 402 }
+    );
+  }
+
+  const serverGeminiKey = (process.env.GEMINI_API_KEY || "").trim();
   const geminiKey = userGeminiKey || serverGeminiKey;
   const auddToken = (process.env.AUDD_API_TOKEN || "").trim();
   const authOpts = { token, oauthToken, oauthTokenSecret };
 
   // Photo scanning requires Gemini or a user AI vision key; sound scanning uses AudD and/or Gemini Audio; story mode falls back to Wikipedia + Discogs
   if (!geminiKey && !isStoryOnly && !(isSoundScan && auddToken) && !(hasUserNonGeminiKey && !isSoundScan)) {
-    const errMsg = isIosApp
-      ? "Add your own AI API key (Gemini, OpenAI, or Anthropic) in Settings → AI Chat Agent to use AI scanning on iOS."
-      : "GEMINI_API_KEY is not configured in Netlify Environment Variables.";
     return Response.json(
-      { ok: false, needsApiKey: true, byokRequired: isIosApp, error: errMsg },
-      { status: isIosApp ? 401 : 501 }
+      {
+        ok: false,
+        needsApiKey: true,
+        quota: currentQuota,
+        error: "GEMINI_API_KEY is not configured in Netlify Environment Variables."
+      },
+      { status: 501 }
     );
   }
 
@@ -1073,6 +1221,22 @@ ${fastScanSchemaSpec}`);
         reason: String(c.reason || "").trim()
       }));
 
+    if (consumesAiQuota) {
+      const nextUsed = (Number(quotaRecord.used) || 0) + 1;
+      await writeQuotaRecord(quotaStore, quotaBlobKey, {
+        ...quotaRecord,
+        used: nextUsed,
+        updatedAt: Date.now()
+      });
+      currentQuota = buildQuotaPayload({
+        tier: effectiveTier,
+        used: nextUsed,
+        limit: FREE_MONTHLY_AI_SCANS,
+        month: monthKey,
+        resetDate
+      });
+    }
+
     return Response.json({
       ok: true,
       storySource: recognitionSource || `gemini:${gemResult.model}`,
@@ -1082,10 +1246,13 @@ ${fastScanSchemaSpec}`);
       barcodeDetected: String(info.barcodeDetected || "").replace(/[^0-9]/g, ""),
       confidence: String(info.confidence || "high").trim().toLowerCase(),
       candidates,
+      quota: currentQuota,
       model: gemResult.model,
       album
     });
   } catch (err) {
     return Response.json({ ok: false, error: err.message || "Story generation failed" }, { status: 500 });
   }
-};
+}
+
+export default async (req) => handleIdentifyRequest(req);

@@ -48,10 +48,11 @@ final class EndgrooveNavigator: ObservableObject {
         if scheme == "endgroove" {
             var components = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false)
             let incoming = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let path = incoming?.path, !path.isEmpty {
+            if let path = incoming?.path, !path.isEmpty, path != "/auth", path != "/discogs-oauth" {
                 components?.path = path
             }
-            components?.queryItems = incoming?.queryItems
+            let filteredItems = incoming?.queryItems?.filter { $0.name != "ios_oauth" }
+            components?.queryItems = (filteredItems?.isEmpty == false) ? filteredItems : nil
             components?.fragment = incoming?.fragment
             if let resolved = components?.url {
                 pendingURL = resolved

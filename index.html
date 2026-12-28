@@ -2315,7 +2315,35 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.54";
+    const APP_VERSION = "0.1.55";
+    function handleIosOAuthBounce(locObj) {
+      try {
+        const loc = locObj || (typeof window !== "undefined" ? window.location : null);
+        if (!loc) return false;
+        const inNativeWebView = Boolean(
+          typeof window !== "undefined" &&
+          window.webkit &&
+          window.webkit.messageHandlers &&
+          window.webkit.messageHandlers.EndgrooveiOS
+        );
+        if (inNativeWebView) return false;
+        const search = String(loc.search || "");
+        const hash = String(loc.hash || "");
+        if (!/(?:^|[?&])ios_oauth=1(?:&|$)/i.test(search)) return false;
+        if (!/(?:access_token=|auth=|discogs_oauth=|error=|confirmation_token=|recovery_token=)/i.test(hash)) return false;
+        const target = "endgroove://auth" + hash;
+        if (typeof loc.replace === "function") {
+          loc.replace(target);
+        } else {
+          loc.href = target;
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    handleIosOAuthBounce();
+
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
@@ -2330,6 +2358,18 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.55",
+        date: "2026-12-27",
+        notes: [
+          "Launched Free Tier (15 free AI scans/month on both Web & iOS) with just-in-time Endgroove Pro or Bring-Your-Own Free API Key modal when scans run out",
+          "Added 5-step interactive Guided Tour on first launch (and re-runnable anytime from Settings) to connect Discogs, pick streaming services, and preview just-in-place permissions",
+          "Upgraded live viewfinder quality lock to verify real round label/deadwax rings and barcode vertical stripes, immediately clearing lock state when the camera moves",
+          "Fixed iOS Taptic Engine haptics by pre-warming and retaining feedback generators on camera start and target lock",
+          "Fixed Safari auth sheet controls lingering after iOS sign-in by bouncing Netlify Identity OAuth callbacks directly back to endgroove://auth",
+          "Fixed Discogs Personal Access Token persistence across logins by normalizing account IDs and syncing tokens immediately"
+        ]
+      },
       {
         version: "0.1.54",
         date: "2026-12-27",
@@ -3374,6 +3414,14 @@
       githubRepoDraft: "",
       showDiscogsKeyValue: false,
       showFeedbackModal: false,
+      planQuota: { tier: "free", used: 0, limit: 15, remaining: 15, unlimited: false, resetDate: "" },
+      clientQuotaId: "",
+      showPlanModal: false,
+      planModalReason: "",
+      planByokProviderDraft: "gemini",
+      planByokKeyDraft: "",
+      showGuidedTour: false,
+      guidedTourStep: 0,
       feedbackType: "suggestion", // 'bug' | 'suggestion' | 'other'
       feedbackAffectedArea: "Something else",
       feedbackScreenshotDataUrl: "",
@@ -3541,9 +3589,16 @@
       }
     }
 
+    function hasAnyDiscogsCredential() {
+      return Boolean(
+        String(state.discogsToken || "").trim() ||
+        (String(state.discogsOAuthToken || "").trim() && String(state.discogsOAuthSecret || "").trim())
+      );
+    }
+
     async function syncDiscogsCredsToCloud() {
       try {
-        if (!state.authToken || !canCallCloudApi() || !isDiscogsConnected()) return false;
+        if (!state.authToken || !canCallCloudApi() || !hasAnyDiscogsCredential()) return false;
         const res = await fetch("/.netlify/functions/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
@@ -3576,7 +3631,7 @@
         if (!creds || typeof creds !== "object") return false;
         const hasCloudCred = Boolean((creds.username && creds.oauthToken && creds.oauthSecret) || creds.token || creds.username);
         if (!hasCloudCred) return false;
-        if (!isDiscogsConnected()) {
+        if (!hasAnyDiscogsCredential()) {
           state.discogsUsername = String(creds.username || "").trim();
           state.discogsToken = String(creds.token || "").trim();
           state.discogsOAuthToken = String(creds.oauthToken || "").trim();
@@ -3609,7 +3664,7 @@
             action: "saveapikeys",
             token: state.authToken
           };
-          if (options.includeDiscogs !== false && isDiscogsConnected()) {
+          if (options.includeDiscogs !== false && hasAnyDiscogsCredential()) {
             payload.discogs = {
               username: state.discogsUsername || "",
               token: state.discogsToken || "",
@@ -3660,7 +3715,7 @@
         if (!bundle || typeof bundle !== "object") return false;
         let changed = false;
         const d = bundle.discogs;
-        if (d && typeof d === "object" && !isDiscogsConnected()) {
+        if (d && typeof d === "object" && !hasAnyDiscogsCredential()) {
           const hasCloudDiscogs = Boolean((d.username && d.oauthToken && d.oauthSecret) || d.token || d.username);
           if (hasCloudDiscogs) {
             state.discogsUsername = String(d.username || "").trim();
@@ -4984,7 +5039,7 @@
         syncDiscogsCredsToCloud();
       }
       if (hasLocalAiApiConfig()) {
-        syncAccountApiKeysToCloud({ includeDiscogs: isDiscogsConnected(), includeAi: true });
+        syncAccountApiKeysToCloud({ includeDiscogs: hasAnyDiscogsCredential(), includeAi: true });
       }
       if (!isDiscogsConnected() || !hasLocalAiApiConfig()) {
         restoreAccountApiKeysFromCloud();
@@ -8089,13 +8144,16 @@
           if (soundTimer) clearTimeout(soundTimer);
         }
         const data = await res.json().catch(() => ({}));
+        if (data && data.quota) {
+          state.planQuota = data.quota;
+        }
         if (!res.ok || !data.ok || !data.album) {
+          if (res.status === 402 || data.quotaExceeded) {
+            openPlanModal("quota");
+            throw new Error(data.error || "You've used all 15 free AI scans this month. Upgrade to Pro or add your own free API key.");
+          }
           if (data.needsApiKey) {
-            throw new Error(
-              (data.byokRequired || isNativeIOSApp())
-                ? "Add your own AI API key (Gemini) in Settings → AI Chat Agent to use Sound recognition on iOS."
-                : "Configure GEMINI_API_KEY (or AUDD_API_TOKEN) in Netlify to enable live sound recognition."
-            );
+            throw new Error("Configure GEMINI_API_KEY (or AUDD_API_TOKEN) in Netlify, or add your own AI API key in Settings.");
           }
           if (data.notFound || res.status === 422) {
             throw new Error(data.error || "No recognizable song heard. Hold closer to the speaker and try again.");
@@ -8365,9 +8423,15 @@
         }
         if (bar) bar.style.width = "75%";
         const data = await res.json().catch(() => ({}));
+        if (data && data.quota) {
+          state.planQuota = data.quota;
+        }
         if (!res.ok || !data.ok || !data.album) {
+          if (res.status === 402 || data.quotaExceeded) {
+            throw new Error("QUOTA_EXCEEDED");
+          }
           if (data.needsApiKey) {
-            throw new Error((data.byokRequired || isNativeIOSApp()) ? "NEEDS_USER_AI_KEY" : "NEEDS_GEMINI_KEY");
+            throw new Error("NEEDS_GEMINI_KEY");
           }
           if (data.notFound || res.status === 422) {
             throw new Error(data.error || "NOT_FOUND");
@@ -8421,10 +8485,16 @@
         let friendlyMsg = "Couldn't recognize a vinyl album in that photo. Try brighter light, fill the viewfinder guide, or switch to Label & Deadwax / Barcode.";
         let errorTitle = "Album Not Found";
         let needsAiKey = false;
-        if (code === "NEEDS_USER_AI_KEY") {
-          errorTitle = "AI API Key Required";
-          friendlyMsg = "On iOS, AI photo scanning uses your own Gemini, OpenAI, or Anthropic API key. Add it in Settings → AI Chat Agent, or use Manual Search / Barcode.";
+        if (code === "QUOTA_EXCEEDED") {
+          errorTitle = "Monthly Free Scans Used";
+          friendlyMsg = "You've used all 15 free AI scans this month. Upgrade to Endgroove Pro or add your own free API key for unlimited scans — Discogs Search & Barcode stay free.";
           needsAiKey = true;
+          openPlanModal("quota");
+        } else if (code === "NEEDS_USER_AI_KEY") {
+          errorTitle = "AI API Key Required";
+          friendlyMsg = "Add your own Gemini, OpenAI, or Anthropic API key in Settings → Plan & AI Scans, or use Manual Search / Barcode.";
+          needsAiKey = true;
+          openPlanModal("byok");
         } else if (code === "NEEDS_GEMINI_KEY") {
           friendlyMsg = "Photo identification requires GEMINI_API_KEY in Netlify Environment Variables. Retry after adding the key or use Search.";
         } else if (code === "PREVIEW_MODE") {
@@ -8620,6 +8690,7 @@
         state.showDiscogsConnect = false;
         saveDiscogsAuthLocal();
         syncDiscogsCredsToCloud();
+        syncAccountApiKeysToCloud({ includeDiscogs: true, includeAi: true });
         showToast(`Connected Discogs account @${info.username}`);
         return true;
       } catch (err) {
@@ -11426,6 +11497,14 @@
       showToast("Your Endgroove account and data have been deleted.");
     }
 
+    function prepareNativeHaptic() {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
+          window.webkit.messageHandlers.EndgrooveiOS.postMessage({ action: "prepareHaptic" });
+        }
+      } catch {}
+    }
+
     function triggerNativeHaptic(style = "light") {
       try {
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.EndgrooveiOS) {
@@ -12283,25 +12362,63 @@
       }
       liveQualityGoodStreak = 0;
       liveQualityWasLocked = false;
-      state.cameraQuality = { status: "idle", label: "", locked: false, score: 0 };
+      liveQualityPrevGray = null;
+      liveBarcodeDetectedAt = 0;
+      state.cameraQuality = { status: "idle", label: "", locked: false, score: 0, motionDelta: 0 };
+      try {
+        const pill = typeof document !== "undefined" ? document.getElementById("live-camera-hint-pill") : null;
+        const stage = typeof document !== "undefined" ? document.getElementById("live-vf-stage") : null;
+        if (pill) {
+          pill.classList.remove("border-emerald-400/70", "text-emerald-300", "bg-emerald-950/80", "border-amber-400/50", "text-amber-200");
+        }
+        if (stage) {
+          stage.classList.remove("border-emerald-400", "ring-2", "ring-emerald-400/40");
+        }
+      } catch (_) {}
     }
 
-    function analyzeCanvasFrameQuality(ctx, w, h, mode) {
+    let liveQualityPrevGray = null;
+    let liveBarcodeDetectedAt = 0;
+
+    function analyzeCanvasFrameQuality(ctx, w, h, mode, opts = {}) {
       try {
         const imgData = ctx.getImageData(0, 0, w, h).data;
         const n = w * h;
-        if (!n) return { status: "idle", label: "", locked: false, score: 0 };
+        if (!n) return { status: "idle", label: "", locked: false, score: 0, motionDelta: 0 };
         const gray = new Float32Array(n);
         let sumLuma = 0;
+        let sumSqLuma = 0;
         let brightPixels = 0;
         for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
           const y = 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
           gray[p] = y;
           sumLuma += y;
+          sumSqLuma += y * y;
           if (y > 245) brightPixels++;
         }
         const meanLuma = sumLuma / n;
+        const lumaStdDev = Math.sqrt(Math.max(0, (sumSqLuma / n) - (meanLuma * meanLuma)));
         const glareRatio = brightPixels / n;
+
+        // Frame-to-frame motion delta so "good to snap" immediately clears whenever the video input changes
+        const prevGray = opts && opts.prevGray ? opts.prevGray : null;
+        let motionDelta = 0;
+        if (prevGray && prevGray.length === n) {
+          let diffSum = 0;
+          let diffCount = 0;
+          const mxStart = Math.floor(w * 0.15);
+          const mxEnd = Math.floor(w * 0.85);
+          const myStart = Math.floor(h * 0.15);
+          const myEnd = Math.floor(h * 0.85);
+          for (let y = myStart; y < myEnd; y += 2) {
+            const row = y * w;
+            for (let x = mxStart; x < mxEnd; x += 2) {
+              diffSum += Math.abs(gray[row + x] - prevGray[row + x]);
+              diffCount++;
+            }
+          }
+          motionDelta = diffCount ? diffSum / diffCount : 0;
+        }
 
         // Center-weighted Laplacian sharpness variance
         let lapSum = 0;
@@ -12324,24 +12441,104 @@
         const lapMean = count ? lapSum / count : 0;
         const sharpness = count ? Math.max(0, (lapSqSum / count) - (lapMean * lapMean)) : 0;
 
+        if (motionDelta > 8.5) {
+          return { status: "moving", label: "Hold steady — camera moving", locked: false, score: sharpness, motionDelta, gray };
+        }
+
         const minLuma = mode === "pressing" ? 36 : 42;
-        const minSharpness = mode === "barcode" ? 130 : (mode === "pressing" ? 110 : 85);
+        const minSharpness = mode === "barcode" ? 120 : (mode === "pressing" ? 100 : 95);
 
         if (meanLuma < minLuma) {
-          return { status: "dark", label: "Too dark — tap flash", locked: false, score: sharpness };
+          return { status: "dark", label: "Too dark — tap flash", locked: false, score: sharpness, motionDelta, gray };
         }
         if (glareRatio > 0.22) {
-          return { status: "glare", label: "Glare — tilt sleeve slightly", locked: false, score: sharpness };
+          return { status: "glare", label: "Glare — tilt sleeve slightly", locked: false, score: sharpness, motionDelta, gray };
         }
         if (sharpness < minSharpness) {
-          return { status: "blur", label: mode === "pressing" ? "Tilt for deadwax light & hold steady" : "Hold steady to focus", locked: false, score: sharpness };
+          return { status: "blur", label: mode === "pressing" ? "Tilt for deadwax light & hold steady" : "Hold steady to focus", locked: false, score: sharpness, motionDelta, gray };
         }
+
+        // Mode-specific target geometry verification to prevent false positives
+        if (mode === "barcode") {
+          const barcodeRecent = Boolean(opts && opts.barcodeDetectedRecently);
+          const bx0 = Math.floor(w * 0.12);
+          const bx1 = Math.floor(w * 0.88);
+          const by0 = Math.floor(h * 0.30);
+          const by1 = Math.floor(h * 0.70);
+          let vertEdgeSum = 0;
+          let horizEdgeSum = 0;
+          let bCount = 0;
+          for (let y = by0; y < by1; y++) {
+            const row = y * w;
+            for (let x = bx0; x < bx1; x++) {
+              const idx = row + x;
+              vertEdgeSum += Math.abs(gray[idx + 1] - gray[idx - 1]);
+              horizEdgeSum += Math.abs(gray[idx + w] - gray[idx - w]);
+              bCount++;
+            }
+          }
+          const vertEdge = bCount ? vertEdgeSum / bCount : 0;
+          const horizEdge = bCount ? horizEdgeSum / bCount : 0;
+          const stripeRatio = vertEdge / Math.max(1, horizEdge);
+          const hasBarcodeStripes = vertEdge >= 14 && stripeRatio >= 1.75;
+          if (!barcodeRecent && !hasBarcodeStripes) {
+            return { status: "no_target", label: "Center barcode stripes inside frame", locked: false, score: sharpness, motionDelta, stripeRatio, gray };
+          }
+        } else if (mode === "pressing") {
+          // Verify concentric round center label + surrounding darker deadwax ring inside circular guide
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+          const maxR = Math.min(w, h) * 0.44;
+          let innerSum = 0, innerCnt = 0;
+          let outerSum = 0, outerCnt = 0;
+          for (let y = 1; y < h - 1; y++) {
+            const dy = y - cy;
+            const row = y * w;
+            for (let x = 1; x < w - 1; x++) {
+              const dx = x - cx;
+              const r = Math.hypot(dx, dy);
+              if (r >= maxR * 0.08 && r <= maxR * 0.46) {
+                innerSum += gray[row + x];
+                innerCnt++;
+              } else if (r >= maxR * 0.62 && r <= maxR * 0.94) {
+                outerSum += gray[row + x];
+                outerCnt++;
+              }
+            }
+          }
+          const innerMean = innerCnt ? innerSum / innerCnt : 0;
+          const outerMean = outerCnt ? outerSum / outerCnt : 0;
+          const ringContrast = Math.abs(innerMean - outerMean);
+          let raysWithEdge = 0;
+          const totalRays = 24;
+          for (let k = 0; k < totalRays; k++) {
+            const ang = (k / totalRays) * Math.PI * 2;
+            const ix = Math.round(cx + Math.cos(ang) * maxR * 0.36);
+            const iy = Math.round(cy + Math.sin(ang) * maxR * 0.36);
+            const ox = Math.round(cx + Math.cos(ang) * maxR * 0.78);
+            const oy = Math.round(cy + Math.sin(ang) * maxR * 0.78);
+            if (ix >= 0 && ix < w && iy >= 0 && iy < h && ox >= 0 && ox < w && oy >= 0 && oy < h) {
+              if (Math.abs(gray[iy * w + ix] - gray[oy * w + ox]) >= 16) {
+                raysWithEdge++;
+              }
+            }
+          }
+          const radialCoverage = raysWithEdge / totalRays;
+          if (ringContrast < 18 || radialCoverage < 0.58) {
+            return { status: "no_target", label: "Center round label & deadwax in circle", locked: false, score: sharpness, motionDelta, ringContrast, radialCoverage, gray };
+          }
+        } else {
+          if (lumaStdDev < 22 || motionDelta > 5.5) {
+            return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, gray };
+          }
+        }
+
         const readyLabel = state.cameraAutoCapture
           ? "Locked · Holding to auto-snap…"
-          : (mode === "barcode" ? "Barcode crisp — tap to snap" : (mode === "pressing" ? "Good light & angle — tap to snap" : "Good light & focus — tap to snap"));
-        return { status: "good", label: readyLabel, locked: true, score: sharpness };
+          : (mode === "barcode" ? "Barcode locked — tap to snap" : (mode === "pressing" ? "Label & deadwax locked — tap to snap" : "Good light & focus — tap to snap"));
+        return { status: "good", label: readyLabel, locked: true, score: sharpness, motionDelta, gray };
       } catch (e) {
-        return { status: "idle", label: "", locked: false, score: 0 };
+        return { status: "idle", label: "", locked: false, score: 0, motionDelta: 0 };
       }
     }
 
@@ -12363,8 +12560,12 @@
         if (!vid || (vid.readyState != null && vid.readyState < 2)) return;
         try {
           ctx.drawImage(vid, 0, 0, 96, 96);
-          const q = analyzeCanvasFrameQuality(ctx, 96, 96, state.scanMode);
-          state.cameraQuality = q;
+          const q = analyzeCanvasFrameQuality(ctx, 96, 96, state.scanMode, {
+            prevGray: liveQualityPrevGray,
+            barcodeDetectedRecently: (Date.now() - liveBarcodeDetectedAt) < 1500
+          });
+          if (q && q.gray) liveQualityPrevGray = q.gray;
+          state.cameraQuality = { status: q.status, label: q.label, locked: q.locked, score: q.score, motionDelta: q.motionDelta || 0 };
 
           // Direct DOM update to avoid full re-render flicker
           const pill = document.getElementById("live-camera-hint-pill");
@@ -12387,7 +12588,7 @@
             liveQualityGoodStreak++;
             if (!liveQualityWasLocked && liveQualityGoodStreak >= 2) {
               liveQualityWasLocked = true;
-              triggerNativeHaptic("selection");
+              triggerNativeHaptic("medium");
             }
             if (state.cameraAutoCapture && liveQualityGoodStreak >= 4) {
               liveQualityGoodStreak = 0;
@@ -12448,6 +12649,7 @@
           const hits = await detector.detect(vid);
           const rawVal = hits && hits[0] && hits[0].rawValue ? String(hits[0].rawValue).replace(/[^0-9]/g, "") : "";
           if (rawVal && rawVal.length >= 8) {
+            liveBarcodeDetectedAt = Date.now();
             state.barcodeQuery = rawVal;
             stopLiveCamera(true);
             triggerNativeHaptic("success");
@@ -12534,6 +12736,7 @@
         }
 
         liveCameraStream = stream;
+        prepareNativeHaptic();
         state.cameraFacingMode = targetFacing;
         state.cameraLive = true;
         state.cameraStarting = false;
@@ -12933,10 +13136,92 @@
       }, 60);
     }
 
+    function getOrCreateClientQuotaId() {
+      if (state.clientQuotaId) return state.clientQuotaId;
+      try {
+        const stored = localStorage.getItem("endgroove_client_quota_id");
+        if (stored && stored.trim()) {
+          state.clientQuotaId = stored.trim();
+          return state.clientQuotaId;
+        }
+      } catch (_) {}
+      const fresh = "eg_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      state.clientQuotaId = fresh;
+      try { localStorage.setItem("endgroove_client_quota_id", fresh); } catch (_) {}
+      return fresh;
+    }
+
+    async function refreshPlanQuota() {
+      try {
+        if (!canCallCloudApi()) return state.planQuota;
+        const res = await fetch("/.netlify/functions/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "quota",
+            ...getUserAiPayload()
+          })
+        });
+        if (!res || !res.ok) return state.planQuota;
+        const data = await res.json().catch(() => null);
+        if (data && data.quota) {
+          state.planQuota = data.quota;
+        }
+        return state.planQuota;
+      } catch (_) {
+        return state.planQuota;
+      }
+    }
+
+    function openPlanModal(reason = "") {
+      state.showPlanModal = true;
+      state.planModalReason = reason;
+      state.planByokProviderDraft = state.chatProvider || "gemini";
+      state.planByokKeyDraft = state.chatApiKey || "";
+      render();
+    }
+
+    function closePlanModal() {
+      state.showPlanModal = false;
+      state.planModalReason = "";
+      render();
+    }
+
+    function openGuidedTour(step = 0) {
+      state.showGuidedTour = true;
+      state.guidedTourStep = Math.max(0, Math.min(4, Number(step) || 0));
+      render();
+    }
+
+    function closeGuidedTour(markDone = true) {
+      state.showGuidedTour = false;
+      if (markDone) {
+        try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
+      }
+      render();
+    }
+
+    function maybeAutoOpenGuidedTour(force = false) {
+      try {
+        if (!force && typeof Image === "undefined") return false;
+        const done = localStorage.getItem("endgroove_tour_done_v1");
+        if (!done) {
+          state.showGuidedTour = true;
+          state.guidedTourStep = 0;
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     function getUserAiPayload() {
       const ios = isNativeIOSApp();
-      const base = ios ? { clientPlatform: "ios", requireUserAiKey: true } : {};
-      if (!ios && state.chatUseForLookup === false) return base;
+      const base = {
+        clientPlatform: ios ? "ios" : "web",
+        clientQuotaId: getOrCreateClientQuotaId(),
+        ...(state.authToken ? { authToken: state.authToken } : {})
+      };
+      if (state.chatUseForLookup === false) return base;
       const key = String(state.chatApiKey || "").trim();
       if (!key) return base;
       const provider = AI_CHAT_PROVIDERS[state.chatProvider] ? state.chatProvider : "gemini";
@@ -17612,6 +17897,32 @@
               <h2 class="text-[11px] font-bold uppercase tracking-widest text-amber-400">Accounts</h2>
             </div>
 
+            <!-- 0. Plan, Free Tier AI Scans & Guided Tour -->
+            <div id="settings-plan-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Plan &amp; AI Scans</p>
+                  <p class="text-sm font-semibold text-white mt-0.5">
+                    ${state.chatApiKey
+                      ? 'Bring Your Own Key · Unlimited'
+                      : (state.planQuota && state.planQuota.tier === 'pro'
+                          ? 'Endgroove Pro · Unlimited'
+                          : `Free Tier · ${state.planQuota ? state.planQuota.remaining : 15}/${state.planQuota ? (state.planQuota.limit || 15) : 15} AI scans left`)}
+                  </p>
+                  <p class="text-[10.5px] text-zinc-400 mt-0.5">Discogs search, Barcode, Shelf, Wantlist &amp; Record Store Mode are always free.</p>
+                </div>
+                <button type="button" id="settings-open-plan-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition">
+                  ${state.chatApiKey ? 'Manage Key' : 'Upgrade / Key'}
+                </button>
+              </div>
+              <div class="pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-zinc-400">Connect Discogs, streaming &amp; permissions step-by-step</span>
+                <button type="button" id="settings-run-tour-btn" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200 transition">
+                  Run Guided Tour
+                </button>
+              </div>
+            </div>
+
             <!-- 1. Endgroove User Account, Nickname, Avatar & Public Profile -->
             <div id="settings-profile-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-3">
@@ -18087,6 +18398,67 @@
       `;
     }
     function bindEvents() {
+      const openPlanBtn = document.getElementById("settings-open-plan-btn");
+      if (openPlanBtn) openPlanBtn.addEventListener("click", () => openPlanModal("settings"));
+      const runTourBtn = document.getElementById("settings-run-tour-btn");
+      if (runTourBtn) runTourBtn.addEventListener("click", () => openGuidedTour(0));
+      const closePlanBtn = document.getElementById("close-plan-modal-btn");
+      if (closePlanBtn) closePlanBtn.addEventListener("click", () => closePlanModal());
+      const planProBtn = document.getElementById("plan-upgrade-pro-btn");
+      if (planProBtn) {
+        planProBtn.addEventListener("click", () => {
+          showToast("Endgroove Pro subscriptions launch with the App Store release — add a free Gemini key below for unlimited scans today!");
+        });
+      }
+      const planByokForm = document.getElementById("plan-byok-form");
+      if (planByokForm) {
+        planByokForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const provEl = document.getElementById("plan-byok-provider");
+          const keyEl = document.getElementById("plan-byok-key-input");
+          const keyVal = keyEl ? String(keyEl.value || "").trim() : "";
+          if (!keyVal) {
+            showToast("Paste your API key first");
+            return;
+          }
+          if (provEl && AI_CHAT_PROVIDERS[provEl.value]) state.chatProvider = provEl.value;
+          state.chatApiKey = keyVal;
+          state.chatUseForLookup = true;
+          saveChatConfig({ immediate: true });
+          state.planQuota = { ...state.planQuota, tier: "byok", unlimited: true, limit: null, remaining: null };
+          closePlanModal();
+          showToast("API key saved — unlimited AI scans unlocked!");
+        });
+      }
+      const tourSkipBtn = document.getElementById("tour-skip-btn");
+      if (tourSkipBtn) tourSkipBtn.addEventListener("click", () => closeGuidedTour(true));
+      const tourPrevBtn = document.getElementById("tour-prev-btn");
+      if (tourPrevBtn) tourPrevBtn.addEventListener("click", () => openGuidedTour(state.guidedTourStep - 1));
+      const tourNextBtn = document.getElementById("tour-next-btn");
+      if (tourNextBtn) tourNextBtn.addEventListener("click", () => openGuidedTour(state.guidedTourStep + 1));
+      const tourFinishBtn = document.getElementById("tour-finish-btn");
+      if (tourFinishBtn) tourFinishBtn.addEventListener("click", () => {
+        closeGuidedTour(true);
+        state.activeTab = "scan";
+        render();
+      });
+      const tourDiscogsBtn = document.getElementById("tour-connect-discogs-btn");
+      if (tourDiscogsBtn) tourDiscogsBtn.addEventListener("click", () => {
+        closeGuidedTour(false);
+        state.activeTab = "settings";
+        state.showDiscogsConnect = true;
+        render();
+      });
+      document.querySelectorAll(".tour-stream-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const svc = btn.dataset.tourStream;
+          if (svc && STREAMING_SERVICES[svc]) {
+            state.streamingService = svc;
+            persistCrate();
+            render();
+          }
+        });
+      });
       // Scan mode toggle (keeps live camera stream active across Cover / Label / Barcode; stops it in Search)
       document.querySelectorAll(".scan-mode-btn").forEach(btn => {
         btn.addEventListener("click", (e) => {
@@ -20810,6 +21182,183 @@
       }
     }
 
+
+    function renderPlanModalHtml() {
+      if (!state.showPlanModal) return "";
+      const q = state.planQuota || { tier: "free", used: 0, limit: 15, remaining: 15 };
+      const isQuotaHit = state.planModalReason === "quota" || (!q.unlimited && q.remaining <= 0);
+      const selectedProv = state.planByokProviderDraft || state.chatProvider || "gemini";
+      return `
+        <div id="plan-modal-backdrop" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <div id="plan-modal" class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-[10.5px] font-bold uppercase tracking-widest text-amber-400">Endgroove Plans</p>
+                <h2 class="text-lg font-bold text-white mt-0.5">${isQuotaHit ? "You've used your 15 free AI scans" : "Unlimited Vinyl AI Scanning"}</h2>
+                <p class="text-xs text-zinc-400 mt-1">${isQuotaHit ? "Pick how you'd like to keep scanning — or use free Barcode & Discogs Search anytime." : "Start free with 15 AI scans/month. Upgrade to Pro or plug in your own free Gemini key anytime."}</p>
+              </div>
+              <button type="button" id="close-plan-modal-btn" class="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition" aria-label="Close">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3">
+              <div class="p-3.5 rounded-2xl bg-gradient-to-br from-amber-500/15 to-zinc-900 border border-amber-400/40 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-white">Endgroove Pro</span>
+                  <span class="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[10.5px] font-bold">$2.99/mo · $19.99/yr</span>
+                </div>
+                <p class="text-[11.5px] text-zinc-300 leading-relaxed">Unlimited cover, deadwax &amp; sound scans with zero API setup, plus priority pressing lookup &amp; full liner-notes.</p>
+                <button type="button" id="plan-upgrade-pro-btn" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                  Start 7-Day Free Pro Trial
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-white">Bring Your Own Free Key</span>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[10.5px] font-bold">$0/mo · Unlimited</span>
+                </div>
+                <p class="text-[11.5px] text-zinc-400 leading-relaxed">Paste a free Google Gemini API key (or OpenAI / Anthropic key). Stored privately on your device &amp; synced to your account.</p>
+                <form id="plan-byok-form" class="space-y-2">
+                  <div class="flex items-center gap-2">
+                    <select id="plan-byok-provider" class="px-2.5 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-400">
+                      <option value="gemini" ${selectedProv === "gemini" ? "selected" : ""}>Google Gemini (Free tier)</option>
+                      <option value="openai" ${selectedProv === "openai" ? "selected" : ""}>OpenAI</option>
+                      <option value="anthropic" ${selectedProv === "anthropic" ? "selected" : ""}>Anthropic Claude</option>
+                    </select>
+                    <input id="plan-byok-key-input" type="password" value="${String(state.planByokKeyDraft || "").replace(/"/g, '&quot;')}" placeholder="Paste API key…" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  </div>
+                  <button type="submit" id="plan-save-byok-btn" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition">
+                    Save Key &amp; Unlock Unlimited Scans
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/70 text-[11px] text-zinc-400 leading-relaxed">
+              <strong class="text-zinc-200">Always Free:</strong> On-device Barcode scan, Discogs manual search, Wikipedia liner notes, My Shelf, Wantlist, and Record Store Mode.
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderGuidedTourModalHtml() {
+      if (!state.showGuidedTour) return "";
+      const step = Math.max(0, Math.min(4, Number(state.guidedTourStep) || 0));
+      const discogsConnected = isDiscogsConnected();
+      const streamChoices = [
+        { id: "apple", label: "Apple Music" },
+        { id: "spotify", label: "Spotify" },
+        { id: "tidal", label: "Tidal" },
+        { id: "youtube", label: "YouTube" }
+      ];
+      let stepHtml = "";
+      if (step === 0) {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <i data-lucide="disc-3" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">Welcome to Endgroove</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Scan vinyl covers, deadwax runouts, or barcodes to inspect pressing details, liner notes, and live Discogs values.</p>
+            <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-300 space-y-1.5">
+              <p><strong class="text-amber-300">15 Free AI Scans / Month</strong> included right out of the box — no API keys or passwords required to start.</p>
+              <p class="text-zinc-400">Let's take 30 seconds to connect your favorite services (you can skip anything and re-run this tour anytime in Settings).</p>
+            </div>
+          </div>
+        `;
+      } else if (step === 1) {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-300">
+              <i data-lucide="library" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">Connect Discogs</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Sync your Collection &amp; Wantlist, check live Low/Median/High prices in the record store, and avoid buying duplicates.</p>
+            ${discogsConnected ? `
+              <div class="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 font-semibold">
+                Connected as @${state.discogsUsername}
+              </div>
+            ` : `
+              <button type="button" id="tour-connect-discogs-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                Connect Discogs in Settings
+              </button>
+              <p class="text-[11px] text-zinc-500">Uses 1-tap Discogs OAuth or a Personal Access Token — never asks for your Discogs password.</p>
+            `}
+          </div>
+        `;
+      } else if (step === 2) {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-500/35 flex items-center justify-center text-sky-300">
+              <i data-lucide="music" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">Choose Your Streaming Service</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Preview tracks or open full albums directly in the music app you already use.</p>
+            <div class="grid grid-cols-2 gap-2">
+              ${streamChoices.map(sc => `
+                <button type="button" data-tour-stream="${sc.id}" class="tour-stream-btn py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${state.streamingService === sc.id ? "bg-amber-400/20 border-amber-400 text-amber-200" : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700"}">
+                  ${sc.label}
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      } else if (step === 3) {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-500/35 flex items-center justify-center text-purple-300">
+              <i data-lucide="store" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">Record Store Mode &amp; Privacy</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Just like the camera, Endgroove only asks for permissions in the exact moment you use them:</p>
+            <ul class="space-y-2 text-xs text-zinc-300">
+              <li class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800"><strong class="text-white">Camera:</strong> Asked only when you tap Scan. Haptic lock alerts you when a round label or barcode is crisp.</li>
+              <li class="p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800"><strong class="text-white">Location (Optional):</strong> Detects nearby record shops for Record Store Mode, sticker-price checks &amp; headphone-safe playback.</li>
+            </ul>
+          </div>
+        `;
+      } else {
+        stepHtml = `
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <i data-lucide="sparkles" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-lg font-bold text-white">You're Ready to Spin</h2>
+            <p class="text-xs text-zinc-300 leading-relaxed">Here's your setup — you can change anything or re-run this walkthrough anytime in Settings → Plan &amp; AI Scans.</p>
+            <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-1.5 text-xs text-zinc-300">
+              <div class="flex justify-between"><span class="text-zinc-400">Plan</span><span class="font-semibold text-amber-300">${state.chatApiKey ? "BYOK Unlimited" : "Free Tier (15 AI scans/mo)"}</span></div>
+              <div class="flex justify-between"><span class="text-zinc-400">Discogs</span><span class="font-semibold text-white">${discogsConnected ? "@" + state.discogsUsername : "Optional (connect anytime)"}</span></div>
+              <div class="flex justify-between"><span class="text-zinc-400">Streaming</span><span class="font-semibold text-white capitalize">${state.streamingService || "apple"}</span></div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div id="guided-tour-backdrop" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <div id="guided-tour-modal" class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                ${[0,1,2,3,4].map(i => `<span class="h-1.5 rounded-full transition-all ${i === step ? "w-6 bg-amber-400" : (i < step ? "w-2 bg-amber-400/50" : "w-2 bg-zinc-700")}"></span>`).join("")}
+              </div>
+              <button type="button" id="tour-skip-btn" class="text-[11px] font-medium text-zinc-400 hover:text-white transition">Skip</button>
+            </div>
+            ${stepHtml}
+            <div class="flex items-center justify-between gap-2 pt-2">
+              ${step > 0 ? `<button type="button" id="tour-prev-btn" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-300 transition">Back</button>` : `<span></span>`}
+              ${step < 4
+                ? `<button type="button" id="tour-next-btn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Next</button>`
+                : `<button type="button" id="tour-finish-btn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Start Scanning</button>`
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       applyTheme();
       const viewport = document.getElementById("app-viewport");
@@ -20827,7 +21376,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml();
+      viewport.innerHTML = viewHtml + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);
@@ -20963,7 +21512,12 @@
     // Open any shared album deep link (?share=..., ?album=..., #album=...) after all constants are initialized, without overwriting the user's shelf
     handleSharedAlbumLink();
     loadChatConfigAndHistory();
+    getOrCreateClientQuotaId();
+    maybeAutoOpenGuidedTour();
     render();
+    if (canCallCloudApi()) {
+      refreshPlanQuota().then(() => { if (state.activeTab === "settings") render(); });
+    }
     if (state.username && canCallCloudApi()) {
       Promise.resolve(pullCloudShelf(state.username, true)).finally(() => {
         if (typeof Image !== "undefined" && state.crateIds.length > 0) {

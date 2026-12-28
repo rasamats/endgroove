@@ -836,17 +836,22 @@ export async function handleAuthRequest(
     }
     const verified = verifyToken(token);
     if (verified && verified.sub) {
+      const rawSub = String(verified.sub).trim();
+      const lowerSub = rawSub.toLowerCase();
       const store = await getUserStore(injectedStore, req.url, storeFactory);
-      if (typeof store.delete === "function") {
-        await store.delete(verified.sub);
-        await store.delete(`discogs:${verified.sub}`);
-        await store.delete(`apikeys:${verified.sub}`);
-      } else {
-        await store.setJSON(verified.sub, null);
-        await store.setJSON(`discogs:${verified.sub}`, null);
-        await store.setJSON(`apikeys:${verified.sub}`, null);
+      const keysToClear = [...new Set([
+        rawSub, lowerSub,
+        `discogs:${lowerSub}`, `apikeys:${lowerSub}`,
+        `discogs:${rawSub}`, `apikeys:${rawSub}`
+      ])];
+      for (const k of keysToClear) {
+        if (typeof store.delete === "function") {
+          await store.delete(k);
+        } else {
+          await store.setJSON(k, null);
+        }
       }
-      return Response.json({ ok: true, deleted: true, accountId: verified.sub });
+      return Response.json({ ok: true, deleted: true, accountId: lowerSub });
     }
     const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
     const idCfg = isOfflineMockOnly
@@ -891,9 +896,11 @@ export async function handleAuthRequest(
       return Response.json({ error: "Sign in to sync account API keys and credentials." }, { status: 401 });
     }
     let accountId = "";
+    let rawAccountId = "";
     const verified = verifyToken(token);
     if (verified && verified.sub) {
-      accountId = String(verified.sub).trim();
+      rawAccountId = String(verified.sub).trim();
+      accountId = rawAccountId.toLowerCase();
     } else {
       const isOfflineMockOnly = Boolean((injectedStore || storeFactory) && !fetchImpl && !identitySettings);
       const idCfg = isOfflineMockOnly
@@ -902,7 +909,8 @@ export async function handleAuthRequest(
       if (idCfg.enabled && looksLikeJwt(token)) {
         const meRes = await identityGetUser(origin, token, { fetchImpl: activeFetch });
         if (meRes.ok && meRes.user) {
-          accountId = String(meRes.user.id || meRes.user.email || "").trim().toLowerCase();
+          rawAccountId = String(meRes.user.id || meRes.user.email || "").trim();
+          accountId = rawAccountId.toLowerCase();
         }
       }
     }
@@ -912,11 +920,15 @@ export async function handleAuthRequest(
     const store = await getUserStore(injectedStore, req.url, storeFactory);
     const credKey = `discogs:${accountId}`;
     const apiKeysKey = `apikeys:${accountId}`;
+    const legacyCredKey = rawAccountId && rawAccountId !== accountId ? `discogs:${rawAccountId}` : "";
+    const legacyApiKeysKey = rawAccountId && rawAccountId !== accountId ? `apikeys:${rawAccountId}` : "";
 
     if (action === "getdiscogscreds") {
-      const stored = await store.get(credKey, { type: "json" });
+      let stored = await store.get(credKey, { type: "json" });
+      if (!stored && legacyCredKey) stored = await store.get(legacyCredKey, { type: "json" });
       if (stored) return Response.json({ ok: true, credentials: stored });
-      const bundle = await store.get(apiKeysKey, { type: "json" });
+      let bundle = await store.get(apiKeysKey, { type: "json" });
+      if (!bundle && legacyApiKeysKey) bundle = await store.get(legacyApiKeysKey, { type: "json" });
       return Response.json({ ok: true, credentials: (bundle && bundle.discogs) || null });
     }
     if (action === "cleardiscogscreds") {
@@ -951,10 +963,17 @@ export async function handleAuthRequest(
       return Response.json({ ok: true, saved: true, updatedAt: creds.updatedAt });
     }
     if (action === "getapikeys") {
-      const bundle = (await store.get(apiKeysKey, { type: "json" })) || {};
+      let bundle = (await store.get(apiKeysKey, { type: "json" })) || null;
+      if (!bundle && legacyApiKeysKey) {
+        bundle = (await store.get(legacyApiKeysKey, { type: "json" })) || null;
+      }
+      bundle = bundle || {};
       let discogs = bundle.discogs || null;
       if (!discogs) {
         discogs = (await store.get(credKey, { type: "json" })) || null;
+      }
+      if (!discogs && legacyCredKey) {
+        discogs = (await store.get(legacyCredKey, { type: "json" })) || null;
       }
       const ai = bundle.ai || null;
       const hasAny = Boolean(discogs || ai);
