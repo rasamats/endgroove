@@ -8064,8 +8064,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.76", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.76-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.77", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.77-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8092,7 +8092,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.76"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.77"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8211,8 +8211,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.76"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "76"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.77"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "77"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8318,7 +8318,7 @@ test("128. Discogs OAuth hash parses once after auth session load and send actio
 test("129. reconcileTransferDiscogs passes state.discogsUsername and My Shelf search sits above 3D crate flow", () => {
   const recFn = INDEX_HTML.slice(
     INDEX_HTML.indexOf("async function reconcileTransferDiscogs("),
-    INDEX_HTML.indexOf("async function reconcileTransferDiscogs(") + 1800
+    INDEX_HTML.indexOf("function renderTransferModalHtml()")
   );
   assert.ok(!recFn.includes("!authPayload.username"), "reconcileTransferDiscogs must not check missing authPayload.username");
   assert.ok(recFn.includes('const discogsUsername = String(state.discogsUsername || "").trim();'));
@@ -8334,7 +8334,7 @@ test("130. Story/CSV use isAlbumInDiscogs and reconcileTransferDiscogs syncs ins
   assert.ok(INDEX_HTML.includes('const onDiscogs = isAlbumInDiscogs(a.id) ? "Yes" : "No";'), "CSV export must use isAlbumInDiscogs()");
   const recFn = INDEX_HTML.slice(
     INDEX_HTML.indexOf("async function reconcileTransferDiscogs("),
-    INDEX_HTML.indexOf("async function reconcileTransferDiscogs(") + 4000
+    INDEX_HTML.indexOf("function renderTransferModalHtml()")
   );
   assert.ok(recFn.includes("state.discogsInstanceMap[tr.albumId] = String(dData.instanceId);"), "reconcileTransferDiscogs add must save instanceId");
   assert.ok(recFn.includes("state.crateIds = state.crateIds.filter(id => id !== tr.albumId);"), "reconcileTransferDiscogs remove must remove record from shelf");
@@ -9691,4 +9691,129 @@ test("159. Record Store Mode stays off when no nearby store is found and manual 
   assert.equal(manual.hasRenameBtn, true, "Manual Store Mode must keep Rename button");
   assert.equal(manual.hasExitBtn, true, "Manual Store Mode must keep Exit button");
   assert.equal(manual.hasPlaceholder, false, "Manual Store Mode must not render 'Local Record Store'");
+});
+
+test("161. Transfer Discogs Remove uses inline two-step confirmation + busy lock and iOS WKUIDelegate handles JS confirm/alert", () => {
+  const recStart = INDEX_HTML.indexOf("async function reconcileTransferDiscogs(");
+  const recEnd = INDEX_HTML.indexOf("function renderTransferModalHtml()");
+  const recFn = INDEX_HTML.slice(recStart, recEnd);
+  assert.ok(!recFn.includes("confirm("), "reconcileTransferDiscogs must not rely on window.confirm() which fails silently in iOS WKWebView");
+  assert.ok(recFn.includes("state.confirmTransferRemoveId = transferId;"), "Remove from Discogs should trigger inline two-step confirmation");
+  assert.ok(recFn.includes("state.transferReconcileBusy[busyKey] = true;"), "reconcileTransferDiscogs should guard against double-taps with transferReconcileBusy");
+  assert.ok(recFn.includes('action: "identity"'), "reconcileTransferDiscogs should auto-resolve missing Discogs username via identity");
+  assert.ok(recFn.includes("if (!cloudUpdated)"), "reconcileTransferDiscogs should still update local transfer state if cloud reconcile lags");
+
+  const swift = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+  assert.ok(swift.includes("runJavaScriptConfirmPanelWithMessage"), "EndgrooveWebView.swift WKUIDelegate must implement runJavaScriptConfirmPanelWithMessage");
+  assert.ok(swift.includes("runJavaScriptAlertPanelWithMessage"), "EndgrooveWebView.swift WKUIDelegate must implement runJavaScriptAlertPanelWithMessage");
+
+  const { evalInApp } = createClientHarness();
+  const step1Html = evalInApp(`(() => {
+    state.username = "alice";
+    state.currentUser = "alice";
+    state.activeTab = "social";
+    state.socialSection = "transfers";
+    state.confirmTransferRemoveId = null;
+    state.transfers = [{
+      id: "xfer_confirm_1",
+      type: "offer",
+      initiator: "alice",
+      fromUser: "alice",
+      toUser: "bob",
+      albumId: "kob-1",
+      albumSnapshot: { id: "kob-1", title: "Kind of Blue", artist: "Miles Davis", discogs: { releaseId: "249504" } },
+      releaseId: "249504",
+      status: "accepted",
+      discogsRemovalStatus: "pending",
+      discogsAddStatus: "pending"
+    }];
+    reconcileTransferDiscogs("xfer_confirm_1", "remove", false, false);
+    return document.getElementById("app-viewport").innerHTML;
+  })()`);
+  assert.ok(step1Html.includes("Confirm Remove"), "First tap on Remove from Discogs should show inline Confirm Remove button");
+  assert.ok(step1Html.includes("transfer-cancel-remove-btn"), "Inline confirmation should include a Cancel button");
+});
+
+test("162. Swipe-left Remove across Shelf/Wantlist/Recent, Shelf Media/Sleeve selects, and 3-way merge Discogs condition sync", () => {
+  const { evalInApp } = createClientHarness();
+
+  // 1. Verify 3-way merge algorithm across all 5 cases
+  const mergeCases = evalInApp(`(() => ({
+    noop: mergeConditionThreeWay("VG+", "VG+", "VG+"),
+    pullRemote: mergeConditionThreeWay("VG", "NM", "VG"),
+    pushLocal: mergeConditionThreeWay("NM", "VG", "VG"),
+    conflictBothNonEmpty: mergeConditionThreeWay("VG+", "G+", "VG"),
+    conflictLocalEmpty: mergeConditionThreeWay("", "VG+", "VG")
+  }))()`);
+  assert.equal(mergeCases.noop.action, "noop");
+  assert.equal(mergeCases.noop.value, "VG+");
+  assert.equal(mergeCases.pullRemote.action, "pull");
+  assert.equal(mergeCases.pullRemote.value, "NM");
+  assert.equal(mergeCases.pullRemote.newBase, "NM");
+  assert.equal(mergeCases.pushLocal.action, "push");
+  assert.equal(mergeCases.pushLocal.value, "NM");
+  assert.equal(mergeCases.conflictBothNonEmpty.action, "push");
+  assert.equal(mergeCases.conflictBothNonEmpty.value, "VG+");
+  assert.equal(mergeCases.conflictBothNonEmpty.conflict, true);
+  assert.equal(mergeCases.conflictLocalEmpty.action, "pull");
+  assert.equal(mergeCases.conflictLocalEmpty.value, "VG+");
+
+  // 2. Verify Shelf Media/Sleeve selects + swipe-left Remove on Shelf, Wantlist, Recent
+  const uiChecks = evalInApp(`(() => {
+    const alb = { id: "alb_swipe_1", title: "Blue Train", artist: "John Coltrane", year: "1957", cover: "https://example.com/bt.jpg", discogs: { releaseId: "12345" } };
+    ALBUMS[alb.id] = alb;
+    state.crateIds = [alb.id];
+    state.wantlistIds = [alb.id];
+    state.recentHistory = [{ id: alb.id, title: alb.title, artist: alb.artist, year: alb.year, cover: alb.cover, viewedAt: Date.now() }];
+    state.activeTab = "crate";
+    state.crateViewMode = "list";
+
+    // Set condition locally while disconnected -> saves local grade and preserves empty base for future 3-way push
+    setAlbumCondition(alb.id, { media: "NM", sleeve: "VG+", autoSync: false });
+    const gAfterSet = loadVinylGradesStore()[alb.id];
+
+    // Reconcile against unchanged Discogs remote ("") -> should queue push!
+    const recPush = reconcileAlbumConditionThreeWay(alb.id, "", "");
+
+    // Now simulate Discogs updated remotely after base was synced to NM/VG+
+    const gStore = loadVinylGradesStore();
+    gStore[alb.id].discogsBaseMedia = "NM";
+    gStore[alb.id].discogsBaseSleeve = "VG+";
+    saveVinylGradesStore(gStore);
+    const recPull = reconcileAlbumConditionThreeWay(alb.id, "Very Good Plus (VG+)", "Near Mint (NM or M-)");
+    const gAfterPull = loadVinylGradesStore()[alb.id];
+
+    state.shelfSection = "shelf";
+    render();
+    const shelfHtml = document.getElementById("app-viewport").innerHTML;
+
+    state.shelfSection = "wantlist";
+    render();
+    const wantlistHtml = document.getElementById("app-viewport").innerHTML;
+
+    state.shelfSection = "recent";
+    render();
+    const recentHtml = document.getElementById("app-viewport").innerHTML;
+
+    removeRecentRecordView(alb.id);
+    const recentCountAfterRemove = state.recentHistory.length;
+
+    return { gAfterSet, recPush, recPull, gAfterPull, shelfHtml, wantlistHtml, recentHtml, recentCountAfterRemove };
+  })()`);
+
+  assert.equal(uiChecks.gAfterSet.playGrade, "NM");
+  assert.equal(uiChecks.gAfterSet.sleeveGrade, "VG+");
+  assert.equal(uiChecks.recPush.needsPush, true, "Local edit ahead of Discogs base must queue push");
+  assert.equal(uiChecks.recPull.pulled, true, "Remote Discogs edit ahead of base must pull locally");
+  assert.equal(uiChecks.gAfterPull.playGrade, "VG+");
+  assert.equal(uiChecks.gAfterPull.sleeveGrade, "NM");
+  assert.equal(uiChecks.gAfterPull.discogsBaseMedia, "VG+");
+  assert.equal(uiChecks.gAfterPull.discogsBaseSleeve, "NM");
+
+  assert.ok(uiChecks.shelfHtml.includes('data-shelf-media-grade="alb_swipe_1"'), "Shelf card should render Media condition selector");
+  assert.ok(uiChecks.shelfHtml.includes('data-shelf-sleeve-grade="alb_swipe_1"'), "Shelf card should render Sleeve condition selector");
+  assert.ok(uiChecks.shelfHtml.includes('data-swipe-remove-list="shelf"'), "Shelf card should include swipe-left Remove action");
+  assert.ok(uiChecks.wantlistHtml.includes('data-swipe-remove-list="wantlist"'), "Wantlist card should include swipe-left Remove action");
+  assert.ok(uiChecks.recentHtml.includes('data-swipe-remove-list="recent"'), "Recent card should include swipe-left Remove action");
+  assert.equal(uiChecks.recentCountAfterRemove, 0, "removeRecentRecordView should remove the swiped item from Recent history");
 });
