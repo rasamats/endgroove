@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.87", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.87-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.88", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.88-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.87"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.88"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.87"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "87"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.88"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "88"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10598,6 +10598,9 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   assert.ok(html.includes("body.font-size-large .recent-history-card .truncate"), "Recent cards wrap cleanly on Large font size");
   assert.ok(html.includes("body.font-size-large [data-transfer-card] .truncate"), "Transfers cards wrap cleanly on Large font size");
   assert.ok(html.includes("body.font-size-large .eg-card-inline-actions") && (html.match(/eg-card-inline-actions/g) || []).length >= 5, "All 4 lists move inline action buttons onto a second row on Large/Extra Large fonts");
+  assert.ok(html.includes("body.font-size-large .eg-card-chevron") && (html.match(/eg-card-chevron/g) || []).length >= 4, "Chevron hidden only on Large/Extra Large fonts");
+  assert.ok(html.includes("body.font-size-large .eg-card-main-btn") && (html.match(/eg-card-main-btn/g) || []).length >= 5, "All 4 lists expand album title/description to full width on Large/Extra Large fonts");
+  assert.ok(html.includes("body.font-size-large .eg-card-select-btn") && (html.match(/eg-card-select-btn/g) || []).length >= 5, "All 4 lists move selection checkbox onto the second row with action buttons on Large/Extra Large fonts");
   assert.ok(!html.includes("apply-wantlist-bulk-edit-btn"), "Removed dead Wantlist genre/condition bulk handler");
 
   // 5. Runtime verification of Wantlist two-way sync (username included, removals pushed, unsynced items pushed, pages pulled)

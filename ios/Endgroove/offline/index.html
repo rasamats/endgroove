@@ -375,20 +375,51 @@
     html[data-font-size="large"] .eg-card-header-row,
     html[data-font-size="xlarge"] .eg-card-header-row {
       flex-wrap: wrap !important;
+      align-items: center !important;
+      row-gap: 0.375rem;
+    }
+    body.font-size-large .eg-card-main-btn,
+    body.font-size-xlarge .eg-card-main-btn,
+    html[data-font-size="large"] .eg-card-main-btn,
+    html[data-font-size="xlarge"] .eg-card-main-btn {
+      order: 1 !important;
+      flex: 1 0 100% !important;
+      width: 100% !important;
       align-items: flex-start !important;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid rgba(63, 63, 70, 0.55);
+    }
+    body.theme-day.font-size-large .eg-card-main-btn,
+    body.theme-day.font-size-xlarge .eg-card-main-btn {
+      border-bottom-color: rgba(203, 213, 225, 0.8);
+    }
+    body.font-size-large .eg-card-chevron,
+    body.font-size-xlarge .eg-card-chevron,
+    html[data-font-size="large"] .eg-card-chevron,
+    html[data-font-size="xlarge"] .eg-card-chevron {
+      display: none !important;
+    }
+    body.font-size-large .eg-card-select-btn,
+    body.font-size-xlarge .eg-card-select-btn,
+    html[data-font-size="large"] .eg-card-select-btn,
+    html[data-font-size="xlarge"] .eg-card-select-btn {
+      order: 2 !important;
+      margin-right: auto !important;
     }
     body.font-size-large .eg-card-inline-actions,
     body.font-size-xlarge .eg-card-inline-actions,
     html[data-font-size="large"] .eg-card-inline-actions,
     html[data-font-size="xlarge"] .eg-card-inline-actions {
-      flex-basis: 100% !important;
-      width: 100% !important;
-      justify-content: flex-end !important;
-      padding-left: 1.75rem;
-      margin-top: 0.25rem;
-      padding-top: 0.375rem;
-      border-top: 1px solid rgba(63, 63, 70, 0.55);
+      order: 3 !important;
+      margin-left: auto !important;
+      flex-wrap: wrap !important;
       gap: 0.375rem;
+    }
+    body.font-size-large .eg-shelf-meta-row,
+    body.font-size-xlarge .eg-shelf-meta-row,
+    html[data-font-size="large"] .eg-shelf-meta-row,
+    html[data-font-size="xlarge"] .eg-shelf-meta-row {
+      padding-left: 0 !important;
     }
     .ac-dropdown {
       background-color: #141418;
@@ -2397,7 +2428,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.87";
+    const APP_VERSION = "0.1.88";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2446,6 +2477,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.88",
+        date: "2026-12-29",
+        notes: [
+          "On Large (L) and Extra Large (XL) fonts, hid the '>' chevron and expanded album titles and descriptions across the full card width in Shelf, Wantlist, Recent, and Transfers.",
+          "On L and XL fonts, moved the selection checkbox onto the second row alongside the Transfer, Share, and Remove buttons while keeping Small and Medium compact."
+        ]
+      },
       {
         version: "0.1.87",
         date: "2026-12-29",
@@ -18890,10 +18929,10 @@
           </div>
           <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
             <div class="eg-card-header-row flex items-center gap-2.5">
-              <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+              <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="eg-card-select-btn select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                 <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
               </button>
-              <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
+              <button type="button" data-open-crate-album="${album.id}" class="eg-card-main-btn open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                 <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                 <div class="min-w-0 flex-1">
                   <p class="eg-title text-sm font-semibold text-white truncate">${album.title}</p>
@@ -18909,7 +18948,7 @@
                     ${shelfTransferBadgeHtml}
                   </div>
                 </div>
-                <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
+                <i data-lucide="chevron-right" class="eg-card-chevron w-4 h-4 text-zinc-500 shrink-0"></i>
               </button>
               <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
                 ${!getActiveTransferForAlbum(album.id) ? `
@@ -18925,7 +18964,7 @@
                 </button>
               </div>
             </div>
-            <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
+            <div class="eg-shelf-meta-row flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <select data-shelf-media-grade="${album.id}" aria-label="Media condition for ${escapeHtml(album.title)}" class="shelf-condition-select crate-select px-1.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                   ${condOpts.map(opt => `<option value="${opt}" ${mediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: —'}</option>`).join('')}
@@ -19491,10 +19530,10 @@
                             </button>
                           </div>
                           <div class="eg-swipe-card recent-history-card eg-card-header-row relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
-                            <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+                            <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="eg-card-select-btn select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelR ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelR ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
-                            <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
+                            <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="eg-card-main-btn open-recent-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                               <img src="${item.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(item.title || '')}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10" />
                               <div class="min-w-0 flex-1">
                                 <p class="eg-title text-sm font-semibold text-white truncate">${escapeStoryText(item.title || 'Untitled')}</p>
@@ -19507,7 +19546,7 @@
                                   </div>
                                 ` : ''}
                               </div>
-                              <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
+                              <i data-lucide="chevron-right" class="eg-card-chevron w-4 h-4 text-zinc-500 shrink-0"></i>
                             </button>
                             <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
                               <button type="button" data-remove-recent="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="remove-recent-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
@@ -19691,10 +19730,10 @@
                           </div>
                           <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${isSelW ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
                             <div class="eg-card-header-row flex items-center gap-2.5">
-                              <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+                              <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="eg-card-select-btn select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                                 <i data-lucide="${isSelW ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelW ? 'text-amber-400' : 'text-zinc-500'}"></i>
                               </button>
-                              <button type="button" data-open-wantlist-album="${a.id}" class="open-wantlist-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
+                              <button type="button" data-open-wantlist-album="${a.id}" class="eg-card-main-btn open-wantlist-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                                 <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(a.title || '')}" class="w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                                 <div class="min-w-0 flex-1">
                                   <p class="eg-title text-sm font-semibold text-white truncate">${escapeStoryText(a.title || 'Untitled')}</p>
@@ -19726,7 +19765,7 @@
                                     ` : '')}
                                   </div>
                                 </div>
-                                <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
+                                <i data-lucide="chevron-right" class="eg-card-chevron w-4 h-4 text-zinc-500 shrink-0"></i>
                               </button>
                               <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
                                 <button type="button" data-share-crate-album="${a.id}" aria-label="Share ${escapeHtml(a.title || '')}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
@@ -20978,10 +21017,10 @@
                         </div>
                         <div data-transfer-card="${escapeHtml(tr.id)}" class="eg-swipe-card relative z-10 p-3.5 rounded-2xl border space-y-2.5 transition-transform duration-150 ease-out ${isSelT ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
                           <div class="eg-card-header-row flex items-center justify-between gap-2">
-                            <button type="button" data-toggle-transfer-select="${escapeHtml(tr.id)}" aria-label="Select transfer" class="select-transfer-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+                            <button type="button" data-toggle-transfer-select="${escapeHtml(tr.id)}" aria-label="Select transfer" class="eg-card-select-btn select-transfer-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelT ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelT ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
-                            <button type="button" data-open-transfer-album="${escapeHtml(tr.id)}" class="open-transfer-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
+                            <button type="button" data-open-transfer-album="${escapeHtml(tr.id)}" class="eg-card-main-btn open-transfer-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
                               <img src="${snap.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(snap.title || 'Record')}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
                               <div class="min-w-0 flex-1">
                                 <p class="eg-title text-sm font-semibold text-white truncate">${escapeHtml(snap.title || 'Vinyl Record')}</p>
