@@ -5343,6 +5343,7 @@ test("71. My Shelf supports full-field search, sorting by every metadata attribu
     // Render grouped by label
     state.crateDiscogsFilter = "all";
     state.crateGroupBy = "label";
+    state.showShelfFilters = true;
     const html = renderCrateView();
 
     return {
@@ -5858,6 +5859,7 @@ test("79. My Shelf and Friend's Shelf support sorting by Audiophile Value and Hi
     ALBUMS["rumours"].ratings = { audiophile: { score: 8.6, note: "" }, historic: { score: 9.2, note: "" } };
     ALBUMS["kind-of-blue"].ratings = { audiophile: { score: 9.4, note: "" }, historic: { score: 9.9, note: "" } };
     ALBUMS["dark-side"].ratings = { audiophile: { score: 9.8, note: "" }, historic: { score: 9.5, note: "" } };
+    state.showShelfFilters = true;
     state.crateSortBy = "audiophile";
     state.crateSortDir = "desc";
     render();
@@ -6014,6 +6016,7 @@ test("82. Auto-Assign Crates creates/matches genre crates and Settings toggle au
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
+    state.showShelfFilters = true;
     state.crates = [];
     state.albumCrateMap = {};
     state.crateIds = ["kind-of-blue", "rumours"];
@@ -6173,6 +6176,7 @@ test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays
     ];
     state.crateIds = ["kind-of-blue"];
     state.albumCrateMap = { "kind-of-blue": "c-jazz" };
+    state.showShelfFilters = true;
     state.activeCrateFilter = "all";
     state.showNewCrateForm = false;
     render();
@@ -8060,8 +8064,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.75", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.75-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.76", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.76-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8088,7 +8092,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.75"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.76"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8207,8 +8211,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.75"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "75"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.76"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "76"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9632,7 +9636,7 @@ test("158. Large and XL font sizes apply root scale, un-truncate titles, and kee
       xlFontSize,
       xlStored,
       heroWraps: storyHtml.includes('eg-action-row flex flex-wrap items-center justify-between gap-2'),
-      gradeRowWraps: storyHtml.includes('flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70'),
+      gradeRowWraps: storyHtml.includes('flex flex-wrap items-center justify-between gap-2') && storyHtml.includes('id="surface-play-grade-select"') && storyHtml.includes('id="surface-sleeve-grade-select"'),
       feedToolbarWraps: feedHtml.includes('id="social-feed-actions" class="flex flex-wrap items-center justify-between gap-2"') && feedHtml.includes('flex flex-wrap items-center gap-1.5 min-w-0')
     };
   })()`);

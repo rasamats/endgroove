@@ -2376,7 +2376,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.75";
+    const APP_VERSION = "0.1.76";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2425,6 +2425,17 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.76",
+        date: "2026-12-29",
+        notes: [
+          "Camera viewfinder now checks low light before motion blur, relaxes handheld shake thresholds, and makes the 'Too dark - tap to turn on flash' pill clickable to toggle the torch",
+          "Fixed Recent history population for scanned & wantlist records so Recents always records viewed LPs",
+          "Added dedicated Filter buttons on Shelf, Wantlist, and Recent tabs so search & filter controls stay tucked away until tapped",
+          "Fixed Visual Surface Check camera upload (bug using wrong album ID state) and added a direct 'Evaluate with Camera' button that auto-analyzes after snapping",
+          "Added two-way Media & Sleeve Condition grading synced with Discogs collection notes fields"
+        ]
+      },
       {
         version: "0.1.75",
         date: "2026-12-29",
@@ -3652,6 +3663,10 @@
       wantlistMeta: {}, // { [albumId]: { addedAt, storeName, storePrice, condition, notes, discogsSynced, discogsReleaseId } }
       shelfSection: "shelf", // 'shelf' | 'wantlist'
       wantlistStoreFilter: "all", // 'all' | 'spotted' | <storeName>
+      showShelfFilters: false,
+      recentQuery: "",
+      recentFilter: "all", // 'all' | 'shelf' | 'wantlist'
+      wantlistQuery: "",
       wantlistImportBusy: false,
       storeMode: false,
       storeDetecting: false,
@@ -9215,6 +9230,7 @@
         state.soundError = "";
         persistCrate();
         recordUserSpin(identified, "listen");
+        recordRecentRecordView(identified);
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
@@ -9536,6 +9552,7 @@
         setTimeout(() => {
           if (overlay) overlay.classList.add("hidden");
           state.isScanning = false;
+          recordRecentRecordView(identified);
           state.storySection = mode === "pressing" ? "pressing" : "story";
           state.activeTab = "story";
           const dup = findDuplicateOnShelf(identified);
@@ -10008,6 +10025,20 @@
 
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
+            }
+            if (Array.isArray(item.notes) && item.notes.length) {
+              const mediaNote = item.notes.find(n => Number(n.field_id) === 1 && n.value);
+              const sleeveNote = item.notes.find(n => Number(n.field_id) === 2 && n.value);
+              if (mediaNote || sleeveNote) {
+                const gStore = loadVinylGradesStore();
+                const prevG = gStore[albumId] || {};
+                gStore[albumId] = {
+                  ...prevG,
+                  ...(mediaNote ? { playGrade: normalizeConditionShort(mediaNote.value) || prevG.playGrade || "" } : {}),
+                  ...(sleeveNote ? { sleeveGrade: normalizeConditionShort(sleeveNote.value) || prevG.sleeveGrade || "" } : {})
+                };
+                saveVinylGradesStore(gStore);
+              }
             }
             if (seenInRun.has(albumId)) {
               duplicateCopies += 1;
@@ -13868,15 +13899,15 @@
         const lapMean = count ? lapSum / count : 0;
         const sharpness = count ? Math.max(0, (lapSqSum / count) - (lapMean * lapMean)) : 0;
 
-        if (motionDelta > 16.0) {
-          return { status: "moving", label: "Hold steady — camera moving", locked: false, score: sharpness, motionDelta, gray };
-        }
+        const minLuma = mode === "pressing" ? 42 : 48;
+        const minSharpness = mode === "barcode" ? 110 : (mode === "pressing" ? 90 : 85);
 
-        const minLuma = mode === "pressing" ? 36 : 42;
-        const minSharpness = mode === "barcode" ? 120 : (mode === "pressing" ? 100 : 95);
-
+        // Check low light BEFORE motion so high-ISO grain in dark rooms shows the flash prompt instead of a shake warning
         if (meanLuma < minLuma) {
           return { status: "dark", label: "Too dark - tap to turn on flash", locked: false, score: sharpness, motionDelta, gray };
+        }
+        if (motionDelta > 28.0) {
+          return { status: "moving", label: "Hold steady — camera moving", locked: false, score: sharpness, motionDelta, gray };
         }
         if (glareRatio > 0.22) {
           return { status: "glare", label: "Glare — tilt sleeve slightly", locked: false, score: sharpness, motionDelta, gray };
@@ -13955,7 +13986,7 @@
             return { status: "no_target", label: "Center round label & deadwax in circle", locked: false, score: sharpness, motionDelta, ringContrast, radialCoverage, gray };
           }
         } else {
-          if (lumaStdDev < 18 || motionDelta > 13.0) {
+          if (lumaStdDev < 16 || motionDelta > 24.0) {
             return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, gray };
           }
         }
@@ -15613,9 +15644,9 @@
               ${!hasPreview ? `
                 <div class="absolute bottom-2.5 inset-x-3 z-20 flex flex-col items-center gap-1.5">
                   ${state.cameraLive ? `
-                    <div id="live-camera-hint-pill" class="vf-pill pointer-events-none px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-100 text-center leading-snug max-w-full">
+                    <button type="button" id="live-camera-hint-pill" class="vf-pill px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-100 text-center leading-snug max-w-full cursor-pointer">
                       ${escapeStoryText(getViewfinderHintForMode(state.scanMode, true))} · Tap to capture
-                    </div>
+                    </button>
                   ` : ''}
                   <div id="vf-scan-submodes" class="grid grid-cols-3 gap-0.5 p-0.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 w-full max-w-[290px]">
                     <button type="button" data-scan-mode="cover" class="scan-mode-btn vf-submode-btn py-1 px-2 rounded-full text-[10px] font-semibold transition ${isCoverMode ? 'bg-amber-400 text-zinc-950' : 'text-zinc-200 hover:text-white'}">
@@ -17114,15 +17145,22 @@
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 cursor-pointer transition">
-              <i data-lucide="camera" class="w-3.5 h-3.5 text-amber-400"></i>
-              <span>${hasPhoto ? 'Change Surface Photo' : 'Add Surface Photo'}</span>
-              <input id="surface-grade-file-input" type="file" accept="image/*" class="hidden" />
+            <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold cursor-pointer transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <span>Evaluate with Camera</span>
+              <input id="surface-grade-camera-input" type="file" accept="image/*" capture="environment" data-grade-album="${album.id}" class="hidden" />
             </label>
-            <button type="button" id="surface-grade-run-btn" data-grade-album="${album.id}" ${(!hasPhoto || busy) ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition disabled:opacity-50">
-              <i data-lucide="${busy ? 'loader-2' : 'sparkles'}" class="w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}"></i>
-              <span>${busy ? 'Analyzing…' : 'Analyze Surface'}</span>
-            </button>
+            <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 cursor-pointer transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>${hasPhoto ? 'Change Photo' : 'Upload Photo'}</span>
+              <input id="surface-grade-file-input" type="file" accept="image/*" data-grade-album="${album.id}" class="hidden" />
+            </label>
+            ${hasPhoto ? `
+              <button type="button" id="surface-grade-run-btn" data-grade-album="${album.id}" ${busy ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-bold transition disabled:opacity-50">
+                <i data-lucide="${busy ? 'loader-2' : 'sparkles'}" class="w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}"></i>
+                <span>${busy ? 'Analyzing…' : 'Re-Analyze'}</span>
+              </button>
+            ` : ''}
           </div>
 
           ${err ? `<p class="text-[11px] text-rose-300">${escapeHtml(err)}</p>` : ''}
@@ -17143,14 +17181,101 @@
             </div>
           ` : ''}
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70">
-            <label for="surface-play-grade-select" class="text-[11px] font-medium text-zinc-400">Manual Play Grade</label>
-            <select id="surface-play-grade-select" data-grade-album="${album.id}" class="px-2.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-amber-400">
-              ${gradeChoices.map(g => `<option value="${g}" ${playGrade === g ? 'selected' : ''}>${g || 'Not graded'}</option>`).join('')}
-            </select>
+          <div class="space-y-2 pt-2 border-t border-zinc-800/70">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="surface-play-grade-select" class="text-[11px] font-medium text-zinc-400">Media Condition</label>
+              <select id="surface-play-grade-select" data-grade-album="${album.id}" class="px-2.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-amber-400">
+                ${gradeChoices.map(g => `<option value="${g}" ${playGrade === g ? 'selected' : ''}>${g || 'Not graded'}</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="surface-sleeve-grade-select" class="text-[11px] font-medium text-zinc-400">Sleeve Condition</label>
+              <select id="surface-sleeve-grade-select" data-grade-album="${album.id}" class="px-2.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-amber-400">
+                ${gradeChoices.map(g => `<option value="${g}" ${(entry.sleeveGrade || '') === g ? 'selected' : ''}>${g || 'Not graded'}</option>`).join('')}
+              </select>
+            </div>
+            ${isDiscogsConnected() && isAlbumInDiscogs(album.id) ? `
+              <button type="button" id="surface-sync-discogs-condition-btn" data-grade-album="${album.id}" class="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span>Sync Condition to Discogs</span>
+              </button>
+            ` : ''}
           </div>
         </div>
       `;
+    }
+
+    function toDiscogsConditionLabel(shortGrade) {
+      const m = {
+        "M": "Mint (M)",
+        "NM": "Near Mint (NM or M-)",
+        "VG+": "Very Good Plus (VG+)",
+        "VG": "Very Good (VG)",
+        "G+": "Good Plus (G+)",
+        "G": "Good (G)",
+        "F/P": "Fair (F)",
+        "F": "Fair (F)",
+        "P": "Poor (P)"
+      };
+      return m[String(shortGrade || "").trim().toUpperCase()] || String(shortGrade || "").trim();
+    }
+
+    function normalizeConditionShort(discogsLabel) {
+      const s = String(discogsLabel || "").trim();
+      if (!s) return "";
+      const u = s.toUpperCase();
+      if (u.includes("(M)") || u === "M" || u.startsWith("MINT")) return "M";
+      if (u.includes("(NM") || u === "NM" || u.includes("NEAR MINT")) return "NM";
+      if (u.includes("(VG+)") || u === "VG+" || u.includes("VERY GOOD PLUS")) return "VG+";
+      if (u.includes("(VG)") || u === "VG" || u.includes("VERY GOOD")) return "VG";
+      if (u.includes("(G+)") || u === "G+" || u.includes("GOOD PLUS")) return "G+";
+      if (u.includes("(G)") || u === "G" || u.startsWith("GOOD")) return "G";
+      if (u.includes("(F)") || u.includes("(P)") || u.includes("FAIR") || u.includes("POOR")) return "F/P";
+      return "";
+    }
+
+    async function syncConditionToDiscogs(albumId) {
+      const alb = ALBUMS[albumId];
+      if (!alb || !isDiscogsConnected()) {
+        showToast("Connect Discogs in Settings to sync condition");
+        return false;
+      }
+      const rid = (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || "";
+      if (!rid) {
+        showToast("No Discogs release ID linked to this record");
+        return false;
+      }
+      const store = loadVinylGradesStore();
+      const rec = store[albumId] || {};
+      const payload = {
+        action: "update_condition",
+        username: state.discogsUsername,
+        releaseId: rid,
+        instanceId: (state.discogsInstanceMap && state.discogsInstanceMap[albumId]) || ""
+      };
+      if (rec.playGrade) payload.mediaCondition = toDiscogsConditionLabel(rec.playGrade);
+      if (rec.sleeveGrade) payload.sleeveCondition = toDiscogsConditionLabel(rec.sleeveGrade);
+      if (!payload.mediaCondition && !payload.sleeveCondition) {
+        showToast("Set a Media or Sleeve condition first");
+        return false;
+      }
+      try {
+        showToast("Syncing condition to Discogs…");
+        const res = await discogsApiFetch(payload);
+        if (res && res.ok) {
+          if (res.instanceId) {
+            state.discogsInstanceMap = state.discogsInstanceMap || {};
+            state.discogsInstanceMap[albumId] = String(res.instanceId);
+          }
+          showToast("Condition synced to Discogs!");
+          return true;
+        }
+        showToast((res && res.error) || "Could not sync condition to Discogs");
+        return false;
+      } catch (err) {
+        showToast("Could not sync condition to Discogs");
+        return false;
+      }
     }
 
     async function runVinylSurfaceGrade(albumId) {
@@ -18110,7 +18235,20 @@
           </div>
 
           ${state.shelfSection === 'recent' ? (() => {
-            const recentItems = pruneRecentHistoryList(state.recentHistory || [], state.historyRetentionDays, state.historyMaxCount);
+            const recentAll = pruneRecentHistoryList(state.recentHistory || [], state.historyRetentionDays, state.historyMaxCount);
+            const rQ = String(state.recentQuery || "").trim().toLowerCase();
+            const recentItems = recentAll.filter(item => {
+              const inShelf = state.crateIds.includes(item.id);
+              const inWant = isInWantlist(item.id);
+              if (state.recentFilter === "shelf" && !inShelf) return false;
+              if (state.recentFilter === "wantlist" && !inWant) return false;
+              if (rQ) {
+                const hay = [item.title, item.artist, item.year, item.label, item.catalogNo].filter(Boolean).join(" ").toLowerCase();
+                if (!hay.includes(rQ)) return false;
+              }
+              return true;
+            });
+            const hasActiveRecentFilter = Boolean(rQ || state.recentFilter !== "all");
             const depthLabel = state.historyRetentionDays > 0
               ? `Last ${state.historyRetentionDays === 7 ? '1 week' : `${state.historyRetentionDays} days`} · up to ${state.historyMaxCount} records`
               : `Unlimited time · up to ${state.historyMaxCount} records`;
@@ -18119,15 +18257,33 @@
                 <div class="flex items-center justify-between gap-2 px-1">
                   <span class="text-[11px] text-zinc-400">${depthLabel}</span>
                   <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold transition ${state.showShelfFilters || hasActiveRecentFilter ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
+                      <i data-lucide="sliders-horizontal" class="w-3 h-3"></i>
+                      <span>Filter${hasActiveRecentFilter ? ' •' : ''}</span>
+                    </button>
                     <button type="button" id="recent-configure-depth-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-semibold text-amber-300 transition">Settings</button>
-                    ${recentItems.length > 0 ? `<button type="button" id="recent-clear-history-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-medium text-zinc-400 hover:text-rose-300 transition">Clear</button>` : ''}
+                    ${recentAll.length > 0 ? `<button type="button" id="recent-clear-history-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-medium text-zinc-400 hover:text-rose-300 transition">Clear</button>` : ''}
                   </div>
                 </div>
+                ${state.showShelfFilters ? `
+                  <div id="recent-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+                    <div class="relative">
+                      <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                      <input id="recent-search-input" type="text" value="${escapeHtml(state.recentQuery || '')}" placeholder="Search recent artist, album, label, year…" class="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70" />
+                      ${state.recentQuery ? `<button type="button" id="recent-search-clear-btn" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <button type="button" data-recent-filter="all" class="recent-filter-btn px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${state.recentFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">All (${recentAll.length})</button>
+                      <button type="button" data-recent-filter="shelf" class="recent-filter-btn px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${state.recentFilter === 'shelf' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">On Shelf</button>
+                      <button type="button" data-recent-filter="wantlist" class="recent-filter-btn px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${state.recentFilter === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">In Wantlist</button>
+                    </div>
+                  </div>
+                ` : ''}
                 ${recentItems.length === 0 ? `
                   <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
                     <i data-lucide="history" class="w-8 h-8 text-amber-400 mx-auto"></i>
-                    <p class="text-sm font-semibold text-white">No recently viewed records yet</p>
-                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">Every LP you scan, search, or open in Record View appears here so you can jump back in or save it to your Wantlist later.</p>
+                    <p class="text-sm font-semibold text-white">${recentAll.length > 0 ? 'No recent records match your filter' : 'No recently viewed records yet'}</p>
+                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${recentAll.length > 0 ? 'Try clearing your search or switching back to All.' : 'Every LP you scan, search, or open in Record View appears here so you can jump back in or save it to your Wantlist later.'}</p>
                   </div>
                 ` : `
                   <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
@@ -18168,23 +18324,27 @@
           })() : state.shelfSection === 'wantlist' ? (() => {
             const wIds = (state.wantlistIds || []).filter(id => Boolean(ALBUMS[id]));
             const storeNames = Array.from(new Set(wIds.map(id => (state.wantlistMeta[id] && state.wantlistMeta[id].storeName) || "").filter(Boolean)));
+            const wQ = String(state.wantlistQuery || "").trim().toLowerCase();
+            const hasActiveWantFilter = Boolean(wQ || state.wantlistStoreFilter !== "all");
             const filteredIds = wIds.filter(id => {
               const m = state.wantlistMeta[id] || {};
-              if (state.wantlistStoreFilter === "spotted") return Boolean(m.storeName);
-              if (state.wantlistStoreFilter !== "all") return (m.storeName || "") === state.wantlistStoreFilter;
+              const a = ALBUMS[id] || {};
+              if (state.wantlistStoreFilter === "spotted" && !m.storeName) return false;
+              if (state.wantlistStoreFilter !== "all" && state.wantlistStoreFilter !== "spotted" && (m.storeName || "") !== state.wantlistStoreFilter) return false;
+              if (wQ) {
+                const hay = [a.title, a.artist, a.year, a.label, a.genre, a.catalogNo, m.storeName].filter(Boolean).join(" ").toLowerCase();
+                if (!hay.includes(wQ)) return false;
+              }
               return true;
             });
             const sessions = Array.isArray(state.storeSessions) ? state.storeSessions.slice(0, 5) : [];
             return `
               <div id="wantlist-panel" class="space-y-3">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <button type="button" data-wantlist-filter="all" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">All (${wIds.length})</button>
-                    <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">Spotted in Store</button>
-                    ${storeNames.slice(0, 4).map(sn => `
-                      <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40' : 'bg-zinc-900 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
-                    `).join('')}
-                  </div>
+                  <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold transition ${state.showShelfFilters || hasActiveWantFilter ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
+                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                    <span>Filter${hasActiveWantFilter ? ' •' : ''}</span>
+                  </button>
                   ${isDiscogsConnected() ? `
                     <button type="button" id="import-discogs-wantlist-btn" ${state.wantlistImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
                       <i data-lucide="${state.wantlistImportBusy ? 'loader-2' : 'download'}" class="w-3 h-3 ${state.wantlistImportBusy ? 'animate-spin' : ''}"></i>
@@ -18192,6 +18352,22 @@
                     </button>
                   ` : ''}
                 </div>
+                ${state.showShelfFilters ? `
+                  <div id="wantlist-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+                    <div class="relative">
+                      <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                      <input id="wantlist-search-input" type="text" value="${escapeHtml(state.wantlistQuery || '')}" placeholder="Search wantlist artist, album, label, store…" class="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70" />
+                      ${state.wantlistQuery ? `<button type="button" id="wantlist-search-clear-btn" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <button type="button" data-wantlist-filter="all" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">All (${wIds.length})</button>
+                      <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">Spotted in Store</button>
+                      ${storeNames.slice(0, 4).map(sn => `
+                        <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : ''}
 
                 ${sessions.length > 0 ? `
                   <div id="digging-sessions-card" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-1.5">
@@ -18303,6 +18479,17 @@
             </div>
           ` : ''}
 
+          ${state.crateIds.length > 0 ? `
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showShelfFilters || hasActiveFilters ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span>${state.showShelfFilters ? 'Hide Filters' : 'Filter'}${hasActiveFilters && !state.showShelfFilters ? ' •' : ''}</span>
+              </button>
+              <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.length} shown</span>
+            </div>
+          ` : ''}
+
+          ${state.showShelfFilters ? `
           <!-- Search Input (Searches Author, Album, Label, Genre, Year, Crate, Catalog #, Country) -->
           <div class="relative mb-3">
             <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
@@ -18320,12 +18507,15 @@
             ` : ''}
           </div>
 
+          ` : ''}
+
           ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
             <div class="mb-3.5">
               ${renderCrateFlowHtml(savedAlbums)}
             </div>
           ` : ''}
 
+          ${state.showShelfFilters ? `
           <!-- Crates Organizer (Genre / Custom Bins inside My Shelf) -->
           <div id="shelf-crates-section" class="mb-3 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
@@ -18485,6 +18675,7 @@
                 ` : ''}
               </div>
             </div>
+          ` : ''}
           ` : ''}
 
           ${state.crateIds.length === 0 ? `
@@ -21931,9 +22122,8 @@
         el.addEventListener("click", () => {
           const aid = el.dataset.openWantlistAlbum;
           if (aid && ALBUMS[aid]) {
-            state.selectedAlbumId = aid;
-            state.activeTab = "story";
-            state.storySection = "pressing";
+            openAlbumStory(aid);
+            return;
             render();
           }
         });
@@ -22039,40 +22229,104 @@
       }
       syncDeckFaceplate();
 
-      const surfInput = document.getElementById("surface-grade-file-input");
-      if (surfInput && state.activeAlbumId) {
-        surfInput.addEventListener("change", (e) => {
+      const handleSurfacePhotoFile = (inputEl, autoRun) => {
+        if (!inputEl) return;
+        inputEl.addEventListener("change", (e) => {
+          const aid = inputEl.getAttribute("data-grade-album") || state.selectedAlbumId;
           const file = e.target.files && e.target.files[0];
-          if (!file) return;
+          if (!file || !aid) return;
           const reader = new FileReader();
           reader.onload = () => {
             const raw = String(reader.result || "");
             const comma = raw.indexOf(",");
             const base64 = comma >= 0 ? raw.slice(comma + 1) : raw;
             state.surfaceGradePhotoById = state.surfaceGradePhotoById || {};
-            state.surfaceGradePhotoById[state.activeAlbumId] = { base64, mimeType: file.type || "image/jpeg" };
-            if (state.surfaceGradeErrorById) delete state.surfaceGradeErrorById[state.activeAlbumId];
-            render();
+            state.surfaceGradePhotoById[aid] = { base64, mimeType: file.type || "image/jpeg" };
+            if (state.surfaceGradeErrorById) delete state.surfaceGradeErrorById[aid];
+            if (autoRun) {
+              runVinylSurfaceGrade(aid);
+            } else {
+              render();
+            }
           };
           reader.readAsDataURL(file);
         });
-      }
+      };
+      handleSurfacePhotoFile(document.getElementById("surface-grade-camera-input"), true);
+      handleSurfacePhotoFile(document.getElementById("surface-grade-file-input"), false);
       const surfRunBtn = document.getElementById("surface-grade-run-btn");
       if (surfRunBtn) {
         surfRunBtn.addEventListener("click", () => {
-          const aid = surfRunBtn.getAttribute("data-grade-album") || state.activeAlbumId;
+          const aid = surfRunBtn.getAttribute("data-grade-album") || state.selectedAlbumId;
           if (aid) runVinylSurfaceGrade(aid);
         });
+      }
+      const surfSleeveSel = document.getElementById("surface-sleeve-grade-select");
+      if (surfSleeveSel) {
+        surfSleeveSel.addEventListener("change", () => {
+          const aid = surfSleeveSel.getAttribute("data-grade-album") || state.selectedAlbumId;
+          if (!aid) return;
+          const store = loadVinylGradesStore();
+          store[aid] = { ...(store[aid] || {}), sleeveGrade: surfSleeveSel.value || "" };
+          saveVinylGradesStore(store);
+          showToast(surfSleeveSel.value ? `Saved sleeve condition: ${surfSleeveSel.value}` : "Cleared sleeve condition");
+        });
+      }
+      const surfSyncBtn = document.getElementById("surface-sync-discogs-condition-btn");
+      if (surfSyncBtn) {
+        surfSyncBtn.addEventListener("click", () => {
+          const aid = surfSyncBtn.getAttribute("data-grade-album") || state.selectedAlbumId;
+          if (aid) syncConditionToDiscogs(aid);
+        });
+      }
+      const toggleShelfFiltersBtn = document.getElementById("toggle-shelf-filters-btn");
+      if (toggleShelfFiltersBtn) {
+        toggleShelfFiltersBtn.addEventListener("click", () => {
+          state.showShelfFilters = !state.showShelfFilters;
+          render();
+        });
+      }
+      const recentSearchInput = document.getElementById("recent-search-input");
+      if (recentSearchInput) {
+        recentSearchInput.addEventListener("input", (e) => {
+          state.recentQuery = e.target.value || "";
+          render();
+          const el = document.getElementById("recent-search-input");
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        });
+      }
+      const recentSearchClearBtn = document.getElementById("recent-search-clear-btn");
+      if (recentSearchClearBtn) {
+        recentSearchClearBtn.addEventListener("click", () => { state.recentQuery = ""; render(); });
+      }
+      document.querySelectorAll(".recent-filter-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.recentFilter = btn.dataset.recentFilter || "all";
+          render();
+        });
+      });
+      const wantlistSearchInput = document.getElementById("wantlist-search-input");
+      if (wantlistSearchInput) {
+        wantlistSearchInput.addEventListener("input", (e) => {
+          state.wantlistQuery = e.target.value || "";
+          render();
+          const el = document.getElementById("wantlist-search-input");
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        });
+      }
+      const wantlistSearchClearBtn = document.getElementById("wantlist-search-clear-btn");
+      if (wantlistSearchClearBtn) {
+        wantlistSearchClearBtn.addEventListener("click", () => { state.wantlistQuery = ""; render(); });
       }
       const surfPlaySel = document.getElementById("surface-play-grade-select");
       if (surfPlaySel) {
         surfPlaySel.addEventListener("change", () => {
-          const aid = surfPlaySel.getAttribute("data-grade-album") || state.activeAlbumId;
+          const aid = surfPlaySel.getAttribute("data-grade-album") || state.selectedAlbumId;
           if (!aid) return;
           const store = loadVinylGradesStore();
           store[aid] = { ...(store[aid] || {}), playGrade: surfPlaySel.value || "" };
           saveVinylGradesStore(store);
-          showToast(surfPlaySel.value ? `Saved play grade: ${surfPlaySel.value}` : "Cleared play grade");
+          showToast(surfPlaySel.value ? `Saved media condition: ${surfPlaySel.value}` : "Cleared media condition");
         });
       }
 

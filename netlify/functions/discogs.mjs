@@ -190,6 +190,8 @@ export async function handleDiscogsRequest(req, options = {}) {
     releaseId,
     instanceId,
     folderId = 1,
+    mediaCondition,
+    sleeveCondition,
     page = 1,
     perPage = 100
   } = body || {};
@@ -311,6 +313,67 @@ export async function handleDiscogsRequest(req, options = {}) {
         return Response.json({ error: data.message || `Discogs remove failed (${res.status})` }, { status: res.status });
       }
       return Response.json({ ok: true, removedInstanceId: resolvedInstanceId, folderId: resolvedFolderId });
+    }
+
+    if (action === "update_condition") {
+      if (!username || !releaseId) {
+        return Response.json({ error: "Missing username or releaseId" }, { status: 400 });
+      }
+      if (!headers["Authorization"]) {
+        return Response.json({ error: "Discogs sign-in required to update condition" }, { status: 401 });
+      }
+      const u = encodeURIComponent(username);
+      const rid = encodeURIComponent(releaseId);
+      let resolvedFolderId = Number(folderId) || 1;
+      let resolvedInstanceId = instanceId ? String(instanceId).trim() : "";
+
+      if (!resolvedInstanceId) {
+        const lookupRes = await fetch(
+          `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
+          { headers }
+        );
+        if (!lookupRes.ok) {
+          const ld = await lookupRes.json().catch(() => ({}));
+          return Response.json({ error: ld.message || `Could not locate release in Discogs collection (${lookupRes.status})` }, { status: lookupRes.status });
+        }
+        const lookupData = await lookupRes.json().catch(() => ({}));
+        const copies = Array.isArray(lookupData.releases) ? lookupData.releases : [];
+        const firstCopy = copies[0];
+        if (!firstCopy || !firstCopy.instance_id) {
+          return Response.json({ error: "Record is not in your Discogs collection" }, { status: 404 });
+        }
+        resolvedInstanceId = String(firstCopy.instance_id);
+        if (firstCopy.folder_id != null) resolvedFolderId = Number(firstCopy.folder_id) || 1;
+      }
+
+      const iid = encodeURIComponent(resolvedInstanceId);
+      const updates = [];
+      if (typeof mediaCondition === "string") updates.push({ fieldId: 1, value: mediaCondition.trim() });
+      if (typeof sleeveCondition === "string") updates.push({ fieldId: 2, value: sleeveCondition.trim() });
+      if (!updates.length) {
+        return Response.json({ error: "Provide mediaCondition or sleeveCondition" }, { status: 400 });
+      }
+
+      const results = [];
+      for (const upd of updates) {
+        const fieldUrl = `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}/fields/${upd.fieldId}`;
+        const fRes = await fetch(fieldUrl, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ value: upd.value })
+        });
+        if (!fRes.ok) {
+          const fd = await fRes.json().catch(() => ({}));
+          return Response.json({ error: fd.message || `Discogs condition update failed (${fRes.status})` }, { status: fRes.status });
+        }
+        results.push({ fieldId: upd.fieldId, value: upd.value });
+      }
+      return Response.json({
+        ok: true,
+        instanceId: resolvedInstanceId,
+        folderId: resolvedFolderId,
+        updated: results
+      });
     }
 
     if (action === "import") {
