@@ -572,13 +572,13 @@ test("CUJ 5: Discogs import buttons stay disabled until Discogs is connected; sh
     return renderCrateView();
   })()`);
   assert.ok(beforeHtml.includes('id="empty-import-discogs-btn" disabled'));
-  assert.ok(beforeHtml.includes('id="crate-import-discogs-btn" disabled'));
+  assert.ok(beforeHtml.includes('id="shelf-sync-discogs-btn"') && /id="shelf-sync-discogs-btn"[^>]*disabled/.test(beforeHtml));
 
   // Connect Discogs -> both Import buttons become enabled
   await app.evalInApp(`connectDiscogsToken("pat_shelf_cuj_789")`);
   const afterHtml = app.evalInApp(`renderCrateView()`);
   assert.ok(afterHtml.includes('id="empty-import-discogs-btn"') && !afterHtml.includes('id="empty-import-discogs-btn" disabled'));
-  assert.ok(afterHtml.includes('id="crate-import-discogs-btn"') && !afterHtml.includes('id="crate-import-discogs-btn" disabled'));
+  assert.ok(afterHtml.includes('id="shelf-sync-discogs-btn"') && !/id="shelf-sync-discogs-btn"[^>]*disabled/.test(afterHtml));
 
   // Load a classic test album onto shelf, create a crate, move it, rate it 5/5, and verify Record Store Mode Already Own It
   const shelfFlow = app.evalInApp(`(() => {

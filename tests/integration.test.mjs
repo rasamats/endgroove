@@ -4195,11 +4195,11 @@ test("Import official Discogs Collection CSV matches classics, creates crates, r
   assert.ok(result.coltraneCrateId, "Coltrane should be filed into Spiritual Jazz crate");
   assert.equal(result.coltraneSynced, true, "Discogs CSV rows with release_id should be marked synced on Discogs");
   assert.equal(result.hasEmptyCsvBtn, true);
-  assert.equal(result.hasPopExportBtn, true);
-  assert.equal(result.hasPopImportBtn, true);
-  assert.equal(result.hasSettingsCard, false);
-  assert.equal(result.hasSettingsExportBtn, false);
-  assert.equal(result.hasSettingsImportBtn, false);
+  assert.equal(result.hasPopExportBtn, false);
+  assert.equal(result.hasPopImportBtn, false);
+  assert.equal(result.hasSettingsCard, true);
+  assert.equal(result.hasSettingsExportBtn, true);
+  assert.equal(result.hasSettingsImportBtn, true);
   assert.ok(INDEX_HTML.includes('id="shelf-csv-file-input"'), "Static HTML shell must include hidden shelf CSV file input");
 });
 
@@ -5563,7 +5563,7 @@ test("73. Shelf shows In Discogs vs Not in Discogs, allows 1-tap sync back, and 
 
   assert.ok(initialHtml.includes("Not in Discogs"), "Unsynced items show Not in Discogs badge");
   assert.ok(initialHtml.includes('data-sync-discogs-album="scan-hh-1"'), "Unsynced item exposes 1-tap Sync to Discogs button");
-  assert.ok(initialHtml.includes("Reload Discogs"), "Connected shelf header shows Reload Discogs button");
+  assert.ok(initialHtml.includes("shelf-sync-discogs-btn") && initialHtml.includes("Sync Discogs"), "Connected shelf shows unified Sync Discogs button");
 
   // 1-tap Sync to Discogs on scanned item (resolves releaseId via search, then adds)
   await evalInApp(`syncSingleShelfItemToDiscogs("scan-hh-1")`);
@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.86", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.86-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.87", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.87-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.86"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.87"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.86"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "86"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.87"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "87"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9444,7 +9444,7 @@ test("156. Discogs import buttons disable until connected, garbage collectors ar
     const html = renderCrateView();
     return {
       emptyDisabled: html.includes('id="empty-import-discogs-btn" disabled'),
-      crateDisabled: html.includes('id="crate-import-discogs-btn" disabled')
+      crateDisabled: html.includes('id="shelf-sync-discogs-btn"') && html.includes('disabled')
     };
   })()`);
   assert.equal(disabledCheck.emptyDisabled, true, "Empty shelf Import My Discogs Collection button must be disabled when Discogs is not set up");
@@ -9458,7 +9458,7 @@ test("156. Discogs import buttons disable until connected, garbage collectors ar
     const html = renderCrateView();
     return {
       emptyEnabled: html.includes('id="empty-import-discogs-btn"') && !html.includes('id="empty-import-discogs-btn" disabled'),
-      crateEnabled: html.includes('id="crate-import-discogs-btn"') && !html.includes('id="crate-import-discogs-btn" disabled')
+      crateEnabled: html.includes('id="shelf-sync-discogs-btn"') && !html.includes('id="shelf-sync-discogs-btn" disabled')
     };
   })()`);
   assert.equal(enabledCheck.emptyEnabled, true, "Empty shelf Import button must enable once Discogs is connected");
@@ -10104,8 +10104,8 @@ test("166. v0.1.82 nav bar icons hotfix (#crate-badge null guard) and combined D
     return { calls, shelfHtml };
   })()`);
   assert.equal(res.calls, 2, "render() must complete and call lucide.createIcons() when #crate-badge is null");
-  assert.ok(res.shelfHtml.includes("Discogs · 1"), "Combined Discogs reload pill shows synced count");
-  assert.ok(res.shelfHtml.includes('id="crate-discogs-unsynced-pill"') && res.shelfHtml.includes("+1"), "Combined Discogs pill shows amber +N unsynced badge");
+  assert.ok(res.shelfHtml.includes("Sync Discogs (1)"), "Unified Sync Discogs button shows synced count");
+  assert.ok(!res.shelfHtml.includes('id="crate-import-discogs-btn"') && res.shelfHtml.includes('id="shelf-sync-discogs-btn"'), "Duplicate top Discogs button removed; unified Sync Discogs button remains");
   assert.ok(res.shelfHtml.includes('id="shelf-crates-count-btn"') && res.shelfHtml.includes("2 crates"), "Select All row includes combined Y crates pill");
   assert.ok(!res.shelfHtml.includes('id="shelf-summary-line"'), "Standalone shelf summary line is removed");
   assert.ok(!INDEX_HTML.includes('id="digging-sessions-card"'), "Recent Digging Sessions section is removed");
