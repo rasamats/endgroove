@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.80";
+    const APP_VERSION = "0.1.81";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.81",
+        date: "2026-12-29",
+        notes: [
+          "Hotfix: guarded removed #crate-badge reference in updateTabBar() so render() always completes and restores bottom navigation bar icons",
+          "Combined Discogs count & Reload Discogs into one status-action pill (Discogs · Z with amber +N unsynced badge)",
+          "Combined Y crates pill with the Select All row and removed the standalone Shelf summary line"
+        ]
+      },
       {
         version: "0.1.80",
         date: "2026-12-29",
@@ -14159,11 +14168,13 @@
         btn.classList.toggle("text-zinc-500", !isActive);
       });
       const badge = document.getElementById("crate-badge");
-      if (state.crateIds.length > 0) {
-        badge.textContent = String(state.crateIds.length);
-        badge.classList.remove("hidden");
-      } else {
-        badge.classList.add("hidden");
+      if (badge) {
+        if (state.crateIds.length > 0) {
+          badge.textContent = String(state.crateIds.length);
+          badge.classList.remove("hidden");
+        } else {
+          badge.classList.add("hidden");
+        }
       }
       const unreadBadge = document.getElementById("social-unread-badge");
       const unreadCount = getUnreadFeedCount();
@@ -18750,9 +18761,10 @@
               <h1 class="text-xl font-bold text-white tracking-tight">${t("myCrate")}</h1>
             </div>
             <div class="flex items-center gap-1.5">
-              <button type="button" id="crate-import-discogs-btn" ${(!isDiscogsConnected() || state.discogsImportBusy) ? 'disabled' : ''} title="${isDiscogsConnected() ? 'Sync your Discogs collection' : 'Connect Discogs in Settings or the Interactive Guide first'}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${!isDiscogsConnected() ? 'opacity-45 cursor-not-allowed' : (state.discogsImportBusy ? 'opacity-70 cursor-wait' : 'hover:bg-zinc-700')}">
+              <button type="button" id="crate-import-discogs-btn" ${(!isDiscogsConnected() || state.discogsImportBusy) ? 'disabled' : ''} aria-label="${state.discogsUsername ? 'Reload Discogs' : 'Import from Discogs'}" title="${isDiscogsConnected() ? 'Tap to reload from Discogs' : 'Connect Discogs in Settings or the Interactive Guide first'}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${!isDiscogsConnected() ? 'opacity-45 cursor-not-allowed' : (state.discogsImportBusy ? 'opacity-70 cursor-wait' : 'hover:bg-zinc-700')}">
                 <i data-lucide="${state.discogsImportBusy ? 'loader-2' : (state.discogsUsername ? 'refresh-cw' : 'download')}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsImportBusy ? 'animate-spin' : ''}"></i>
-                <span>${state.discogsImportBusy ? 'Syncing…' : (state.discogsUsername ? 'Reload Discogs' : 'Import')}</span>
+                <span>${state.discogsImportBusy ? 'Syncing…' : (state.discogsUsername ? `Discogs · ${totalSyncedCount}` : 'Import')}</span>
+                ${!state.discogsImportBusy && state.discogsUsername && totalUnsyncedCount > 0 ? `<span id="crate-discogs-unsynced-pill" class="px-1.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold leading-none">+${totalUnsyncedCount}</span>` : ''}
               </button>
               <button type="button" id="crate-go-scan" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-zinc-950 text-xs font-semibold hover:bg-amber-300 transition">
                 <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
@@ -19083,8 +19095,6 @@
               </div>
             `;
           })() : `
-          <p id="shelf-summary-line" class="text-xs text-zinc-400 mb-2.5 px-0.5">${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${totalSyncedCount} in Discogs</p>
-
           ${state.crateIds.length > 0 ? `
             <!-- Prominent List | 3D Crate View Switcher -->
             <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
@@ -19383,7 +19393,14 @@
                   <i data-lucide="${allSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${allSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
                   <span>${allSelected ? 'Clear Selection' : `Select All (${visibleIds.length})`}</span>
                 </button>
-                <span class="text-[11px] text-zinc-400">${selectedVisible.length > 0 ? `${selectedVisible.length} selected` : `${unsyncedCount} not yet in Discogs`}</span>
+                ${selectedVisible.length > 0 ? `
+                  <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length} selected</span>
+                ` : `
+                  <button type="button" id="shelf-crates-count-btn" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium text-zinc-300 transition">
+                    <i data-lucide="folder" class="w-3 h-3 text-amber-400"></i>
+                    <span>${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'}</span>
+                  </button>
+                `}
               </div>
               <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
                 <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
@@ -23493,6 +23510,13 @@
         selectAllBtn.addEventListener("click", () => {
           const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
           toggleSelectAllCrate(visibleIds);
+        });
+      }
+      const shelfCratesCountBtn = document.getElementById("shelf-crates-count-btn");
+      if (shelfCratesCountBtn) {
+        shelfCratesCountBtn.addEventListener("click", () => {
+          state.showShelfFilters = !state.showShelfFilters;
+          render();
         });
       }
 

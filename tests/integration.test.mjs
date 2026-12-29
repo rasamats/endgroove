@@ -8065,8 +8065,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.80", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.80-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.81", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.81-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8093,7 +8093,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.80"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.81"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8212,8 +8212,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.80"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "80"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.81"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "81"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9860,9 +9860,9 @@ test("163. Records tab merges Record & My Shelf, Back button returns to originat
   assert.equal(res.originFromCrate, "crate");
   assert.ok(res.fromCrateHtml.includes('id="back-to-scan"') && res.fromCrateHtml.includes("<span>Records</span>"), "Record opened from Records should show Records back button");
   assert.ok(res.shelfSubtabHtml.includes('id="crate-go-scan"') && res.shelfSubtabHtml.includes("<span>Lookup</span>"), "Records header button should be renamed to Lookup");
-  assert.ok(res.shelfSubtabHtml.includes('id="shelf-summary-line"'), "Shelf subtab should show My Shelf summary line");
-  assert.ok(!res.wantlistSubtabHtml.includes('id="shelf-summary-line"'), "Wantlist subtab must not show My Shelf summary line");
-  assert.ok(!res.recentSubtabHtml.includes('id="shelf-summary-line"'), "Recent subtab must not show My Shelf summary line");
+  assert.ok(!res.shelfSubtabHtml.includes('id="shelf-summary-line"'), "Standalone shelf-summary-line removed in favor of combined bars");
+  assert.ok(!res.wantlistSubtabHtml.includes('id="shelf-crates-count-btn"'), "Wantlist subtab must not show Shelf crates count pill");
+  assert.ok(!res.recentSubtabHtml.includes('id="shelf-crates-count-btn"'), "Recent subtab must not show Shelf crates count pill");
 });
 
 test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing+Discogs merge, Creators rename, active-only retailers, purchase price tracking, cross-device persistence, and blur/account cleanup", async () => {
@@ -10072,4 +10072,33 @@ test("165. 3D View shows only records matching the current filtered list in exac
   assert.ok(!INDEX_HTML.includes('id="friend-shelf-crate-open-btn"'), "friend-shelf-crate-open-btn removed from HTML");
   assert.ok(INDEX_HTML.includes('shelfCaptionEl.addEventListener("click"'), "3D view caption click opens Record View");
   assert.ok(INDEX_HTML.includes('friendCaptionEl.addEventListener("click"'), "Friend 3D view caption click opens Record View");
+});
+
+test("166. v0.1.81 nav bar icons hotfix (#crate-badge null guard) and combined Discogs pill + Select All/Crates bar", () => {
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  const res = evalInApp(`(() => {
+    const origGet = document.getElementById;
+    document.getElementById = (id) => (id === "crate-badge" ? null : origGet(id));
+    let calls = 0;
+    window.lucide = { createIcons: () => { calls++; } };
+    state.discogsUsername = "emil";
+    state.discogsToken = "tok_123";
+    state.crateIds = ["kind-of-blue", "abbey-road"];
+    state.discogsCollectionIds = ["kind-of-blue"];
+    state.crates = [{ id: "c1", name: "Jazz" }, { id: "c2", name: "Rock" }];
+    state.shelfSection = "shelf";
+    state.crateViewMode = "list";
+    state.activeTab = "crate";
+    render();
+    const shelfHtml = renderCrateView();
+    state.crateIds = [];
+    render();
+    document.getElementById = origGet;
+    return { calls, shelfHtml };
+  })()`);
+  assert.equal(res.calls, 2, "render() must complete and call lucide.createIcons() when #crate-badge is null");
+  assert.ok(res.shelfHtml.includes("Discogs · 1"), "Combined Discogs reload pill shows synced count");
+  assert.ok(res.shelfHtml.includes('id="crate-discogs-unsynced-pill"') && res.shelfHtml.includes("+1"), "Combined Discogs pill shows amber +N unsynced badge");
+  assert.ok(res.shelfHtml.includes('id="shelf-crates-count-btn"') && res.shelfHtml.includes("2 crates"), "Select All row includes combined Y crates pill");
+  assert.ok(!res.shelfHtml.includes('id="shelf-summary-line"'), "Standalone shelf summary line is removed");
 });
