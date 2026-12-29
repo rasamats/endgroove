@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.82";
+    const APP_VERSION = "0.1.83";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.83",
+        date: "2026-12-29",
+        notes: [
+          "Unified Filter | Sort | Select | List View | 3D View toolbar across Shelf, Wantlist, Recent, and Transfers.",
+          "List-aware Select mode with bulk & single actions: Shelf (Discogs sync, Transfer, Crate, Condition, Rating, Metadata, Remove), Wantlist (Add to Shelf, Remove), Recent (Add to Wantlist, Remove), and Transfers (Remove).",
+          "Record View contextual controls: Condition editor, Crate selector, Transfer, and Remove from Shelf / Wantlist pills.",
+          "Wantlist origin badges & filters (Scanned, Scanned in Store, From Discogs), removed Wantlist condition/genre, restored standing-records Shelf icon, and removed Recent Clear button."
+        ]
+      },
       {
         version: "0.1.82",
         date: "2026-12-29",
@@ -3722,15 +3732,29 @@
       transferQuery: "",
       transferStatusFilter: "all",
       showTransferFilters: false,
+      showTransferSort: false,
+      transferSortBy: "updated",
+      transferSortDir: "desc",
       transferViewMode: "list",
       albumPurchaseInfo: {},
       showPurchasePriceEditor: false,
       priceStickerScanBusy: false,
       retailersConfig: null,
       showShelfFilters: false,
+      showShelfSort: false,
+      showShelfSelect: false,
+      showTransferSelect: false,
+      showStoryConditionEditor: false,
+      showStoryCrateEditor: false,
+      bulkEditMediaCond: "__keep__",
+      bulkEditSleeveCond: "__keep__",
       recentQuery: "",
       recentFilter: "all", // 'all' | 'shelf' | 'wantlist'
+      recentSortBy: "viewed",
+      recentSortDir: "desc",
       wantlistQuery: "",
+      wantlistSortBy: "added",
+      wantlistSortDir: "desc",
       wantlistImportBusy: false,
       storeMode: false,
       storeDetecting: false,
@@ -9903,6 +9927,9 @@
         const identified = data.album;
         // Prefer user's photo if Discogs didn't return cover art
         if (!identified.cover) identified.cover = state.customPhotoUrl;
+        identified.fromScan = true;
+        identified.scannedInStore = Boolean(state.storeMode);
+        if (state.storeMode && state.storeName) identified.scannedStoreName = state.storeName;
         state.importedAlbums[identified.id] = identified;
         ALBUMS[identified.id] = identified;
         state.lastScanPrimaryBase64 = state.customPhotoBase64 || state.lastScanPrimaryBase64 || "";
@@ -11160,6 +11187,25 @@
       return Boolean(albumId && Array.isArray(state.wantlistIds) && state.wantlistIds.includes(albumId));
     }
 
+    function getWantlistOrigin(albumId) {
+      const m = (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+      const a = ALBUMS[albumId] || {};
+      const matchedSession = Array.isArray(state.storeSessions)
+        ? state.storeSessions.find(s => s && ((Array.isArray(s.scannedIds) && s.scannedIds.includes(albumId)) || (Array.isArray(s.savedIds) && s.savedIds.includes(albumId))))
+        : null;
+      const storeName = String(m.storeName || a.scannedStoreName || (matchedSession && matchedSession.storeName) || "").trim();
+      const scannedInStore = Boolean(m.scannedInStore || a.scannedInStore || matchedSession || storeName);
+      const fromScan = Boolean(m.fromScan || a.fromScan || scannedInStore);
+      const fromDiscogs = Boolean(
+        m.fromDiscogs ||
+        a.tagline === "Imported from Discogs Wantlist" ||
+        (a.isDiscogsImport && !fromScan) ||
+        (m.discogsSynced && !fromScan)
+      );
+      const discogsSynced = Boolean(m.discogsSynced);
+      return { fromScan, scannedInStore, storeName, fromDiscogs, discogsSynced };
+    }
+
     function findDuplicateOnShelf(album) {
       if (!album) return null;
       if (state.crateIds.includes(album.id)) return album;
@@ -11233,9 +11279,14 @@
         state.wantlistIds = [albumId, ...state.wantlistIds];
       }
       const prev = state.wantlistMeta[albumId] || {};
+      const alb = ALBUMS[albumId] || {};
       const priceDraft = opts.storePrice != null ? opts.storePrice : (state.storePriceDraftById[albumId] != null ? state.storePriceDraftById[albumId] : prev.storePrice);
       const condDraft = opts.condition || state.storeConditionDraftById[albumId] || prev.condition || "";
-      const storeLabel = opts.storeName != null ? opts.storeName : (state.storeMode && state.storeName ? state.storeName : (prev.storeName || ""));
+      const storeLabel = opts.storeName != null ? opts.storeName : (state.storeMode && state.storeName ? state.storeName : (prev.storeName || alb.scannedStoreName || ""));
+      const inStoreSession = Array.isArray(state.storeSessions) && state.storeSessions.some(s => s && ((Array.isArray(s.scannedIds) && s.scannedIds.includes(albumId)) || (Array.isArray(s.savedIds) && s.savedIds.includes(albumId))));
+      const scannedInStore = Boolean(opts.scannedInStore || prev.scannedInStore || alb.scannedInStore || state.storeMode || inStoreSession || storeLabel);
+      const fromScan = Boolean(opts.fromScan || prev.fromScan || alb.fromScan || scannedInStore || (state.lastIdentifiedAlbumId === albumId && !alb.isDiscogsImport));
+      const fromDiscogs = Boolean(opts.fromDiscogs || prev.fromDiscogs);
       state.wantlistMeta[albumId] = {
         ...prev,
         addedAt: prev.addedAt || Date.now(),
@@ -11243,7 +11294,10 @@
         storePrice: priceDraft !== undefined && priceDraft !== null && String(priceDraft).trim() !== "" ? String(priceDraft).trim() : "",
         condition: condDraft,
         notes: opts.notes != null ? String(opts.notes) : (prev.notes || ""),
-        discogsReleaseId: (ALBUMS[albumId].discogs && ALBUMS[albumId].discogs.releaseId) || ALBUMS[albumId].discogsReleaseId || prev.discogsReleaseId || ""
+        fromScan,
+        scannedInStore,
+        fromDiscogs,
+        discogsReleaseId: (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || prev.discogsReleaseId || ""
       };
       if (state.storeMode) {
         recordStoreSessionEvent("saved", albumId);
@@ -11350,6 +11404,7 @@
             ...(state.wantlistMeta[aid] || {}),
             addedAt: item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now(),
             notes: item.notes || (state.wantlistMeta[aid] && state.wantlistMeta[aid].notes) || "",
+            fromDiscogs: true,
             discogsSynced: true,
             discogsReleaseId: item.releaseId
           };
@@ -11667,6 +11722,8 @@
       }
       const crateChoice = changes.crate !== undefined ? changes.crate : "__keep__";
       const ratingChoice = changes.rating !== undefined ? changes.rating : "__keep__";
+      const mediaCondChoice = changes.mediaCond !== undefined ? changes.mediaCond : "__keep__";
+      const sleeveCondChoice = changes.sleeveCond !== undefined ? changes.sleeveCond : "__keep__";
       const nextGenre = String(changes.genre || "").trim();
       const nextLabel = String(changes.label || "").trim();
       const nextYear = String(changes.year || "").trim();
@@ -11704,6 +11761,15 @@
           changed = true;
         }
 
+        if (mediaCondChoice !== "__keep__" || sleeveCondChoice !== "__keep__") {
+          setAlbumCondition(id, {
+            media: mediaCondChoice !== "__keep__" ? mediaCondChoice : undefined,
+            sleeve: sleeveCondChoice !== "__keep__" ? sleeveCondChoice : undefined,
+            autoSync: false
+          });
+          changed = true;
+        }
+
         if (nextGenre || nextLabel || nextYear || nextCountry) {
           if (nextGenre) alb.genre = nextGenre;
           if (nextLabel) alb.label = nextLabel;
@@ -11722,6 +11788,8 @@
       state.showBulkEditPanel = false;
       state.bulkEditCrate = "__keep__";
       state.bulkEditRating = "__keep__";
+      state.bulkEditMediaCond = "__keep__";
+      state.bulkEditSleeveCond = "__keep__";
       state.bulkEditGenre = "";
       state.bulkEditLabel = "";
       state.bulkEditYear = "";
@@ -13536,19 +13604,12 @@
       } catch (e) {}
     }
 
-    function openTransferModal({ type = "offer", albumId = "", targetUser = "" } = {}) {
-      const alb = albumId ? ALBUMS[albumId] : null;
-      if (!alb) return;
-      const me = getMyTransferHandle();
-      if (!me) {
-        showToast("Sign in to transfer records with collectors");
-        openAuthModal("signin");
-        return;
-      }
-      state.transferModal = {
-        type: type === "ask" ? "ask" : "offer",
-        albumId: alb.id,
-        albumSnapshot: {
+    function openTransferModal({ type = "offer", albumId = "", albumIds = [], targetUser = "" } = {}) {
+      const rawIds = Array.isArray(albumIds) && albumIds.length > 0 ? albumIds : (albumId ? [albumId] : []);
+      const snapshots = rawIds
+        .map(id => ALBUMS[id])
+        .filter(Boolean)
+        .map(alb => ({
           id: alb.id,
           title: alb.title,
           artist: alb.artist,
@@ -13561,7 +13622,19 @@
             releaseId: (alb.discogs && alb.discogs.releaseId) || "",
             masterId: (alb.discogs && alb.discogs.masterId) || ""
           }
-        },
+        }));
+      if (snapshots.length === 0) return;
+      const me = getMyTransferHandle();
+      if (!me) {
+        showToast("Sign in to transfer records with collectors");
+        openAuthModal("signin");
+        return;
+      }
+      state.transferModal = {
+        type: type === "ask" ? "ask" : "offer",
+        albumId: snapshots[0].id,
+        albumSnapshot: snapshots[0],
+        albumSnapshots: snapshots,
         targetUser: sanitizeUsername(targetUser),
         note: "",
         busy: false,
@@ -13599,36 +13672,45 @@
       tm.error = "";
       render();
 
+      const snapshots = (Array.isArray(tm.albumSnapshots) && tm.albumSnapshots.length > 0)
+        ? tm.albumSnapshots
+        : (tm.albumSnapshot ? [tm.albumSnapshot] : []);
       if (canCallCloudApi()) {
         try {
           const headers = { "Content-Type": "application/json" };
           if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
-          const res = await fetch("/.netlify/functions/transfers", {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              action: "create",
-              type: tm.type,
-              initiator: me,
-              counterparty: target,
-              album: tm.albumSnapshot,
-              note: tm.note
-            })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            tm.busy = false;
-            tm.error = data.error || `Transfer request failed (${res.status})`;
-            render();
-            return;
+          for (const snap of snapshots) {
+            const res = await fetch("/.netlify/functions/transfers", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                action: "create",
+                type: tm.type,
+                initiator: me,
+                counterparty: target,
+                album: snap,
+                note: tm.note
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+              tm.busy = false;
+              tm.error = data.error || `Transfer request failed (${res.status})`;
+              render();
+              return;
+            }
+            if (Array.isArray(data.transfers)) state.transfers = data.transfers;
+            else if (data.transfer) state.transfers = [data.transfer, ...(state.transfers || [])];
           }
-          if (Array.isArray(data.transfers)) state.transfers = data.transfers;
-          else if (data.transfer) state.transfers = [data.transfer, ...(state.transfers || [])];
           saveLocalTransfersFor(me);
+          state.selectedCrateIds = [];
+          state.showShelfSelect = false;
           state.transferModal = null;
           state.socialSection = "transfers";
           state.activeTab = "social";
-          showToast(tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`);
+          showToast(snapshots.length > 1
+            ? (tm.type === "offer" ? `Offered ${snapshots.length} records to @${target}` : `Requested ${snapshots.length} records from @${target}`)
+            : (tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`));
           render();
           return;
         } catch (err) {
@@ -13642,28 +13724,32 @@
       const now = Date.now();
       const fromUser = tm.type === "offer" ? me : target;
       const toUser = tm.type === "offer" ? target : me;
-      const ticket = {
-        id: `xfer_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      const newTickets = snapshots.map((snap, idx) => ({
+        id: `xfer_${now + idx}_${Math.random().toString(36).slice(2, 6)}`,
         type: tm.type,
         initiator: me,
         fromUser,
         toUser,
-        albumId: tm.albumId,
-        albumSnapshot: tm.albumSnapshot,
-        releaseId: (tm.albumSnapshot.discogs && tm.albumSnapshot.discogs.releaseId) || "",
+        albumId: snap.id,
+        albumSnapshot: snap,
+        releaseId: (snap.discogs && snap.discogs.releaseId) || "",
         note: tm.note || "",
         status: "pending",
         discogsRemovalStatus: "pending",
         discogsAddStatus: "pending",
-        createdAt: now,
-        updatedAt: now
-      };
-      state.transfers = [ticket, ...(state.transfers || [])];
+        createdAt: now + idx,
+        updatedAt: now + idx
+      }));
+      state.transfers = [...newTickets, ...(state.transfers || [])];
       saveLocalTransfersFor(me);
+      state.selectedCrateIds = [];
+      state.showShelfSelect = false;
       state.transferModal = null;
       state.socialSection = "transfers";
       state.activeTab = "social";
-      showToast(tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`);
+      showToast(snapshots.length > 1
+        ? (tm.type === "offer" ? `Offered ${snapshots.length} records to @${target}` : `Requested ${snapshots.length} records from @${target}`)
+        : (tm.type === "offer" ? `Offered to @${target}` : `Requested from @${target}`));
       render();
     }
 
@@ -13896,20 +13982,34 @@
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <i data-lucide="arrow-left-right" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                <h2 class="text-sm font-bold text-white truncate">${isOffer ? 'Offer Record to Collector' : 'Ask Collector for Record'}</h2>
+                <h2 class="text-sm font-bold text-white truncate">${(tm.albumSnapshots && tm.albumSnapshots.length > 1) ? (isOffer ? `Offer ${tm.albumSnapshots.length} Records to Collector` : `Ask Collector for ${tm.albumSnapshots.length} Records`) : (isOffer ? 'Offer Record to Collector' : 'Ask Collector for Record')}</h2>
               </div>
               <button type="button" id="transfer-modal-close-btn" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
             </div>
 
-            <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-950/80 border border-zinc-800/80">
-              <img src="${tm.albumSnapshot.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(tm.albumSnapshot.title)}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
-              <div class="min-w-0">
-                <p class="eg-title text-xs font-bold text-white truncate">${escapeHtml(tm.albumSnapshot.title)}</p>
-                <p class="text-[11px] text-amber-400 truncate">${escapeHtml(tm.albumSnapshot.artist)}${tm.albumSnapshot.year ? ' · ' + escapeHtml(tm.albumSnapshot.year) : ''}</p>
+            ${(tm.albumSnapshots && tm.albumSnapshots.length > 1) ? `
+              <div class="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+                ${tm.albumSnapshots.map(sn => `
+                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+                    <img src="${sn.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(sn.title)}" class="w-8 h-8 rounded-lg object-cover shrink-0 bg-zinc-800" />
+                    <div class="min-w-0">
+                      <p class="eg-title text-[11.5px] font-bold text-white truncate">${escapeHtml(sn.title)}</p>
+                      <p class="text-[10.5px] text-amber-400 truncate">${escapeHtml(sn.artist)}</p>
+                    </div>
+                  </div>
+                `).join('')}
               </div>
-            </div>
+            ` : `
+              <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-950/80 border border-zinc-800/80">
+                <img src="${tm.albumSnapshot.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(tm.albumSnapshot.title)}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
+                <div class="min-w-0">
+                  <p class="eg-title text-xs font-bold text-white truncate">${escapeHtml(tm.albumSnapshot.title)}</p>
+                  <p class="text-[11px] text-amber-400 truncate">${escapeHtml(tm.albumSnapshot.artist)}${tm.albumSnapshot.year ? ' · ' + escapeHtml(tm.albumSnapshot.year) : ''}</p>
+                </div>
+              </div>
+            `}
 
             <div class="space-y-2">
               <label for="transfer-target-input" class="block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">${isOffer ? 'Recipient @username' : 'Owner @username'}</label>
@@ -13932,7 +14032,7 @@
 
             <div class="flex items-center justify-end gap-2 pt-1">
               <button type="button" id="transfer-modal-cancel-btn" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">${t("cancel")}</button>
-              <button type="button" id="transfer-modal-submit-btn" ${tm.busy ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">${tm.busy ? 'Sending…' : (isOffer ? 'Send Offer' : 'Send Request')}</button>
+              <button type="button" id="transfer-modal-submit-btn" ${tm.busy ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">${tm.busy ? 'Sending…' : ((tm.albumSnapshots && tm.albumSnapshots.length > 1) ? (isOffer ? `Send ${tm.albumSnapshots.length} Offers` : `Send ${tm.albumSnapshots.length} Requests`) : (isOffer ? 'Send Offer' : 'Send Request'))}</button>
             </div>
           </div>
         </div>
@@ -17101,13 +17201,26 @@
                   </div>
                 `;
               } else if (wanted) {
+                const wantOrigin = getWantlistOrigin(album.id);
+                const wantOriginParts = [];
+                if (wantOrigin.scannedInStore) {
+                  wantOriginParts.push(wantOrigin.storeName ? `Scanned in Store · ${escapeStoryText(wantOrigin.storeName)}` : 'Scanned in Store');
+                } else if (wantOrigin.fromScan) {
+                  wantOriginParts.push('Scanned');
+                }
+                if (wantOrigin.fromDiscogs) {
+                  wantOriginParts.push('From Discogs');
+                } else if (wantOrigin.discogsSynced && !wantOriginParts.length) {
+                  wantOriginParts.push('Discogs');
+                }
+                const wantOriginLabel = wantOriginParts.length ? wantOriginParts.join(' · ') : 'Saved for later';
                 banner += `
                   <div id="in-wantlist-banner" class="mb-3 px-3 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
                       <i data-lucide="bookmark-check" class="w-4 h-4 text-amber-400 shrink-0"></i>
                       <div class="min-w-0">
                         <p class="text-xs font-bold text-amber-300">In Your Wantlist</p>
-                        <p class="text-[10.5px] text-zinc-300 truncate">${wantMeta.storeName ? `Spotted at ${escapeStoryText(wantMeta.storeName)}` : 'Saved for later'}${wantMeta.storePrice ? ` · $${escapeStoryText(wantMeta.storePrice)}` : ''}${wantMeta.condition ? ` · ${escapeStoryText(wantMeta.condition)}` : ''}</p>
+                        <p class="text-[10.5px] text-zinc-300 truncate">${wantOriginLabel}${wantMeta.storePrice ? ` · $${escapeStoryText(wantMeta.storePrice)}` : ''}${wantMeta.condition ? ` · ${escapeStoryText(wantMeta.condition)}` : ''}</p>
                       </div>
                     </div>
                     <button type="button" id="story-wantlist-bought-btn" class="px-2.5 py-1 rounded-full bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/35 text-emerald-50 text-[10.5px] font-semibold shrink-0 transition">Bought → Shelf</button>
@@ -17256,6 +17369,13 @@
               const draftPriceVal = purchaseInfo && purchaseInfo.price != null ? purchaseInfo.price : (state.storePriceDraftById[album.id] || "");
               const draftSrc = (purchaseInfo && purchaseInfo.source) || (state.storeMode ? "store" : (activeTr ? "transfer" : "store"));
               const draftStore = (purchaseInfo && purchaseInfo.storeName) || state.storeName || "";
+              const gradeRecStory = (loadVinylGradesStore()[album.id]) || {};
+              const storyMediaCond = normalizeConditionShort(gradeRecStory.playGrade || "");
+              const storySleeveCond = normalizeConditionShort(gradeRecStory.sleeveGrade || "");
+              const storyCondSummary = [storyMediaCond, storySleeveCond].filter(Boolean).join("/");
+              const storyCrateId = getAlbumCrateId(album.id);
+              const storyCrateObj = storyCrateId ? getCrateById(storyCrateId) : null;
+              const condOptsStory = ["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"];
               return `
             <div id="story-action-pills" class="mt-3.5 flex flex-wrap items-center gap-1.5">
               ${!inCrate ? `
@@ -17294,11 +17414,60 @@
                   <span>Accept Transfer</span>
                 </button>
               ` : ''}
+              ${inCrate ? `
+                <button type="button" id="story-condition-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryConditionEditor || storyCondSummary ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
+                  <i data-lucide="disc" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>${storyCondSummary ? `Condition · ${escapeHtml(storyCondSummary)}` : 'Condition'}</span>
+                </button>
+                <button type="button" id="story-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryCrateEditor || storyCrateObj ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
+                  <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>${storyCrateObj ? `Crate · ${escapeHtml(storyCrateObj.name)}` : 'Crate'}</span>
+                </button>
+              ` : ''}
               <button type="button" id="story-just-bought-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${purchaseInfo && purchaseInfo.price != null ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'}">
                 <i data-lucide="receipt" class="w-3.5 h-3.5 text-amber-400"></i>
                 <span>${purchaseInfo && purchaseInfo.price != null ? `Paid $${Number(purchaseInfo.price).toFixed(2)}` : 'Just Bought'}</span>
               </button>
+              ${inCrate ? `
+                <button type="button" id="story-remove-shelf-btn" data-remove-story-shelf="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span>Remove from Shelf</span>
+                </button>
+              ` : (inWant ? `
+                <button type="button" id="story-remove-wantlist-btn" data-remove-story-wantlist="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span>Remove from Wantlist</span>
+                </button>
+              ` : '')}
             </div>
+            ${inCrate && state.showStoryConditionEditor ? `
+              <div id="story-condition-editor" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold text-amber-300">Change Condition</span>
+                  <button type="button" id="close-story-condition-btn" class="text-[10.5px] text-zinc-400 hover:text-white">Close</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <select id="story-media-grade-select" data-story-media-grade="${album.id}" aria-label="Media condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                    ${condOptsStory.map(opt => `<option value="${opt}" ${storyMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: —'}</option>`).join('')}
+                  </select>
+                  <select id="story-sleeve-grade-select" data-story-sleeve-grade="${album.id}" aria-label="Sleeve condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                    ${condOptsStory.map(opt => `<option value="${opt}" ${storySleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: —'}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            ` : ''}
+            ${inCrate && state.showStoryCrateEditor ? `
+              <div id="story-crate-editor" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold text-amber-300">Assign Crate</span>
+                  <button type="button" id="close-story-crate-btn" class="text-[10.5px] text-zinc-400 hover:text-white">Close</button>
+                </div>
+                <select id="story-crate-select" data-story-crate-album="${album.id}" aria-label="Assign crate" class="crate-select w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                  <option value="" ${!storyCrateId ? 'selected' : ''}>No crate</option>
+                  ${state.crates.map(c => `<option value="${c.id}" ${storyCrateId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
             ${state.showPurchasePriceEditor ? `
               <form id="story-purchase-price-form" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -18373,9 +18542,11 @@
           </div>
           <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
             <div class="flex items-center gap-2.5">
+              ${(state.showShelfSelect || state.selectedCrateIds.length > 0) ? `
               <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                 <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
               </button>
+              ` : ''}
               <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                 <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                 <div class="min-w-0 flex-1">
@@ -18393,6 +18564,11 @@
                 </div>
                 <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
               </button>
+              ${!getActiveTransferForAlbum(album.id) ? `
+              <button type="button" data-offer-transfer-album="${album.id}" aria-label="Transfer ${escapeHtml(album.title)}" title="Transfer record" class="shelf-offer-transfer-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+                <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+              </button>
+              ` : ''}
               <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
                 <i data-lucide="share-2" class="w-4 h-4"></i>
               </button>
@@ -18671,6 +18847,50 @@
       }
     }
 
+    function renderListToolbarHtml({
+      id = "",
+      filterBtnId = "toggle-shelf-filters-btn",
+      sortBtnId = "toggle-shelf-sort-btn",
+      selectBtnId = "toggle-shelf-select-btn",
+      viewAttr = "data-shelf-view",
+      viewBtnClass = "shelf-view-mode-btn",
+      viewMode = "list",
+      filterOpen = false,
+      filterActive = false,
+      sortOpen = false,
+      sortActive = false,
+      selectOpen = false,
+      selectCount = 0
+    } = {}) {
+      const filterLit = Boolean(filterOpen || filterActive);
+      const sortLit = Boolean(sortOpen || sortActive);
+      const selectLit = Boolean(selectOpen || selectCount > 0);
+      return `
+        <div ${id ? `id="${id}"` : ''} class="list-action-toolbar grid grid-cols-5 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
+          <button type="button" id="${filterBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${filterLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
+            <i data-lucide="sliders-horizontal" class="w-3 h-3 shrink-0"></i>
+            <span class="truncate">Filter${filterActive && !filterOpen ? ' •' : ''}</span>
+          </button>
+          <button type="button" id="${sortBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${sortLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
+            <i data-lucide="arrow-up-down" class="w-3 h-3 shrink-0"></i>
+            <span class="truncate">Sort${sortActive && !sortOpen ? ' •' : ''}</span>
+          </button>
+          <button type="button" id="${selectBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${selectLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
+            <i data-lucide="check-square" class="w-3 h-3 shrink-0"></i>
+            <span class="truncate">Select${selectCount > 0 ? ` (${selectCount})` : ''}</span>
+          </button>
+          <button type="button" ${viewAttr}="list" aria-label="List view" class="${viewBtnClass} flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${viewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+            <i data-lucide="list" class="w-3 h-3 shrink-0"></i>
+            <span class="truncate">${t("listView")}</span>
+          </button>
+          <button type="button" ${viewAttr}="crate" aria-label="Crate view" class="${viewBtnClass} flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${viewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+            <i data-lucide="gallery-horizontal" class="w-3 h-3 shrink-0"></i>
+            <span class="truncate">${t("crateView")}</span>
+          </button>
+        </div>
+      `;
+    }
+
     function renderCrateView() {
       const activeCrateObj = (state.activeCrateFilter !== "all" && state.activeCrateFilter !== "uncrated")
         ? getCrateById(state.activeCrateFilter)
@@ -18783,7 +19003,7 @@
           <!-- Shelf | Wantlist | Recent Top Switcher -->
           <div id="shelf-section-toggle" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
             <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection !== 'wantlist' && state.shelfSection !== 'recent' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="disc-3" class="w-3.5 h-3.5 shrink-0"></i>
+              <i data-lucide="library" class="w-3.5 h-3.5 shrink-0"></i>
               <span class="truncate">Shelf (${state.crateIds.length})</span>
             </button>
             <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
@@ -18810,21 +19030,44 @@
               }
               return true;
             });
+            const rSortBy = state.recentSortBy || "viewed";
+            const rSortDir = state.recentSortDir || "desc";
+            const rDirMul = rSortDir === "desc" ? -1 : 1;
+            recentItems.sort((a, b) => {
+              let cmp = 0;
+              if (rSortBy === "viewed") cmp = (Number(a.viewedAt) || 0) - (Number(b.viewedAt) || 0);
+              else if (rSortBy === "artist") cmp = String(a.artist || "").localeCompare(String(b.artist || ""), undefined, { sensitivity: "base" });
+              else if (rSortBy === "title") cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
+              else if (rSortBy === "year") cmp = (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
+              else if (rSortBy === "label") cmp = String(a.label || "").localeCompare(String(b.label || ""), undefined, { sensitivity: "base" });
+              return cmp * rDirMul;
+            });
             const hasActiveRecentFilter = Boolean(rQ || state.recentFilter !== "all");
+            const hasActiveRecentSort = Boolean(rSortBy !== "viewed" || rSortDir !== "desc");
             const depthLabel = state.historyRetentionDays > 0
               ? `Last ${state.historyRetentionDays === 7 ? '1 week' : `${state.historyRetentionDays} days`} · up to ${state.historyMaxCount} records`
               : `Unlimited time · up to ${state.historyMaxCount} records`;
             return `
               <div id="recent-history-panel" class="space-y-3">
+                ${renderListToolbarHtml({
+                  id: "recent-action-toolbar",
+                  filterBtnId: "toggle-shelf-filters-btn",
+                  sortBtnId: "toggle-shelf-sort-btn",
+                  selectBtnId: "toggle-shelf-select-btn",
+                  viewAttr: "data-shelf-view",
+                  viewBtnClass: "shelf-view-mode-btn",
+                  viewMode: state.crateViewMode,
+                  filterOpen: state.showShelfFilters,
+                  filterActive: hasActiveRecentFilter,
+                  sortOpen: state.showShelfSort,
+                  sortActive: hasActiveRecentSort,
+                  selectOpen: state.showShelfSelect,
+                  selectCount: recentItems.filter(it => (state.selectedRecentIds || []).includes(it.id)).length
+                })}
                 <div class="flex items-center justify-between gap-2 px-1">
                   <span class="text-[11px] text-zinc-400">${depthLabel}</span>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold transition ${state.showShelfFilters || hasActiveRecentFilter ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
-                      <i data-lucide="sliders-horizontal" class="w-3 h-3"></i>
-                      <span>Filter${hasActiveRecentFilter ? ' •' : ''}</span>
-                    </button>
                     <button type="button" id="recent-configure-depth-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-semibold text-amber-300 transition">Settings</button>
-                    ${recentAll.length > 0 ? `<button type="button" id="recent-clear-history-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-medium text-zinc-400 hover:text-rose-300 transition">Clear</button>` : ''}
                   </div>
                 </div>
                 ${state.showShelfFilters ? `
@@ -18841,6 +19084,26 @@
                     </div>
                   </div>
                 ` : ''}
+                ${state.showShelfSort ? `
+                  <div id="recent-sort-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                    <div class="flex items-center gap-2">
+                      <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                        <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                        <select id="recent-sort-select" aria-label="Sort recent records by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+                          <option value="viewed" ${rSortBy === 'viewed' ? 'selected' : ''}>Sort: Recently Viewed</option>
+                          <option value="artist" ${rSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                          <option value="title" ${rSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                          <option value="year" ${rSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
+                          <option value="label" ${rSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
+                        </select>
+                      </div>
+                      <button type="button" id="recent-sort-dir-btn" aria-label="Toggle recent sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                        <i data-lucide="${rSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
+                        <span>${rSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ` : ''}
                 ${recentItems.length === 0 ? `
                   <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
                     <i data-lucide="history" class="w-8 h-8 text-amber-400 mx-auto"></i>
@@ -18848,38 +19111,28 @@
                     <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${recentAll.length > 0 ? 'Try clearing your search or switching back to All.' : 'Every LP you scan, search, or open in Record View appears here so you can jump back in or save it to your Wantlist later.'}</p>
                   </div>
                 ` : `
-                  <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
-                    <button type="button" data-shelf-view="list" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="list" class="w-3.5 h-3.5"></i><span>${t("listView")}</span>
-                    </button>
-                    <button type="button" data-shelf-view="crate" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i><span>${t("crateView")}</span>
-                    </button>
-                  </div>
                   ${(() => {
                     const recentVisIds = recentItems.map(it => it.id);
                     const selRecent = recentVisIds.filter(id => (state.selectedRecentIds || []).includes(id));
                     const allRecentSel = recentVisIds.length > 0 && selRecent.length === recentVisIds.length;
                     const recentTargets = selRecent.length > 0 ? selRecent : recentVisIds;
+                    const recentSelectOpen = Boolean(state.showShelfSelect || state.showRecentBulkEdit || selRecent.length > 0);
+                    if (!recentSelectOpen) return '';
                     return `
-                  <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                  <div id="recent-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <button type="button" id="recent-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
                         <i data-lucide="${allRecentSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allRecentSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
                         <span>${allRecentSel ? 'Clear Selection' : `Select All (${recentVisIds.length})`}</span>
                       </button>
-                      <button type="button" id="toggle-recent-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition ${state.showRecentBulkEdit ? 'bg-amber-400/15 border-amber-400/60 text-amber-300' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                        <i data-lucide="sliders-horizontal" class="w-3 h-3 text-amber-400"></i>
-                        <span>Bulk Edit${selRecent.length > 0 ? ` (${selRecent.length})` : ''}</span>
-                      </button>
+                      <span class="text-[11px] font-semibold text-amber-300">${selRecent.length > 0 ? `${selRecent.length} selected` : 'Pick records'}</span>
                     </div>
-                    ${state.showRecentBulkEdit ? `
+                    ${(selRecent.length > 0 || state.showRecentBulkEdit) ? `
                       <div id="recent-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex flex-wrap items-center gap-1.5">
-                        <button type="button" id="bulk-recent-to-shelf-btn" class="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add ${recentTargets.length} to Shelf</button>
-                        <button type="button" id="bulk-recent-to-wantlist-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">Add to Wantlist</button>
-                        <button type="button" id="bulk-remove-recent-btn" class="ml-auto px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${recentTargets.length})</button>
+                        <button type="button" id="bulk-recent-to-wantlist-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add to Wantlist (${recentTargets.length})</button>
+                        <button type="button" id="bulk-remove-recent-btn" class="ml-auto px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${recentTargets.length})</button>
                       </div>
-                    ` : ''}
+                    ` : `<p class="text-[11px] text-zinc-400">Select one or more records to add to Wantlist or remove.</p>`}
                   </div>`;
                   })()}
                   ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(recentItems.map(it => ALBUMS[it.id] || it)) : `
@@ -18898,9 +19151,11 @@
                             </button>
                           </div>
                           <div class="eg-swipe-card recent-history-card relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
+                            ${(state.showShelfSelect || (state.selectedRecentIds || []).length > 0) ? `
                             <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelR ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelR ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
+                            ` : ''}
                             <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                               <img src="${item.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(item.title || '')}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10" />
                               <div class="min-w-0 flex-1">
@@ -18928,35 +19183,71 @@
             `;
           })() : state.shelfSection === 'wantlist' ? (() => {
             const wIds = (state.wantlistIds || []).filter(id => Boolean(ALBUMS[id]));
-            const storeNames = Array.from(new Set(wIds.map(id => (state.wantlistMeta[id] && state.wantlistMeta[id].storeName) || "").filter(Boolean)));
+            const storeNames = Array.from(new Set(wIds.map(id => getWantlistOrigin(id).storeName).filter(Boolean)));
             const wQ = String(state.wantlistQuery || "").trim().toLowerCase();
             const hasActiveWantFilter = Boolean(wQ || state.wantlistStoreFilter !== "all");
             const filteredIds = wIds.filter(id => {
-              const m = state.wantlistMeta[id] || {};
               const a = ALBUMS[id] || {};
-              if (state.wantlistStoreFilter === "spotted" && !m.storeName) return false;
-              if (state.wantlistStoreFilter !== "all" && state.wantlistStoreFilter !== "spotted" && (m.storeName || "") !== state.wantlistStoreFilter) return false;
+              const origin = getWantlistOrigin(id);
+              if (state.wantlistStoreFilter === "scan" && !origin.fromScan) return false;
+              if (state.wantlistStoreFilter === "spotted" && !origin.scannedInStore) return false;
+              if (state.wantlistStoreFilter === "discogs" && !origin.fromDiscogs && !origin.discogsSynced) return false;
+              if (!["all", "scan", "spotted", "discogs"].includes(state.wantlistStoreFilter) && (origin.storeName || "") !== state.wantlistStoreFilter) return false;
               if (wQ) {
-                const hay = [a.title, a.artist, a.year, a.label, a.genre, a.catalogNo, m.storeName].filter(Boolean).join(" ").toLowerCase();
+                const hay = [
+                  a.title, a.artist, a.year, a.label, a.genre, a.catalogNo, origin.storeName,
+                  origin.scannedInStore ? "scanned in store" : (origin.fromScan ? "scanned" : ""),
+                  (origin.fromDiscogs || origin.discogsSynced) ? "discogs" : ""
+                ].filter(Boolean).join(" ").toLowerCase();
                 if (!hay.includes(wQ)) return false;
               }
               return true;
             });
-            const sessions = Array.isArray(state.storeSessions) ? state.storeSessions.slice(0, 5) : [];
+            const wSortBy = state.wantlistSortBy || "added";
+            const wSortDir = state.wantlistSortDir || "desc";
+            const wDirMul = wSortDir === "desc" ? -1 : 1;
+            filteredIds.sort((idA, idB) => {
+              const a = ALBUMS[idA] || {};
+              const b = ALBUMS[idB] || {};
+              const mA = state.wantlistMeta[idA] || {};
+              const mB = state.wantlistMeta[idB] || {};
+              let cmp = 0;
+              if (wSortBy === "added") cmp = (Number(mA.addedAt) || 0) - (Number(mB.addedAt) || 0);
+              else if (wSortBy === "artist") cmp = String(a.artist || "").localeCompare(String(b.artist || ""), undefined, { sensitivity: "base" });
+              else if (wSortBy === "title") cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
+              else if (wSortBy === "year") cmp = (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
+              else if (wSortBy === "label") cmp = String(a.label || "").localeCompare(String(b.label || ""), undefined, { sensitivity: "base" });
+              else if (wSortBy === "store") cmp = String(getWantlistOrigin(idA).storeName || "").localeCompare(String(getWantlistOrigin(idB).storeName || ""), undefined, { sensitivity: "base" });
+              else if (wSortBy === "price") cmp = (parseFloat(mA.storePrice) || 0) - (parseFloat(mB.storePrice) || 0);
+              return cmp * wDirMul;
+            });
+            const hasActiveWantSort = Boolean(wSortBy !== "added" || wSortDir !== "desc");
             return `
               <div id="wantlist-panel" class="space-y-3">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold transition ${state.showShelfFilters || hasActiveWantFilter ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
-                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                    <span>Filter${hasActiveWantFilter ? ' •' : ''}</span>
-                  </button>
-                  ${isDiscogsConnected() ? `
+                ${renderListToolbarHtml({
+                  id: "wantlist-action-toolbar",
+                  filterBtnId: "toggle-shelf-filters-btn",
+                  sortBtnId: "toggle-shelf-sort-btn",
+                  selectBtnId: "toggle-shelf-select-btn",
+                  viewAttr: "data-shelf-view",
+                  viewBtnClass: "shelf-view-mode-btn",
+                  viewMode: state.crateViewMode,
+                  filterOpen: state.showShelfFilters,
+                  filterActive: hasActiveWantFilter,
+                  sortOpen: state.showShelfSort,
+                  sortActive: hasActiveWantSort,
+                  selectOpen: state.showShelfSelect,
+                  selectCount: filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id)).length
+                })}
+                ${isDiscogsConnected() ? `
+                  <div class="flex items-center justify-between gap-2 px-1">
+                    <span class="text-[10.5px] text-zinc-500">${filteredIds.length} of ${wIds.length} shown</span>
                     <button type="button" id="import-discogs-wantlist-btn" ${state.wantlistImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
                       <i data-lucide="${state.wantlistImportBusy ? 'loader-2' : 'download'}" class="w-3 h-3 ${state.wantlistImportBusy ? 'animate-spin' : ''}"></i>
                       <span>${state.wantlistImportBusy ? 'Importing…' : 'Sync Discogs'}</span>
                     </button>
-                  ` : ''}
-                </div>
+                  </div>
+                ` : ''}
                 ${state.showShelfFilters ? `
                   <div id="wantlist-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
                     <div class="relative">
@@ -18966,10 +19257,34 @@
                     </div>
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <button type="button" data-wantlist-filter="all" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'all' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">All (${wIds.length})</button>
-                      <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">Spotted in Store</button>
+                      <button type="button" data-wantlist-filter="scan" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'scan' ? 'bg-violet-500 text-white' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">Scanned</button>
+                      <button type="button" data-wantlist-filter="spotted" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'spotted' ? 'bg-emerald-600 text-white' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">Scanned in Store</button>
+                      <button type="button" data-wantlist-filter="discogs" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === 'discogs' ? 'bg-sky-500 text-zinc-950' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">From Discogs</button>
                       ${storeNames.slice(0, 4).map(sn => `
                         <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
                       `).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+                ${state.showShelfSort ? `
+                  <div id="wantlist-sort-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                    <div class="flex items-center gap-2">
+                      <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                        <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                        <select id="wantlist-sort-select" aria-label="Sort wantlist by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+                          <option value="added" ${wSortBy === 'added' ? 'selected' : ''}>Sort: Recently Added</option>
+                          <option value="artist" ${wSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                          <option value="title" ${wSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                          <option value="year" ${wSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
+                          <option value="label" ${wSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
+                          <option value="store" ${wSortBy === 'store' ? 'selected' : ''}>Sort: Store</option>
+                          <option value="price" ${wSortBy === 'price' ? 'selected' : ''}>Sort: Price</option>
+                        </select>
+                      </div>
+                      <button type="button" id="wantlist-sort-dir-btn" aria-label="Toggle wantlist sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                        <i data-lucide="${wSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
+                        <span>${wSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                      </button>
                     </div>
                   </div>
                 ` : ''}
@@ -18977,50 +19292,31 @@
                 ${filteredIds.length === 0 ? `
                   <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
                     <i data-lucide="bookmark" class="w-8 h-8 text-amber-400 mx-auto"></i>
-                    <p class="text-sm font-semibold text-white">${wIds.length > 0 && state.wantlistStoreFilter === 'spotted' ? 'No records tagged as spotted in a store yet' : 'Your Wantlist is empty'}</p>
-                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${wIds.length > 0 && state.wantlistStoreFilter === 'spotted' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none saved while in Record Store Mode yet.` : 'Bookmark records while browsing a store to track asking prices, condition, and move them to your Shelf or Discogs later.'}</p>
+                    <p class="text-sm font-semibold text-white">${wIds.length > 0 ? (state.wantlistStoreFilter === 'spotted' ? 'No records scanned in a store yet' : state.wantlistStoreFilter === 'scan' ? 'No scanned records in your Wantlist yet' : state.wantlistStoreFilter === 'discogs' ? 'No Discogs records in your Wantlist yet' : 'No matching Wantlist records') : 'Your Wantlist is empty'}</p>
+                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${wIds.length > 0 ? (state.wantlistStoreFilter === 'spotted' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none scanned while in Record Store Mode yet.` : state.wantlistStoreFilter === 'scan' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none added from a scan yet.` : state.wantlistStoreFilter === 'discogs' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none imported from Discogs yet.` : 'Try clearing your search or origin filter.') : 'Bookmark records while browsing a store to track asking prices and move them to your Shelf or Discogs later.'}</p>
                   </div>
                 ` : `
-                  <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
-                    <button type="button" data-shelf-view="list" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="list" class="w-3.5 h-3.5"></i><span>${t("listView")}</span>
-                    </button>
-                    <button type="button" data-shelf-view="crate" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i><span>${t("crateView")}</span>
-                    </button>
-                  </div>
                   ${(() => {
                     const selWant = filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id));
                     const allWantSel = filteredIds.length > 0 && selWant.length === filteredIds.length;
                     const wantTargets = selWant.length > 0 ? selWant : filteredIds;
+                    const wantSelectOpen = Boolean(state.showShelfSelect || state.showWantlistBulkEdit || selWant.length > 0);
+                    if (!wantSelectOpen) return '';
                     return `
-                  <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                  <div id="wantlist-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <button type="button" id="wantlist-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
                         <i data-lucide="${allWantSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allWantSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
                         <span>${allWantSel ? 'Clear Selection' : `Select All (${filteredIds.length})`}</span>
                       </button>
-                      <button type="button" id="toggle-wantlist-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition ${state.showWantlistBulkEdit ? 'bg-amber-400/15 border-amber-400/60 text-amber-300' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                        <i data-lucide="sliders-horizontal" class="w-3 h-3 text-amber-400"></i>
-                        <span>Bulk Edit${selWant.length > 0 ? ` (${selWant.length})` : ''}</span>
-                      </button>
+                      <span class="text-[11px] font-semibold text-amber-300">${selWant.length > 0 ? `${selWant.length} selected` : 'Pick records'}</span>
                     </div>
-                    ${state.showWantlistBulkEdit ? `
-                      <div id="wantlist-bulk-edit-panel" class="pt-2 border-t border-zinc-800 space-y-2">
-                        <div class="grid grid-cols-2 gap-1.5">
-                          <input id="wantlist-bulk-genre-input" type="text" placeholder="Set Genre…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                          <select id="wantlist-bulk-cond-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
-                            <option value="">Condition: Unchanged</option>
-                            ${["M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(c => `<option value="${c}">Media: ${c}</option>`).join('')}
-                          </select>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <button type="button" id="apply-wantlist-bulk-edit-btn" class="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Apply (${wantTargets.length})</button>
-                          <button type="button" id="bulk-wantlist-to-shelf-btn" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">Move to Shelf</button>
-                          <button type="button" id="bulk-remove-wantlist-btn" class="ml-auto px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${wantTargets.length})</button>
-                        </div>
+                    ${(selWant.length > 0 || state.showWantlistBulkEdit) ? `
+                      <div id="wantlist-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="bulk-wantlist-to-shelf-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add to Shelf (${wantTargets.length})</button>
+                        <button type="button" id="bulk-remove-wantlist-btn" class="ml-auto px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${wantTargets.length})</button>
                       </div>
-                    ` : ''}
+                    ` : `<p class="text-[11px] text-zinc-400">Select one or more records to add to Shelf or remove.</p>`}
                   </div>`;
                   })()}
                   ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(filteredIds.map(id => ALBUMS[id]).filter(Boolean)) : `
@@ -19028,13 +19324,10 @@
                     ${filteredIds.map(id => {
                       const a = ALBUMS[id];
                       const m = state.wantlistMeta[id] || {};
+                      const origin = getWantlistOrigin(a.id);
                       const isSelW = (state.selectedWantlistIds || []).includes(a.id);
                       const spottedDate = m.addedAt ? new Date(m.addedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-                      const metaBitsW = [a.label, a.year, a.genre].filter(Boolean).slice(0, 3).join(" · ");
-                      const gradeRecW = (loadVinylGradesStore()[a.id]) || {};
-                      const mediaCondW = normalizeConditionShort(gradeRecW.playGrade || m.condition || "");
-                      const sleeveCondW = normalizeConditionShort(gradeRecW.sleeveGrade || "");
-                      const condOptsW = ["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"];
+                      const metaBitsW = [a.label, a.year].filter(Boolean).join(" · ");
                       return `
                         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="wantlist" data-swipe-id="${a.id}">
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
@@ -19045,9 +19338,11 @@
                           </div>
                           <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${isSelW ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
                             <div class="flex items-center gap-2.5">
+                              ${(state.showShelfSelect || (state.selectedWantlistIds || []).length > 0) ? `
                               <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                                 <i data-lucide="${isSelW ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelW ? 'text-amber-400' : 'text-zinc-500'}"></i>
                               </button>
+                              ` : ''}
                               <button type="button" data-open-wantlist-album="${a.id}" class="open-wantlist-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                                 <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(a.title || '')}" class="w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                                 <div class="min-w-0 flex-1">
@@ -19055,9 +19350,29 @@
                                   <p class="eg-title text-xs text-amber-400 truncate">${escapeStoryText(a.artist || 'Unknown Artist')}</p>
                                   ${metaBitsW ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${escapeStoryText(metaBitsW)}</p>` : ''}
                                   <div class="flex items-center gap-1.5 flex-wrap mt-1">
-                                    ${m.storeName ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-semibold text-emerald-300">${escapeStoryText(m.storeName)}${spottedDate ? ' · ' + spottedDate : ''}</span>` : ''}
+                                    ${origin.scannedInStore ? `
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-semibold text-emerald-300">
+                                        <i data-lucide="store" class="w-2.5 h-2.5 shrink-0"></i>
+                                        <span>Scanned in Store${origin.storeName ? ' · ' + escapeStoryText(origin.storeName) : ''}${spottedDate ? ' · ' + spottedDate : ''}</span>
+                                      </span>
+                                    ` : (origin.fromScan ? `
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-[9.5px] font-semibold text-violet-300">
+                                        <i data-lucide="camera" class="w-2.5 h-2.5 shrink-0"></i>
+                                        <span>Scanned${spottedDate ? ' · ' + spottedDate : ''}</span>
+                                      </span>
+                                    ` : '')}
                                     ${m.storePrice ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-bold text-amber-300">$${escapeStoryText(m.storePrice)}</span>` : ''}
-                                    ${m.discogsSynced ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">Discogs</span>` : ''}
+                                    ${origin.fromDiscogs ? `
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">
+                                        <i data-lucide="disc-3" class="w-2.5 h-2.5 shrink-0"></i>
+                                        <span>From Discogs</span>
+                                      </span>
+                                    ` : (origin.discogsSynced ? `
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">
+                                        <i data-lucide="disc-3" class="w-2.5 h-2.5 shrink-0"></i>
+                                        <span>Discogs</span>
+                                      </span>
+                                    ` : '')}
                                   </div>
                                 </div>
                                 <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
@@ -19069,17 +19384,7 @@
                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                               </button>
                             </div>
-                            <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
-                              <div class="flex items-center gap-1.5 flex-wrap">
-                                <select data-shelf-media-grade="${a.id}" aria-label="Media condition for ${escapeHtml(a.title || '')}" class="shelf-condition-select crate-select px-1.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
-                                  ${condOptsW.map(opt => `<option value="${opt}" ${mediaCondW === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: —'}</option>`).join('')}
-                                </select>
-                                <select data-shelf-sleeve-grade="${a.id}" aria-label="Sleeve condition for ${escapeHtml(a.title || '')}" class="shelf-condition-select crate-select px-1.5 py-1 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
-                                  ${condOptsW.map(opt => `<option value="${opt}" ${sleeveCondW === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: —'}</option>`).join('')}
-                                </select>
-                              </div>
-                              ${a.genre ? `<span class="px-2 py-0.5 rounded-md bg-zinc-950/70 border border-zinc-800 text-[10px] text-zinc-400">${escapeStoryText(a.genre)}</span>` : ''}
-                            </div>
+
                           </div>
                         </div>
                       `;
@@ -19091,16 +19396,22 @@
             `;
           })() : `
           ${state.crateIds.length > 0 ? `
-            <!-- Prominent List | 3D Crate View Switcher -->
-            <div id="shelf-view-mode-toggle" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
-              <button type="button" data-shelf-view="list" aria-label="List view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                <i data-lucide="list" class="w-3.5 h-3.5"></i>
-                <span>${t("listView")}</span>
-              </button>
-              <button type="button" data-shelf-view="crate" aria-label="Crate view" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i>
-                <span>${t("crateView")}</span>
-              </button>
+            <div class="mb-3">
+              ${renderListToolbarHtml({
+                id: "shelf-view-mode-toggle",
+                filterBtnId: "toggle-shelf-filters-btn",
+                sortBtnId: "toggle-shelf-sort-btn",
+                selectBtnId: "toggle-shelf-select-btn",
+                viewAttr: "data-shelf-view",
+                viewBtnClass: "shelf-view-mode-btn",
+                viewMode: state.crateViewMode,
+                filterOpen: state.showShelfFilters,
+                filterActive: hasActiveFilters,
+                sortOpen: state.showShelfSort,
+                sortActive: Boolean(state.crateSortBy !== 'added' || state.crateSortDir !== 'asc' || (state.crateGroupBy && state.crateGroupBy !== 'none')),
+                selectOpen: state.showShelfSelect,
+                selectCount: selectedVisible.length
+              })}
             </div>
           ` : ''}
 
@@ -19138,13 +19449,44 @@
             </div>
           ` : ''}
 
-          ${state.crateIds.length > 0 ? `
-            <div class="flex items-center justify-between gap-2 mb-2.5">
-              <button type="button" id="toggle-shelf-filters-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showShelfFilters || hasActiveFilters ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
-                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                <span>${state.showShelfFilters ? 'Hide Filters' : 'Filter'}${hasActiveFilters && !state.showShelfFilters ? ' •' : ''}</span>
-              </button>
-              <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.length} shown</span>
+          ${state.crateIds.length > 0 && state.showShelfSort ? `
+            <div id="shelf-sort-panel" class="mb-3 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                  <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <select id="shelf-sort-select" aria-label="Sort shelf by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="added" ${state.crateSortBy === 'added' ? 'selected' : ''}>Sort: Recently Added</option>
+                    <option value="artist" ${state.crateSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                    <option value="title" ${state.crateSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                    <option value="genre" ${state.crateSortBy === 'genre' ? 'selected' : ''}>Sort: Genre</option>
+                    <option value="crate" ${state.crateSortBy === 'crate' ? 'selected' : ''}>Sort: Crate</option>
+                    <option value="label" ${state.crateSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
+                    <option value="year" ${state.crateSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
+                    <option value="rating" ${state.crateSortBy === 'rating' ? 'selected' : ''}>Sort: My Rating</option>
+                    <option value="audiophile" ${state.crateSortBy === 'audiophile' ? 'selected' : ''}>Sort: Audiophile Value</option>
+                    <option value="historic" ${state.crateSortBy === 'historic' ? 'selected' : ''}>Sort: Historic Value</option>
+                    <option value="country" ${state.crateSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
+                    <option value="catalog" ${state.crateSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
+                    <option value="discogs" ${state.crateSortBy === 'discogs' ? 'selected' : ''}>Sort: Discogs Status</option>
+                  </select>
+                </div>
+                <button type="button" id="shelf-sort-dir-btn" aria-label="Toggle sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                  <i data-lucide="${state.crateSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
+                  <span>${state.crateSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-[10.5px] font-medium text-zinc-400 shrink-0">Group by</span>
+                <select id="shelf-groupby-select" aria-label="Group shelf records by" class="crate-select flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
+                  <option value="none" ${state.crateGroupBy === 'none' ? 'selected' : ''}>No Group</option>
+                  <option value="artist" ${state.crateGroupBy === 'artist' ? 'selected' : ''}>By Artist</option>
+                  <option value="genre" ${state.crateGroupBy === 'genre' ? 'selected' : ''}>By Genre</option>
+                  <option value="crate" ${state.crateGroupBy === 'crate' ? 'selected' : ''}>By Crate</option>
+                  <option value="label" ${state.crateGroupBy === 'label' ? 'selected' : ''}>By Label</option>
+                  <option value="year" ${state.crateGroupBy === 'year' ? 'selected' : ''}>By Year</option>
+                  <option value="discogs" ${state.crateGroupBy === 'discogs' ? 'selected' : ''}>By Discogs</option>
+                </select>
+              </div>
             </div>
           ` : ''}
 
@@ -19278,35 +19620,9 @@
           </div>
 
           ${state.crateIds.length > 0 ? `
-            <!-- Sort, Browse & Discogs Status Filter Bar -->
+            <!-- Genre, Recording Company & Discogs Status Filter Bar -->
             <div id="shelf-browse-controls" class="mb-3.5 p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
-              <div class="flex items-center gap-2">
-                <div class="flex items-center gap-1.5 flex-1 min-w-0">
-                  <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <select id="shelf-sort-select" aria-label="Sort shelf by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
-                    <option value="added" ${state.crateSortBy === 'added' ? 'selected' : ''}>Sort: Recently Added</option>
-                    <option value="artist" ${state.crateSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
-                    <option value="title" ${state.crateSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
-                    <option value="genre" ${state.crateSortBy === 'genre' ? 'selected' : ''}>Sort: Genre</option>
-                    <option value="crate" ${state.crateSortBy === 'crate' ? 'selected' : ''}>Sort: Crate</option>
-                    <option value="label" ${state.crateSortBy === 'label' ? 'selected' : ''}>Sort: Recording Company</option>
-                    <option value="year" ${state.crateSortBy === 'year' ? 'selected' : ''}>Sort: Release Year</option>
-                    <option value="rating" ${state.crateSortBy === 'rating' ? 'selected' : ''}>Sort: My Rating</option>
-                    <option value="audiophile" ${state.crateSortBy === 'audiophile' ? 'selected' : ''}>Sort: Audiophile Value</option>
-                    <option value="historic" ${state.crateSortBy === 'historic' ? 'selected' : ''}>Sort: Historic Value</option>
-                    <option value="country" ${state.crateSortBy === 'country' ? 'selected' : ''}>Sort: Country</option>
-                    <option value="catalog" ${state.crateSortBy === 'catalog' ? 'selected' : ''}>Sort: Catalog #</option>
-                    <option value="discogs" ${state.crateSortBy === 'discogs' ? 'selected' : ''}>Sort: Discogs Status</option>
-                  </select>
-                </div>
-                <button type="button" id="shelf-sort-dir-btn" aria-label="Toggle sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
-                  <i data-lucide="${state.crateSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
-                  <span>${state.crateSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
-                </button>
-              </div>
-
-              <!-- Browse by Genre, Recording Company, and Group By -->
-              <div class="grid grid-cols-3 gap-1.5">
+              <div class="grid grid-cols-2 gap-1.5">
                 <select id="shelf-genre-filter" aria-label="Filter by genre" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                   <option value="all" ${state.crateGenreFilter === 'all' ? 'selected' : ''}>All Genres</option>
                   ${availableGenres.map(g => `<option value="${g.replace(/"/g, '&quot;')}" ${state.crateGenreFilter.toLowerCase() === g.toLowerCase() ? 'selected' : ''}>${g}</option>`).join('')}
@@ -19314,15 +19630,6 @@
                 <select id="shelf-label-filter" aria-label="Filter by recording company" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
                   <option value="all" ${state.crateLabelFilter === 'all' ? 'selected' : ''}>All Labels</option>
                   ${availableLabels.map(l => `<option value="${l.replace(/"/g, '&quot;')}" ${state.crateLabelFilter.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('')}
-                </select>
-                <select id="shelf-groupby-select" aria-label="Group shelf records by" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[10.5px] font-medium text-zinc-200 focus:outline-none focus:border-amber-400">
-                  <option value="none" ${state.crateGroupBy === 'none' ? 'selected' : ''}>No Group</option>
-                  <option value="artist" ${state.crateGroupBy === 'artist' ? 'selected' : ''}>By Artist</option>
-                  <option value="genre" ${state.crateGroupBy === 'genre' ? 'selected' : ''}>By Genre</option>
-                  <option value="crate" ${state.crateGroupBy === 'crate' ? 'selected' : ''}>By Crate</option>
-                  <option value="label" ${state.crateGroupBy === 'label' ? 'selected' : ''}>By Label</option>
-                  <option value="year" ${state.crateGroupBy === 'year' ? 'selected' : ''}>By Year</option>
-                  <option value="discogs" ${state.crateGroupBy === 'discogs' ? 'selected' : ''}>By Discogs</option>
                 </select>
               </div>
 
@@ -19381,57 +19688,47 @@
               </button>
             </div>
           ` : `
-            <!-- Bulk Discogs Sync & Move-to-Crate Bar -->
-            <div class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
+            <!-- Shelf Utility Row & Select/Bulk Actions Panel -->
+            <div class="mb-3 flex items-center justify-between gap-2 px-1">
+              <button type="button" id="shelf-crates-count-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 transition">
+                <i data-lucide="folder" class="w-3 h-3 text-amber-400"></i>
+                <span>${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'}</span>
+              </button>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="export-discogs-csv-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
+                  <i data-lucide="download" class="w-3 h-3 text-amber-400 shrink-0"></i>
+                  <span>${selectedVisible.length > 0 ? `CSV (${selectedVisible.length})` : 'Export CSV'}</span>
+                </button>
+                <button type="button" id="import-shelf-csv-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
+                  <i data-lucide="upload" class="w-3 h-3 text-amber-400 shrink-0"></i>
+                  <span>Import CSV</span>
+                </button>
+              </div>
+            </div>
+            ${(state.showShelfSelect || state.showBulkEditPanel || selectedVisible.length > 0) ? `
+            <div id="shelf-select-panel" class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <button type="button" id="crate-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
                   <i data-lucide="${allSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${allSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                  <span>${allSelected ? 'Clear Selection' : `Select All (${visibleIds.length})`}</span>
+                  <span>${allSelected ? t("clearSelection") : `${t("selectAll")} (${visibleIds.length})`}</span>
                 </button>
-                ${selectedVisible.length > 0 ? `
-                  <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length} selected</span>
-                ` : `
-                  <button type="button" id="shelf-crates-count-btn" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium text-zinc-300 transition">
-                    <i data-lucide="folder" class="w-3 h-3 text-amber-400"></i>
-                    <span>${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'}</span>
-                  </button>
-                `}
+                <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length > 0 ? `${selectedVisible.length} selected` : 'Pick records'}</span>
               </div>
-              <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
-                <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
-                <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (unsyncedCount === 0 ? 'All Already in Discogs ✓' : (selectedVisible.length > 0 ? `Add ${unsyncedCount} Unsynced to Discogs` : `Add ${unsyncedCount} New to Discogs`))}</span>
-              </button>
-              <div class="grid grid-cols-3 gap-1.5">
-                <button type="button" id="toggle-bulk-edit-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-[11px] font-semibold transition ${state.showBulkEditPanel ? 'bg-amber-400/15 border-amber-400/60 text-amber-300' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">Bulk Edit</span>
-                </button>
-                <button type="button" id="export-discogs-csv-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-medium transition">
-                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">${selectedVisible.length > 0 ? `CSV (${selectedVisible.length})` : 'Export CSV'}</span>
-                </button>
-                <button type="button" id="import-shelf-csv-btn" class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-medium transition">
-                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">Import CSV</span>
-                </button>
-              </div>
-              ${selectedVisible.length > 0 ? `
-                <div class="flex items-center gap-2 pt-2 border-t border-zinc-800">
-                  <select id="bulk-move-crate-select" class="crate-select flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
-                    <option value="__pick__" ${state.bulkMoveCrateTarget === '__pick__' ? 'selected' : ''}>Move ${selectedVisible.length} selected to crate…</option>
-                    ${state.crates.map(c => `<option value="${c.id}" ${state.bulkMoveCrateTarget === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
-                    <option value="" ${state.bulkMoveCrateTarget === '' ? 'selected' : ''}>Uncrated (remove from crate)</option>
-                  </select>
-                  <button type="button" id="bulk-move-crate-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-400/40 text-amber-300 text-xs font-semibold shrink-0 transition">
-                    Move
-                  </button>
-                </div>
-              ` : ''}
-              ${state.showBulkEditPanel ? `
-                <div id="shelf-bulk-edit-panel" class="pt-2.5 mt-1 border-t border-zinc-800 space-y-2">
+              ${(selectedVisible.length > 0 || state.showBulkEditPanel) ? `
+                <div id="shelf-bulk-edit-panel" class="pt-2.5 border-t border-zinc-800 space-y-2.5">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] font-semibold text-amber-300">Bulk Edit (${bulkTargetIds.length} ${selectedVisible.length > 0 ? 'selected' : 'visible'})</span>
+                    <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length > 1 ? 'Bulk Actions' : 'Actions'} (${bulkTargetIds.length} ${selectedVisible.length > 0 ? 'selected' : 'visible'})</span>
                     <span class="text-[10px] text-zinc-400">Blank fields stay unchanged</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                      <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                      <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (unsyncedCount === 0 ? 'All Already in Discogs ✓' : (selectedVisible.length > 0 ? `Add ${unsyncedCount} Unsynced to Discogs` : `Add ${unsyncedCount} New to Discogs`))}</span>
+                    </button>
+                    <button type="button" id="bulk-shelf-transfer-btn" class="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
+                      <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>Transfer (${bulkTargetIds.length})</span>
+                    </button>
                   </div>
                   <div class="grid grid-cols-2 gap-1.5">
                     <select id="bulk-edit-crate-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
@@ -19449,6 +19746,14 @@
                       <option value="2" ${state.bulkEditRating === '2' ? 'selected' : ''}>2 / 5</option>
                       <option value="1" ${state.bulkEditRating === '1' ? 'selected' : ''}>1 / 5</option>
                     </select>
+                    <select id="bulk-edit-media-cond-select" aria-label="Bulk media condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                      <option value="__keep__" ${state.bulkEditMediaCond === '__keep__' ? 'selected' : ''}>Media: Unchanged</option>
+                      ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: Clear'}</option>`).join('')}
+                    </select>
+                    <select id="bulk-edit-sleeve-cond-select" aria-label="Bulk sleeve condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                      <option value="__keep__" ${state.bulkEditSleeveCond === '__keep__' ? 'selected' : ''}>Sleeve: Unchanged</option>
+                      ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditSleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: Clear'}</option>`).join('')}
+                    </select>
                     <input id="bulk-edit-genre-input" type="text" value="${(state.bulkEditGenre || '').replace(/"/g, '&quot;')}" placeholder="Set Genre…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <input id="bulk-edit-label-input" type="text" value="${(state.bulkEditLabel || '').replace(/"/g, '&quot;')}" placeholder="Set Label…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                     <input id="bulk-edit-year-input" type="text" value="${(state.bulkEditYear || '').replace(/"/g, '&quot;')}" placeholder="Set Year…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
@@ -19458,15 +19763,14 @@
                     <button type="button" id="apply-bulk-edit-btn" class="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
                       Apply to ${bulkTargetIds.length}
                     </button>
-                    ${selectedVisible.length > 0 ? `
-                      <button type="button" id="bulk-remove-shelf-btn" class="py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-xs font-semibold transition">
-                        Remove (${selectedVisible.length})
-                      </button>
-                    ` : ''}
+                    <button type="button" id="bulk-remove-shelf-btn" class="py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-xs font-semibold transition">
+                      Remove (${bulkTargetIds.length})
+                    </button>
                   </div>
                 </div>
-              ` : ''}
+              ` : `<p class="text-[11px] text-zinc-400">Select one or more records to sync to Discogs, transfer, edit crate/condition, or remove.</p>`}
             </div>
+            ` : ''}
 
             ${state.crateViewMode === 'crate' ? '' : renderShelfListHtml()}
 
@@ -20198,6 +20502,25 @@
                   }
                   return true;
                 });
+                const trSortBy = state.transferSortBy || "updated";
+                const trSortDir = state.transferSortDir || "desc";
+                const trDirMul = trSortDir === "desc" ? -1 : 1;
+                filteredTransfers.sort((a, b) => {
+                  const snA = a.albumSnapshot || {};
+                  const snB = b.albumSnapshot || {};
+                  let cmp = 0;
+                  if (trSortBy === "updated") cmp = (Date.parse(a.updatedAt || a.createdAt || 0) || 0) - (Date.parse(b.updatedAt || b.createdAt || 0) || 0);
+                  else if (trSortBy === "artist") cmp = String(snA.artist || "").localeCompare(String(snB.artist || ""), undefined, { sensitivity: "base" });
+                  else if (trSortBy === "title") cmp = String(snA.title || "").localeCompare(String(snB.title || ""), undefined, { sensitivity: "base" });
+                  else if (trSortBy === "status") cmp = String(a.status || "").localeCompare(String(b.status || ""), undefined, { sensitivity: "base" });
+                  else if (trSortBy === "collector") {
+                    const peerA = a.fromUser === me ? (a.toUser || "") : (a.fromUser || "");
+                    const peerB = b.fromUser === me ? (b.toUser || "") : (b.fromUser || "");
+                    cmp = String(peerA).localeCompare(String(peerB), undefined, { sensitivity: "base" });
+                  }
+                  return cmp * trDirMul;
+                });
+                const hasActiveTrSort = Boolean(trSortBy !== "updated" || trSortDir !== "desc");
                 const visTrIds = filteredTransfers.map(t => t.id);
                 const selTr = visTrIds.filter(id => (state.selectedTransferIds || []).includes(id));
                 const allTrSel = visTrIds.length > 0 && selTr.length === visTrIds.length;
@@ -20207,13 +20530,21 @@
                   return ALBUMS[tr.albumId] || { id: tr.albumId || tr.id, title: sn.title || "Vinyl Record", artist: sn.artist || "", cover: sn.cover || VINYL_FALLBACK_SVG, year: sn.year || "" };
                 });
                 return `
-                  <div class="flex items-center justify-between gap-2">
-                    <button type="button" id="toggle-transfer-filters-btn" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold transition ${state.showTransferFilters || hasActiveTrFilter ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200'}">
-                      <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                      <span>Filter${hasActiveTrFilter ? ' •' : ''}</span>
-                    </button>
-                    <span class="text-[10.5px] text-zinc-400">${filteredTransfers.length} of ${list.length} shown</span>
-                  </div>
+                  ${renderListToolbarHtml({
+                    id: "transfer-action-toolbar",
+                    filterBtnId: "toggle-transfer-filters-btn",
+                    sortBtnId: "toggle-transfer-sort-btn",
+                    selectBtnId: "toggle-transfer-select-btn",
+                    viewAttr: "data-transfer-view",
+                    viewBtnClass: "transfer-view-mode-btn",
+                    viewMode: state.transferViewMode,
+                    filterOpen: state.showTransferFilters,
+                    filterActive: hasActiveTrFilter,
+                    sortOpen: state.showTransferSort,
+                    sortActive: hasActiveTrSort,
+                    selectOpen: state.showTransferSelect,
+                    selectCount: selTr.length
+                  })}
                   ${state.showTransferFilters ? `
                     <div id="transfer-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
                       <div class="relative">
@@ -20228,31 +20559,42 @@
                       </div>
                     </div>
                   ` : ''}
-                  <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
-                    <button type="button" data-transfer-view="list" class="transfer-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.transferViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="list" class="w-3.5 h-3.5"></i><span>${t("listView")}</span>
-                    </button>
-                    <button type="button" data-transfer-view="crate" class="transfer-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.transferViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i><span>${t("crateView")}</span>
-                    </button>
-                  </div>
-                  <div class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+                  ${state.showTransferSort ? `
+                    <div id="transfer-sort-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+                      <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                          <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                          <select id="transfer-sort-select" aria-label="Sort transfers by" class="crate-select flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-[11px] font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+                            <option value="updated" ${trSortBy === 'updated' ? 'selected' : ''}>Sort: Most Recent</option>
+                            <option value="artist" ${trSortBy === 'artist' ? 'selected' : ''}>Sort: Author / Artist</option>
+                            <option value="title" ${trSortBy === 'title' ? 'selected' : ''}>Sort: Album Title</option>
+                            <option value="status" ${trSortBy === 'status' ? 'selected' : ''}>Sort: Status</option>
+                            <option value="collector" ${trSortBy === 'collector' ? 'selected' : ''}>Sort: Collector</option>
+                          </select>
+                        </div>
+                        <button type="button" id="transfer-sort-dir-btn" aria-label="Toggle transfers sort direction" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-amber-400 shrink-0 transition">
+                          <i data-lucide="${trSortDir === 'desc' ? 'arrow-down-z-a' : 'arrow-up-a-z'}" class="w-3.5 h-3.5"></i>
+                          <span>${trSortDir === 'desc' ? 'Desc' : 'Asc'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ` : ''}
+                  ${(state.showTransferSelect || state.showTransferBulkEdit || selTr.length > 0) ? `
+                  <div id="transfer-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <button type="button" id="transfer-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
                         <i data-lucide="${allTrSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allTrSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
                         <span>${allTrSel ? 'Clear Selection' : `Select All (${visTrIds.length})`}</span>
                       </button>
-                      <button type="button" id="toggle-transfer-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition ${state.showTransferBulkEdit ? 'bg-amber-400/15 border-amber-400/60 text-amber-300' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                        <i data-lucide="sliders-horizontal" class="w-3 h-3 text-amber-400"></i>
-                        <span>Bulk Edit${selTr.length > 0 ? ` (${selTr.length})` : ''}</span>
-                      </button>
+                      <span class="text-[11px] font-semibold text-amber-300">${selTr.length > 0 ? `${selTr.length} selected` : 'Pick transfers'}</span>
                     </div>
-                    ${state.showTransferBulkEdit ? `
+                    ${(selTr.length > 0 || state.showTransferBulkEdit) ? `
                       <div id="transfer-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex items-center justify-end gap-1.5">
                         <button type="button" id="bulk-remove-transfers-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove Selected (${trTargets.length})</button>
                       </div>
-                    ` : ''}
+                    ` : `<p class="text-[11px] text-zinc-400">Select one or more transfers to remove.</p>`}
                   </div>
+                  ` : ''}
                   ${state.transferViewMode === 'crate' ? renderCrateFlowHtml(trAlbumsFor3d) : filteredTransfers.map(tr => {
                     const snap = tr.albumSnapshot || {};
                     const isSelT = (state.selectedTransferIds || []).includes(tr.id);
@@ -20277,9 +20619,11 @@
                         </div>
                         <div data-transfer-card="${escapeHtml(tr.id)}" class="eg-swipe-card relative z-10 p-3.5 rounded-2xl border space-y-2.5 transition-transform duration-150 ease-out ${isSelT ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
                           <div class="flex items-center justify-between gap-2">
+                            ${(state.showTransferSelect || (state.selectedTransferIds || []).length > 0) ? `
                             <button type="button" data-toggle-transfer-select="${escapeHtml(tr.id)}" aria-label="Select transfer" class="select-transfer-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelT ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelT ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
+                            ` : ''}
                             <button type="button" data-open-transfer-album="${escapeHtml(tr.id)}" class="open-transfer-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
                               <img src="${snap.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(snap.title || 'Record')}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
                               <div class="min-w-0 flex-1">
@@ -23122,6 +23466,69 @@
       if (toggleShelfFiltersBtn) {
         toggleShelfFiltersBtn.addEventListener("click", () => {
           state.showShelfFilters = !state.showShelfFilters;
+          if (state.showShelfFilters) {
+            state.showShelfSort = false;
+            state.showShelfSelect = false;
+          }
+          render();
+        });
+      }
+      const toggleShelfSortBtn = document.getElementById("toggle-shelf-sort-btn");
+      if (toggleShelfSortBtn) {
+        toggleShelfSortBtn.addEventListener("click", () => {
+          state.showShelfSort = !state.showShelfSort;
+          if (state.showShelfSort) {
+            state.showShelfFilters = false;
+            state.showShelfSelect = false;
+          }
+          render();
+        });
+      }
+      const toggleShelfSelectBtn = document.getElementById("toggle-shelf-select-btn");
+      if (toggleShelfSelectBtn) {
+        toggleShelfSelectBtn.addEventListener("click", () => {
+          state.showShelfSelect = !state.showShelfSelect;
+          if (state.showShelfSelect) {
+            state.showShelfFilters = false;
+            state.showShelfSort = false;
+          } else {
+            state.showBulkEditPanel = false;
+            state.showWantlistBulkEdit = false;
+            state.showRecentBulkEdit = false;
+            state.selectedCrateIds = [];
+            state.selectedWantlistIds = [];
+            state.selectedRecentIds = [];
+          }
+          render();
+        });
+      }
+      const wantlistSortSelect = document.getElementById("wantlist-sort-select");
+      if (wantlistSortSelect) {
+        wantlistSortSelect.addEventListener("change", (e) => {
+          state.wantlistSortBy = e.target.value || "added";
+          state.wantlistSortDir = ["added", "year", "price"].includes(state.wantlistSortBy) ? "desc" : "asc";
+          render();
+        });
+      }
+      const wantlistSortDirBtn = document.getElementById("wantlist-sort-dir-btn");
+      if (wantlistSortDirBtn) {
+        wantlistSortDirBtn.addEventListener("click", () => {
+          state.wantlistSortDir = state.wantlistSortDir === "desc" ? "asc" : "desc";
+          render();
+        });
+      }
+      const recentSortSelect = document.getElementById("recent-sort-select");
+      if (recentSortSelect) {
+        recentSortSelect.addEventListener("change", (e) => {
+          state.recentSortBy = e.target.value || "viewed";
+          state.recentSortDir = ["viewed", "year"].includes(state.recentSortBy) ? "desc" : "asc";
+          render();
+        });
+      }
+      const recentSortDirBtn = document.getElementById("recent-sort-dir-btn");
+      if (recentSortDirBtn) {
+        recentSortDirBtn.addEventListener("click", () => {
+          state.recentSortDir = state.recentSortDir === "desc" ? "asc" : "desc";
           render();
         });
       }
@@ -23564,6 +23971,26 @@
       const bulkEditCountryIn = document.getElementById("bulk-edit-country-input");
       if (bulkEditCountryIn) bulkEditCountryIn.addEventListener("input", e => { state.bulkEditCountry = e.target.value; });
 
+      const bulkEditMediaCondSel = document.getElementById("bulk-edit-media-cond-select");
+      if (bulkEditMediaCondSel) bulkEditMediaCondSel.addEventListener("change", e => { state.bulkEditMediaCond = e.target.value; });
+      const bulkEditSleeveCondSel = document.getElementById("bulk-edit-sleeve-cond-select");
+      if (bulkEditSleeveCondSel) bulkEditSleeveCondSel.addEventListener("change", e => { state.bulkEditSleeveCond = e.target.value; });
+
+      const bulkShelfTransferBtn = document.getElementById("bulk-shelf-transfer-btn");
+      if (bulkShelfTransferBtn) {
+        bulkShelfTransferBtn.addEventListener("click", () => {
+          const visibleIds = getFilteredAndSortedShelfAlbums().map(a => a.id);
+          const selectedVisible = visibleIds.filter(id => state.selectedCrateIds.includes(id));
+          const targetIds = selectedVisible.length > 0 ? selectedVisible : visibleIds;
+          if (targetIds.length > 0) openTransferModal({ type: "offer", albumIds: targetIds });
+        });
+      }
+      document.querySelectorAll(".shelf-offer-transfer-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (btn.dataset.offerTransferAlbum) openTransferModal({ type: "offer", albumId: btn.dataset.offerTransferAlbum });
+        });
+      });
+
       const applyBulkEditBtn = document.getElementById("apply-bulk-edit-btn");
       if (applyBulkEditBtn) {
         applyBulkEditBtn.addEventListener("click", () => {
@@ -23573,6 +24000,8 @@
           bulkEditShelfAlbums(targetIds, {
             crate: state.bulkEditCrate,
             rating: state.bulkEditRating,
+            mediaCond: state.bulkEditMediaCond,
+            sleeveCond: state.bulkEditSleeveCond,
             genre: state.bulkEditGenre,
             label: state.bulkEditLabel,
             year: state.bulkEditYear,
@@ -23711,10 +24140,94 @@
           }
         });
       }
+      const storyConditionBtn = document.getElementById("story-condition-btn");
+      if (storyConditionBtn) {
+        storyConditionBtn.addEventListener("click", () => {
+          state.showStoryConditionEditor = !state.showStoryConditionEditor;
+          if (state.showStoryConditionEditor) {
+            state.showPurchasePriceEditor = false;
+            state.showStoryCrateEditor = false;
+          }
+          render();
+        });
+      }
+      const closeStoryCondBtn = document.getElementById("close-story-condition-btn");
+      if (closeStoryCondBtn) {
+        closeStoryCondBtn.addEventListener("click", () => {
+          state.showStoryConditionEditor = false;
+          render();
+        });
+      }
+      const storyMediaGradeSel = document.getElementById("story-media-grade-select");
+      if (storyMediaGradeSel) {
+        storyMediaGradeSel.addEventListener("change", (e) => {
+          const aid = storyMediaGradeSel.dataset.storyMediaGrade;
+          if (aid) setAlbumCondition(aid, { media: e.target.value || "" });
+        });
+      }
+      const storySleeveGradeSel = document.getElementById("story-sleeve-grade-select");
+      if (storySleeveGradeSel) {
+        storySleeveGradeSel.addEventListener("change", (e) => {
+          const aid = storySleeveGradeSel.dataset.storySleeveGrade;
+          if (aid) setAlbumCondition(aid, { sleeve: e.target.value || "" });
+        });
+      }
+      const storyCrateBtn = document.getElementById("story-crate-btn");
+      if (storyCrateBtn) {
+        storyCrateBtn.addEventListener("click", () => {
+          state.showStoryCrateEditor = !state.showStoryCrateEditor;
+          if (state.showStoryCrateEditor) {
+            state.showPurchasePriceEditor = false;
+            state.showStoryConditionEditor = false;
+          }
+          render();
+        });
+      }
+      const closeStoryCrateBtn = document.getElementById("close-story-crate-btn");
+      if (closeStoryCrateBtn) {
+        closeStoryCrateBtn.addEventListener("click", () => {
+          state.showStoryCrateEditor = false;
+          render();
+        });
+      }
+      const storyCrateSel = document.getElementById("story-crate-select");
+      if (storyCrateSel) {
+        storyCrateSel.addEventListener("change", (e) => {
+          const aid = storyCrateSel.dataset.storyCrateAlbum;
+          if (aid) assignAlbumToCrate(aid, e.target.value || "");
+        });
+      }
+      const storyRemoveShelfBtn = document.getElementById("story-remove-shelf-btn");
+      if (storyRemoveShelfBtn) {
+        storyRemoveShelfBtn.addEventListener("click", () => {
+          const aid = storyRemoveShelfBtn.dataset.removeStoryShelf;
+          if (!aid) return;
+          if (state.crateIds.includes(aid)) toggleCrate(aid);
+          state.showStoryConditionEditor = false;
+          state.showStoryCrateEditor = false;
+          if (state.storyReturnTab === "crate" && state.shelfSection === "shelf") {
+            state.activeTab = "crate";
+          }
+          render();
+        });
+      }
+      const storyRemoveWantBtn = document.getElementById("story-remove-wantlist-btn");
+      if (storyRemoveWantBtn) {
+        storyRemoveWantBtn.addEventListener("click", () => {
+          const aid = storyRemoveWantBtn.dataset.removeStoryWantlist;
+          if (!aid) return;
+          if (isInWantlist(aid)) toggleWantlist(aid);
+          render();
+        });
+      }
       const storyJustBoughtBtn = document.getElementById("story-just-bought-btn");
       if (storyJustBoughtBtn) {
         storyJustBoughtBtn.addEventListener("click", () => {
           state.showPurchasePriceEditor = !state.showPurchasePriceEditor;
+          if (state.showPurchasePriceEditor) {
+            state.showStoryConditionEditor = false;
+            state.showStoryCrateEditor = false;
+          }
           render();
         });
       }
@@ -23954,6 +24467,50 @@
       if (toggleTrFilterBtn) {
         toggleTrFilterBtn.addEventListener("click", () => {
           state.showTransferFilters = !state.showTransferFilters;
+          if (state.showTransferFilters) {
+            state.showTransferSort = false;
+            state.showTransferSelect = false;
+          }
+          render();
+        });
+      }
+      const toggleTrSortBtn = document.getElementById("toggle-transfer-sort-btn");
+      if (toggleTrSortBtn) {
+        toggleTrSortBtn.addEventListener("click", () => {
+          state.showTransferSort = !state.showTransferSort;
+          if (state.showTransferSort) {
+            state.showTransferFilters = false;
+            state.showTransferSelect = false;
+          }
+          render();
+        });
+      }
+      const toggleTrSelectBtn = document.getElementById("toggle-transfer-select-btn");
+      if (toggleTrSelectBtn) {
+        toggleTrSelectBtn.addEventListener("click", () => {
+          state.showTransferSelect = !state.showTransferSelect;
+          if (state.showTransferSelect) {
+            state.showTransferFilters = false;
+            state.showTransferSort = false;
+          } else {
+            state.showTransferBulkEdit = false;
+            state.selectedTransferIds = [];
+          }
+          render();
+        });
+      }
+      const trSortSelect = document.getElementById("transfer-sort-select");
+      if (trSortSelect) {
+        trSortSelect.addEventListener("change", (e) => {
+          state.transferSortBy = e.target.value || "updated";
+          state.transferSortDir = state.transferSortBy === "updated" ? "desc" : "asc";
+          render();
+        });
+      }
+      const trSortDirBtn = document.getElementById("transfer-sort-dir-btn");
+      if (trSortDirBtn) {
+        trSortDirBtn.addEventListener("click", () => {
+          state.transferSortDir = state.transferSortDir === "desc" ? "asc" : "desc";
           render();
         });
       }

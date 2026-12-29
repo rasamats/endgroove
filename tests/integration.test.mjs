@@ -5341,6 +5341,7 @@ test("71. My Shelf supports full-field search, sorting by every metadata attribu
     state.crateDiscogsFilter = "all";
     state.crateGroupBy = "label";
     state.showShelfFilters = true;
+    state.showShelfSort = true;
     const html = renderCrateView();
 
     return {
@@ -5857,6 +5858,7 @@ test("79. My Shelf and Friend's Shelf support sorting by Audiophile Value and Hi
     ALBUMS["kind-of-blue"].ratings = { audiophile: { score: 9.4, note: "" }, historic: { score: 9.9, note: "" } };
     ALBUMS["dark-side"].ratings = { audiophile: { score: 9.8, note: "" }, historic: { score: 9.5, note: "" } };
     state.showShelfFilters = true;
+    state.showShelfSort = true;
     state.crateSortBy = "audiophile";
     state.crateSortDir = "desc";
     render();
@@ -5988,6 +5990,8 @@ test("81. Add to Discogs button disables when all items are synced and strictly 
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
+    state.showShelfSelect = true;
+    state.showBulkEditPanel = true;
     state.crateIds = ["kind-of-blue", "rumours"];
     state.discogsCollectionIds = ["kind-of-blue", "rumours"];
     render();
@@ -8065,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.82", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.82-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.83", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.83-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8093,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.82"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.83"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8212,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.82"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "82"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.83"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "83"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9007,7 +9011,7 @@ test("146. Open Full Album renders above tracklist rows and single Wantlist sync
   const wantHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
   assert.ok(wantHtml.includes("Radio-Active Records"), "Wantlist card should show spotted store name");
   assert.ok(wantHtml.includes("$28"), "Wantlist card should show sticker price");
-  assert.ok(wantHtml.includes("VG+"), "Wantlist card should show condition badge");
+  assert.ok(wantHtml.includes("Scanned in Store"), "Wantlist card should show Scanned in Store origin badge");
 
   evalInApp(`moveWantlistToShelf("wl146");`);
   assert.equal(evalInApp(`state.crateIds.includes("wl146")`), true, "Move to Shelf adds record to crateIds");
@@ -9951,32 +9955,35 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
 
   const wantHtml = evalInApp(`(() => {
     state.shelfSection = "wantlist";
+    state.showShelfSelect = true;
     state.wantlistIds = ["kind-of-blue"];
     return renderCrateView();
   })()`);
+  assert.ok(wantHtml.includes('id="toggle-shelf-select-btn"'), "Wantlist has Select toolbar button");
   assert.ok(wantHtml.includes('id="wantlist-select-all-btn"'), "Wantlist has Select All");
-  assert.ok(wantHtml.includes('id="toggle-wantlist-bulk-edit-btn"'), "Wantlist has Bulk Edit");
-  assert.ok(wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist has Media condition selector");
+  assert.ok(!wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist omits Media condition selector");
   assert.ok(wantHtml.includes('data-share-crate-album="kind-of-blue"'), "Wantlist has Share button");
   assert.ok(wantHtml.includes('data-remove-wantlist="kind-of-blue"') && wantHtml.includes("trash-2"), "Wantlist uses trash icon delete");
 
   const recentHtml = evalInApp(`(() => {
     state.shelfSection = "recent";
+    state.showShelfSelect = true;
     state.recentHistory = [{ id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", viewedAt: Date.now() }];
     return renderCrateView();
   })()`);
+  assert.ok(recentHtml.includes('id="toggle-shelf-select-btn"'), "Recent has Select toolbar button");
   assert.ok(recentHtml.includes('id="recent-select-all-btn"'), "Recent has Select All");
-  assert.ok(recentHtml.includes('id="toggle-recent-bulk-edit-btn"'), "Recent has Bulk Edit");
   assert.ok(recentHtml.includes('data-remove-recent="kind-of-blue"'), "Recent has trash icon delete");
   assert.ok(!recentHtml.includes(">Open</button>"), "Recent removes verbal Open button");
 
   const transfersHtml = evalInApp(`(() => {
     state.socialSection = "transfers";
+    state.showTransferSelect = true;
     return renderSocialView();
   })()`);
   assert.ok(transfersHtml.includes('id="toggle-transfer-filters-btn"'), "Transfers has Filter button");
+  assert.ok(transfersHtml.includes('id="toggle-transfer-select-btn"'), "Transfers has Select toolbar button");
   assert.ok(transfersHtml.includes('id="transfer-select-all-btn"'), "Transfers has Select All");
-  assert.ok(transfersHtml.includes('id="toggle-transfer-bulk-edit-btn"'), "Transfers has Bulk Edit");
   assert.ok(transfersHtml.includes('data-transfer-view="crate"'), "Transfers has 3D View toggle");
   assert.ok(transfersHtml.includes('data-swipe-list="transfers"'), "Transfers has swipe-left Remove");
   assert.ok(transfersHtml.includes('data-remove-transfer="tr_out_1"'), "Transfers has trash icon delete");
@@ -10102,4 +10109,299 @@ test("166. v0.1.82 nav bar icons hotfix (#crate-badge null guard) and combined D
   assert.ok(res.shelfHtml.includes('id="shelf-crates-count-btn"') && res.shelfHtml.includes("2 crates"), "Select All row includes combined Y crates pill");
   assert.ok(!res.shelfHtml.includes('id="shelf-summary-line"'), "Standalone shelf summary line is removed");
   assert.ok(!INDEX_HTML.includes('id="digging-sessions-card"'), "Recent Digging Sessions section is removed");
+});
+
+test("167. v0.1.83 Wantlist origin badges & filters (Scanned, Scanned in Store, From Discogs), no condition/genre in Wantlist, and Shelf library icon", () => {
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  const res = evalInApp(`(() => {
+    state.wantlistIds = [];
+    state.wantlistMeta = {};
+    state.storeSessions = [];
+    state.storeMode = false;
+    state.storeName = "";
+
+    // 1. Regular scan (not in store)
+    ALBUMS["kind-of-blue"].fromScan = true;
+    ALBUMS["kind-of-blue"].scannedInStore = false;
+    toggleWantlist("kind-of-blue", { forceAdd: true });
+
+    // 2. Scanned in store
+    state.storeMode = true;
+    state.storeName = "Newbury Comics";
+    ALBUMS["abbey-road"].fromScan = true;
+    ALBUMS["abbey-road"].scannedInStore = true;
+    ALBUMS["abbey-road"].scannedStoreName = "Newbury Comics";
+    toggleWantlist("abbey-road", { forceAdd: true });
+    state.storeMode = false;
+    state.storeName = "";
+
+    // 3. Imported from Discogs
+    state.wantlistIds.push("rumours");
+    state.wantlistMeta["rumours"] = { addedAt: Date.now(), fromDiscogs: true, discogsSynced: true, discogsReleaseId: "999" };
+
+    state.shelfSection = "wantlist";
+    state.crateViewMode = "list";
+    state.showShelfFilters = true;
+    state.showWantlistBulkEdit = true;
+    state.wantlistStoreFilter = "all";
+    const allHtml = renderCrateView();
+
+    state.wantlistStoreFilter = "scan";
+    const scanHtml = renderCrateView();
+
+    state.wantlistStoreFilter = "spotted";
+    const storeHtml = renderCrateView();
+
+    state.wantlistStoreFilter = "discogs";
+    const discogsHtml = renderCrateView();
+
+    return {
+      allHtml,
+      scanHtml,
+      storeHtml,
+      discogsHtml,
+      origScan: getWantlistOrigin("kind-of-blue"),
+      origStore: getWantlistOrigin("abbey-road"),
+      origDiscogs: getWantlistOrigin("rumours")
+    };
+  })()`);
+
+  // Origin resolution
+  assert.equal(res.origScan.fromScan, true);
+  assert.equal(res.origScan.scannedInStore, false);
+  assert.equal(res.origStore.fromScan, true);
+  assert.equal(res.origStore.scannedInStore, true);
+  assert.equal(res.origStore.storeName, "Newbury Comics");
+  assert.equal(res.origDiscogs.fromDiscogs, true);
+
+  // Badges in Wantlist
+  assert.ok(res.allHtml.includes("Scanned in Store · Newbury Comics"), "Shows Scanned in Store badge with store name");
+  assert.ok(res.allHtml.includes("From Discogs"), "Shows From Discogs badge");
+  assert.ok(res.allHtml.includes('data-lucide="camera"') && res.allHtml.includes("<span>Scanned"), "Shows Scanned badge for non-store scan");
+
+  // Filter chips work
+  assert.ok(res.scanHtml.includes("Kind of Blue") && res.scanHtml.includes("Abbey Road") && !res.scanHtml.includes("Rumours"), "Scanned filter shows only scanned records");
+  assert.ok(res.storeHtml.includes("Abbey Road") && !res.storeHtml.includes("Kind of Blue") && !res.storeHtml.includes("Rumours"), "Scanned in Store filter shows only in-store scans");
+  assert.ok(res.discogsHtml.includes("Rumours") && !res.discogsHtml.includes("Kind of Blue"), "From Discogs filter shows Discogs records");
+
+  // Condition selectors and genre pill removed from Wantlist
+  assert.ok(!res.allHtml.includes("data-shelf-media-grade="), "Wantlist cards must not include Media condition select");
+  assert.ok(!res.allHtml.includes("data-shelf-sleeve-grade="), "Wantlist cards must not include Sleeve condition select");
+  assert.ok(!res.allHtml.includes('id="wantlist-bulk-genre-input"'), "Wantlist bulk edit must not include genre input");
+  assert.ok(!res.allHtml.includes('id="wantlist-bulk-cond-select"'), "Wantlist bulk edit must not include condition select");
+
+  // Shelf tab uses standing-records library icon
+  assert.ok(/data-shelf-section="shelf"[^>]*>[\s\S]*?data-lucide="library"/.test(res.allHtml), "Shelf tab uses standing-records library icon");
+});
+
+test("168. v0.1.83 Split Filter and Sort with unified Filter | Sort | List View | 3D View toolbar across Shelf, Wantlist, Recent, and Transfers", () => {
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  const res = evalInApp(`(() => {
+    state.authAccount = { id: "acc-emil", username: "emil", email: "emil@example.com" };
+    state.activeUser = "emil";
+    state.username = "emil";
+    state.currentUser = "emil";
+    state.crateIds = ["kind-of-blue", "abbey-road"];
+    state.wantlistIds = ["kind-of-blue", "abbey-road"];
+    state.wantlistMeta = {
+      "kind-of-blue": { addedAt: 1000, fromScan: true },
+      "abbey-road": { addedAt: 2000, fromDiscogs: true }
+    };
+    const nowTs = Date.now();
+    state.recentHistory = [
+      { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", year: "1959", viewedAt: nowTs - 2000 },
+      { id: "abbey-road", title: "Abbey Road", artist: "The Beatles", year: "1969", viewedAt: nowTs - 1000 }
+    ];
+    state.transfers = [
+      { id: "tr1", albumId: "kind-of-blue", fromUser: "emil", toUser: "alex", status: "pending", updatedAt: "2026-12-28T00:00:00Z", albumSnapshot: { title: "Kind of Blue", artist: "Miles Davis" } },
+      { id: "tr2", albumId: "abbey-road", fromUser: "alex", toUser: "emil", status: "accepted", updatedAt: "2026-12-29T00:00:00Z", albumSnapshot: { title: "Abbey Road", artist: "The Beatles" } }
+    ];
+
+    // Shelf: Filter open, Sort closed
+    state.shelfSection = "shelf";
+    state.showShelfFilters = true;
+    state.showShelfSort = false;
+    const shelfFilterOnly = renderCrateView();
+
+    // Shelf: Sort open, Filter closed
+    state.showShelfFilters = false;
+    state.showShelfSort = true;
+    const shelfSortOnly = renderCrateView();
+
+    // Wantlist: Sort by title asc
+    state.shelfSection = "wantlist";
+    state.wantlistSortBy = "title";
+    state.wantlistSortDir = "asc";
+    const wantSortHtml = renderCrateView();
+
+    // Recent: Sort by artist asc
+    state.shelfSection = "recent";
+    state.recentSortBy = "artist";
+    state.recentSortDir = "asc";
+    const recentSortHtml = renderCrateView();
+
+    // Transfers: Sort open
+    state.socialSection = "transfers";
+    state.showTransferFilters = false;
+    state.showTransferSort = true;
+    state.transferSortBy = "title";
+    state.transferSortDir = "asc";
+    const transferSortHtml = renderSocialView();
+
+    return { shelfFilterOnly, shelfSortOnly, wantSortHtml, recentSortHtml, transferSortHtml };
+  })()`);
+
+  // Unified 4-button toolbar on all 4 lists
+  for (const [label, html] of [
+    ["Shelf", res.shelfFilterOnly],
+    ["Wantlist", res.wantSortHtml],
+    ["Recent", res.recentSortHtml],
+    ["Transfers", res.transferSortHtml]
+  ]) {
+    assert.ok(html.includes(">Filter"), `${label} has Filter button`);
+    assert.ok(html.includes(">Sort"), `${label} has Sort button`);
+    assert.ok(html.includes(">Select"), `${label} has Select button`);
+    assert.ok(html.includes(">List View<"), `${label} has List View button`);
+    assert.ok(html.includes(">3D View<"), `${label} has 3D View button`);
+  }
+
+  // Split Filter vs Sort on Shelf
+  assert.ok(res.shelfFilterOnly.includes('id="shelf-genre-filter"') && !res.shelfFilterOnly.includes('id="shelf-sort-select"'), "Shelf Filter panel excludes Sort controls");
+  assert.ok(res.shelfSortOnly.includes('id="shelf-sort-select"') && !res.shelfSortOnly.includes('id="shelf-genre-filter"'), "Shelf Sort panel excludes Filter controls");
+
+  // Wantlist, Recent, Transfers Sort panels & ordering
+  assert.ok(res.wantSortHtml.includes('id="wantlist-sort-select"'), "Wantlist renders Sort panel");
+  assert.ok(res.wantSortHtml.indexOf("Abbey Road") < res.wantSortHtml.indexOf("Kind of Blue"), "Wantlist sorts by title asc");
+  assert.ok(res.recentSortHtml.includes('id="recent-sort-select"'), "Recent renders Sort panel");
+  assert.ok(res.recentSortHtml.indexOf("Miles Davis") < res.recentSortHtml.indexOf("The Beatles"), "Recent sorts by artist asc");
+  assert.ok(res.transferSortHtml.includes('id="transfer-sort-select"'), "Transfers renders Sort panel");
+  assert.ok(res.transferSortHtml.indexOf("Abbey Road") < res.transferSortHtml.indexOf("Kind of Blue"), "Transfers sorts by title asc");
+  assert.ok(!res.recentSortHtml.includes('id="recent-clear-history-btn"'), "Recent omits standalone Clear button in favor of Bulk Edit");
+});
+
+test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfer, bulk Condition, and Record View Condition/Crate/Remove controls", async () => {
+  const mockTransfers = [];
+  const { evalInApp } = createClientHarness({
+    seedTestFixtures: true,
+    fetchHandler: async (url, opts) => {
+      if (String(url).includes("/.netlify/functions/transfers")) {
+        const body = JSON.parse(opts.body || "{}");
+        const ticket = {
+          id: `tr_${mockTransfers.length + 1}`,
+          type: body.type,
+          fromUser: body.initiator,
+          toUser: body.counterparty,
+          albumId: body.album && body.album.id,
+          albumSnapshot: body.album,
+          status: "pending"
+        };
+        mockTransfers.push(ticket);
+        return { ok: true, status: 200, json: async () => ({ ok: true, transfer: ticket, transfers: [...mockTransfers] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+  const res = await evalInApp(`(async () => {
+    state.username = "emil";
+    state.currentUser = "emil";
+    state.crateIds = ["kind-of-blue", "abbey-road"];
+    state.wantlistIds = ["rumours", "abbey-road"];
+    const nowTs = Date.now();
+    state.recentHistory = [
+      { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", year: "1959", viewedAt: nowTs - 2000 },
+      { id: "rumours", title: "Rumours", artist: "Fleetwood Mac", year: "1977", viewedAt: nowTs - 1000 }
+    ];
+
+    // 1. Shelf Select mode with 2 selected -> Discogs, Transfer, Crate, Condition, Rating, Remove
+    state.shelfSection = "shelf";
+    state.showShelfSelect = true;
+    state.selectedCrateIds = ["kind-of-blue", "abbey-road"];
+    const shelfSelHtml = renderCrateView();
+
+    // Apply bulk condition edit on selected Shelf items
+    bulkEditShelfAlbums(["kind-of-blue", "abbey-road"], { mediaCond: "NM", sleeveCond: "VG+" });
+    const gradesAfterBulk = loadVinylGradesStore();
+
+    // Bulk Transfer modal with 2 selected records -> creates 2 pending transfers
+    openTransferModal({ type: "offer", albumIds: ["kind-of-blue", "abbey-road"], targetUser: "jazzcat" });
+    const bulkModalHtml = renderTransferModalHtml();
+    await submitTransferRequest();
+    const createdTransfersCount = (state.transfers || []).filter(tr => tr.toUser === "jazzcat").length;
+
+    // 2. Wantlist Select mode -> Add to Shelf & Remove
+    state.shelfSection = "wantlist";
+    state.showShelfSelect = true;
+    state.selectedWantlistIds = ["rumours", "abbey-road"];
+    const wantSelHtml = renderCrateView();
+
+    // 3. Recent Select mode -> Add to Wantlist & Remove
+    state.shelfSection = "recent";
+    state.showShelfSelect = true;
+    state.selectedRecentIds = ["kind-of-blue", "rumours"];
+    const recentSelHtml = renderCrateView();
+
+    // 4. Record View for a Shelf record -> Condition, Crate, Transfer, Remove from Shelf
+    state.activeTab = "story";
+    state.storyReturnTab = "crate";
+    state.shelfSection = "shelf";
+    state.transfers = [];
+    state.selectedAlbumId = "kind-of-blue";
+    state.showStoryConditionEditor = true;
+    state.showStoryCrateEditor = true;
+    const storyShelfHtml = renderStoryView();
+
+    // Remove from Shelf inside Record View
+    toggleCrate("kind-of-blue");
+    const stillInShelf = state.crateIds.includes("kind-of-blue");
+
+    // Record View for a Wantlist record -> Remove from Wantlist
+    state.selectedAlbumId = "rumours";
+    const storyWantHtml = renderStoryView();
+
+    return {
+      shelfSelHtml,
+      gradesAfterBulk,
+      bulkModalHtml,
+      createdTransfersCount,
+      wantSelHtml,
+      recentSelHtml,
+      storyShelfHtml,
+      stillInShelf,
+      storyWantHtml
+    };
+  })()`);
+
+  // Shelf Select mode
+  assert.ok(res.shelfSelHtml.includes('id="bulk-add-discogs-btn"'), "Shelf Select includes Add to Discogs");
+  assert.ok(res.shelfSelHtml.includes('id="bulk-shelf-transfer-btn"'), "Shelf Select includes Transfer");
+  assert.ok(res.shelfSelHtml.includes('id="bulk-edit-crate-select"'), "Shelf Select includes Change Crate");
+  assert.ok(res.shelfSelHtml.includes('id="bulk-edit-media-cond-select"'), "Shelf Select includes Media Condition");
+  assert.ok(res.shelfSelHtml.includes('id="bulk-edit-sleeve-cond-select"'), "Shelf Select includes Sleeve Condition");
+  assert.ok(res.shelfSelHtml.includes('id="bulk-remove-shelf-btn"'), "Shelf Select includes Remove");
+  assert.ok(res.shelfSelHtml.includes('data-offer-transfer-album="kind-of-blue"'), "Shelf cards include single-record Transfer button");
+
+  // Bulk condition persisted
+  assert.strictEqual(res.gradesAfterBulk["kind-of-blue"].playGrade, "NM", "Bulk edit saves Media grade");
+  assert.strictEqual(res.gradesAfterBulk["abbey-road"].sleeveGrade, "VG+", "Bulk edit saves Sleeve grade");
+
+  // Bulk transfer modal & creation
+  assert.ok(res.bulkModalHtml.includes("Offer 2 Records to Collector"), "Bulk Transfer modal lists multi-record count");
+  assert.ok(res.bulkModalHtml.includes("Send 2 Offers"), "Bulk Transfer modal submit button shows count");
+  assert.strictEqual(res.createdTransfersCount, 2, "Bulk Transfer creates 2 transfer tickets");
+
+  // Wantlist Select mode
+  assert.ok(res.wantSelHtml.includes('id="bulk-wantlist-to-shelf-btn"') && res.wantSelHtml.includes("Add to Shelf (2)"), "Wantlist Select offers Add to Shelf");
+  assert.ok(res.wantSelHtml.includes('id="bulk-remove-wantlist-btn"') && res.wantSelHtml.includes("Remove (2)"), "Wantlist Select offers Remove");
+
+  // Recent Select mode
+  assert.ok(res.recentSelHtml.includes('id="bulk-recent-to-wantlist-btn"') && res.recentSelHtml.includes("Add to Wantlist (2)"), "Recent Select offers Add to Wantlist");
+  assert.ok(res.recentSelHtml.includes('id="bulk-remove-recent-btn"') && res.recentSelHtml.includes("Remove (2)"), "Recent Select offers Remove");
+
+  // Record View contextual actions
+  assert.ok(res.storyShelfHtml.includes('id="story-offer-transfer-btn"'), "Record View has Transfer pill");
+  assert.ok(res.storyShelfHtml.includes('id="story-condition-btn"') && res.storyShelfHtml.includes('id="story-media-grade-select"'), "Record View has Condition pill & editor");
+  assert.ok(res.storyShelfHtml.includes('id="story-crate-btn"') && res.storyShelfHtml.includes('id="story-crate-select"'), "Record View has Crate pill & editor");
+  assert.ok(res.storyShelfHtml.includes('id="story-remove-shelf-btn"') && res.storyShelfHtml.includes("Remove from Shelf"), "Record View has Remove from Shelf pill");
+  assert.strictEqual(res.stillInShelf, false, "Remove from Shelf removes album from crateIds");
+  assert.ok(res.storyWantHtml.includes('id="story-remove-wantlist-btn"') && res.storyWantHtml.includes("Remove from Wantlist"), "Record View has Remove from Wantlist pill");
 });
