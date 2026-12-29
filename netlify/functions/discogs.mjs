@@ -244,7 +244,7 @@ export async function handleDiscogsRequest(req, options = {}) {
         try {
           const checkRes = await fetch(
             `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-            { method: "GET", headers }
+            { method: "GET", headers: makeFreshHeaders() }
           );
           if (checkRes.ok) {
             const checkData = await checkRes.json().catch(() => ({}));
@@ -267,7 +267,7 @@ export async function handleDiscogsRequest(req, options = {}) {
 
       const res = await fetch(
         `https://api.discogs.com/users/${u}/collection/folders/${fid}/releases/${rid}`,
-        { method: "POST", headers }
+        { method: "POST", headers: makeFreshHeaders() }
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -373,6 +373,23 @@ export async function handleDiscogsRequest(req, options = {}) {
         return Response.json({ error: "Provide mediaCondition or sleeveCondition" }, { status: 400 });
       }
 
+      const matchDiscogsOption = (val, options) => {
+        if (!Array.isArray(options) || !options.length) return val;
+        const raw = String(val || "").trim();
+        const exact = options.find(o => String(o).trim() === raw);
+        if (exact) return exact;
+        const lower = raw.toLowerCase();
+        const ci = options.find(o => String(o).trim().toLowerCase() === lower);
+        if (ci) return ci;
+        const parenMatch = raw.match(/\(([^)]+)\)/);
+        const token = (parenMatch ? parenMatch[1] : raw).toLowerCase();
+        const partial = options.find(o => {
+          const ol = String(o).toLowerCase();
+          return ol.includes(`(${token})`) || ol.includes(token);
+        });
+        return partial || raw;
+      };
+
       const resolveCustomFieldIds = async () => {
         try {
           const fieldsRes = await fetch(`https://api.discogs.com/users/${u}/collection/fields`, { headers: makeFreshHeaders() });
@@ -382,8 +399,14 @@ export async function handleDiscogsRequest(req, options = {}) {
           const out = {};
           for (const f of fields) {
             const name = String((f && f.name) || "").toLowerCase();
-            if (name.includes("media") && f.id) out.media = Number(f.id);
-            if (name.includes("sleeve") && f.id) out.sleeve = Number(f.id);
+            if (name.includes("media") && f.id) {
+              out.media = Number(f.id);
+              if (Array.isArray(f.options)) out.mediaOptions = f.options;
+            }
+            if (name.includes("sleeve") && f.id) {
+              out.sleeve = Number(f.id);
+              if (Array.isArray(f.options)) out.sleeveOptions = f.options;
+            }
           }
           return out;
         } catch {
@@ -396,35 +419,42 @@ export async function handleDiscogsRequest(req, options = {}) {
       const results = [];
       for (const upd of updates) {
         let targetFieldId = (customFields && customFields[upd.kind]) || upd.fieldId;
-        const postField = (fid) => fetch(
+        let targetValue = upd.value;
+        const postField = (fid, val) => fetch(
           `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${encodeURIComponent(resolvedInstanceId)}/fields/${fid}`,
           {
             method: "POST",
             headers: makeFreshHeaders({ "Content-Type": "application/json" }),
-            body: JSON.stringify({ value: upd.value })
+            body: JSON.stringify({ value: val })
           }
         );
 
-        let fRes = await postField(targetFieldId);
+        let fRes = await postField(targetFieldId, targetValue);
         if (fRes.status === 404 && !retriedLookup) {
           retriedLookup = true;
           const looked = await lookupInstanceAndFolder();
           if (looked.ok) {
-            fRes = await postField(targetFieldId);
+            fRes = await postField(targetFieldId, targetValue);
           }
         }
-        if ((fRes.status === 404 || fRes.status === 422) && !customFields) {
+        if ((fRes.status === 404 || fRes.status === 422 || fRes.status === 400) && !customFields) {
           customFields = await resolveCustomFieldIds();
-          if (customFields && customFields[upd.kind] && customFields[upd.kind] !== targetFieldId) {
-            targetFieldId = customFields[upd.kind];
-            fRes = await postField(targetFieldId);
+          if (customFields) {
+            const nextFid = customFields[upd.kind] || targetFieldId;
+            const opts = customFields[`${upd.kind}Options`];
+            const nextVal = matchDiscogsOption(targetValue, opts);
+            if (nextFid !== targetFieldId || nextVal !== targetValue) {
+              targetFieldId = nextFid;
+              targetValue = nextVal;
+              fRes = await postField(targetFieldId, targetValue);
+            }
           }
         }
         if (!fRes.ok) {
           const fd = await fRes.json().catch(() => ({}));
           return Response.json({ error: fd.message || `Discogs condition update failed (${fRes.status})` }, { status: fRes.status });
         }
-        results.push({ fieldId: targetFieldId, value: upd.value });
+        results.push({ fieldId: targetFieldId, value: targetValue });
       }
       return Response.json({
         ok: true,
@@ -507,7 +537,7 @@ export async function handleDiscogsRequest(req, options = {}) {
         `https://api.discogs.com/users/${u}/wants/${rid}`,
         {
           method: "PUT",
-          headers: { ...headers, "Content-Type": "application/json" },
+          headers: makeFreshHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(putBody)
         }
       );
@@ -526,7 +556,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const rid = encodeURIComponent(String(releaseId));
       const res = await fetch(
         `https://api.discogs.com/users/${u}/wants/${rid}`,
-        { method: "DELETE", headers }
+        { method: "DELETE", headers: makeFreshHeaders() }
       );
       if (!res.ok && res.status !== 404) {
         const data = await res.json().catch(() => ({}));
@@ -542,7 +572,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const u = encodeURIComponent(username);
       const res = await fetch(
         `https://api.discogs.com/users/${u}/wants?page=${Number(page) || 1}&per_page=${Math.min(Number(perPage) || 100, 100)}&sort=added&sort_order=desc`,
-        { headers }
+        { headers: makeFreshHeaders() }
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

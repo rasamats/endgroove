@@ -325,6 +325,12 @@
     body.font-size-xlarge h3,
     body.font-size-large [data-shelf-album-card] .truncate,
     body.font-size-xlarge [data-shelf-album-card] .truncate,
+    body.font-size-large .wantlist-item-card .truncate,
+    body.font-size-xlarge .wantlist-item-card .truncate,
+    body.font-size-large .recent-history-card .truncate,
+    body.font-size-xlarge .recent-history-card .truncate,
+    body.font-size-large [data-transfer-card] .truncate,
+    body.font-size-xlarge [data-transfer-card] .truncate,
     body.font-size-large #public-profile-drawer .truncate,
     body.font-size-xlarge #public-profile-drawer .truncate,
     body.font-size-large #social-feed-list .truncate,
@@ -363,6 +369,26 @@
     body.font-size-large .crate-select,
     body.font-size-xlarge .crate-select {
       max-width: 160px;
+    }
+    body.font-size-large .eg-card-header-row,
+    body.font-size-xlarge .eg-card-header-row,
+    html[data-font-size="large"] .eg-card-header-row,
+    html[data-font-size="xlarge"] .eg-card-header-row {
+      flex-wrap: wrap !important;
+      align-items: flex-start !important;
+    }
+    body.font-size-large .eg-card-inline-actions,
+    body.font-size-xlarge .eg-card-inline-actions,
+    html[data-font-size="large"] .eg-card-inline-actions,
+    html[data-font-size="xlarge"] .eg-card-inline-actions {
+      flex-basis: 100% !important;
+      width: 100% !important;
+      justify-content: flex-end !important;
+      padding-left: 1.75rem;
+      margin-top: 0.25rem;
+      padding-top: 0.375rem;
+      border-top: 1px solid rgba(63, 63, 70, 0.55);
+      gap: 0.375rem;
     }
     .ac-dropdown {
       background-color: #141418;
@@ -2371,7 +2397,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.85";
+    const APP_VERSION = "0.1.86";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2446,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.86",
+        date: "2026-12-29",
+        notes: [
+          "Fixed Discogs condition sync so JSON 404/error responses from the Discogs proxy are no longer swallowed into a browser fallback error, added custom-field option matching, and wired Record View Media/Sleeve selectors through normalized condition sync.",
+          "Fixed Wantlist sync back to Discogs: immediate adds and removals now include your Discogs username, queued local removals persist until synced, and Sync Discogs on Wantlist now performs full two-way sync (push removals, push unsynced items, pull all pages).",
+          "Made font size settings (Small / Medium / Large / Extra Large) scale typography consistently across Shelf, Wantlist, Recent, and Transfers lists, and automatically move inline Transfer/Share/Remove buttons onto a second row on Large & Extra Large fonts so record titles keep full width."
+        ]
+      },
       {
         version: "0.1.85",
         date: "2026-12-29",
@@ -3739,7 +3774,8 @@
       chatListening: false,
       selectedAlbumId: null,
       wantlistIds: [],
-      wantlistMeta: {}, // { [albumId]: { addedAt, storeName, storePrice, condition, notes, discogsSynced, discogsReleaseId } }
+      wantlistMeta: {}, // { [albumId]: { addedAt, storeName, storePrice, notes, discogsSynced, discogsReleaseId } }
+      pendingWantlistDiscogsRemovals: [],
       shelfSection: "shelf", // 'shelf' | 'wantlist'
       wantlistStoreFilter: "all", // 'all' | 'spotted' | <storeName>
       selectedWantlistIds: [],
@@ -10186,7 +10222,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
           });
-          if (res.status !== 404) {
+          const ct = String((res.headers && res.headers.get && res.headers.get("content-type")) || "").toLowerCase();
+          if (res.status !== 404 || ct.includes("application/json")) {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
               const apiErr = new Error(data.error || `Discogs API error (${res.status})`);
@@ -11368,36 +11405,80 @@
       return null;
     }
 
-    async function syncWantlistItemToDiscogs(albumId, actionType) {
-      const album = ALBUMS[albumId];
-      if (!album || !isDiscogsConnected() || !canCallCloudApi()) return false;
-      const releaseId = (album.discogs && album.discogs.releaseId) || album.discogsReleaseId || "";
-      if (!releaseId) return false;
-      const meta = (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+    const PENDING_WANTLIST_REMOVALS_KEY = "endgroove_pending_wantlist_removals_v1";
+
+    function loadPendingWantlistRemovals() {
+      try {
+        const raw = localStorage.getItem(PENDING_WANTLIST_REMOVALS_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.map(x => String(x || "").trim()).filter(Boolean) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function savePendingWantlistRemovals(list) {
+      const clean = Array.from(new Set((Array.isArray(list) ? list : []).map(x => String(x || "").trim()).filter(Boolean)));
+      state.pendingWantlistDiscogsRemovals = clean;
+      try {
+        localStorage.setItem(PENDING_WANTLIST_REMOVALS_KEY, JSON.stringify(clean));
+      } catch (_) {}
+      return clean;
+    }
+
+    state.pendingWantlistDiscogsRemovals = loadPendingWantlistRemovals();
+
+    function resolveDiscogsReleaseIdForAlbum(albumId, metaOverride = null) {
+      const alb = ALBUMS[albumId] || {};
+      const meta = metaOverride || (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+      const direct = (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || meta.discogsReleaseId || "";
+      if (direct) return String(direct).trim();
+      const m = /^discogs-(\d+)$/.exec(String(albumId || ""));
+      return m ? m[1] : "";
+    }
+
+    async function syncWantlistItemToDiscogs(albumId, actionType, opts = {}) {
+      if (!isDiscogsConnected() || !canCallCloudApi()) return false;
+      const releaseId = String(opts.releaseId || resolveDiscogsReleaseIdForAlbum(albumId, opts.meta)).trim();
+      if (!releaseId || !state.discogsUsername) return false;
+      const meta = opts.meta || (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
       const noteParts = [];
       if (meta.storeName) noteParts.push(`Spotted at ${meta.storeName}`);
       if (meta.storePrice) noteParts.push(`$${meta.storePrice}`);
-      if (meta.condition) noteParts.push(meta.condition);
       if (meta.notes) noteParts.push(meta.notes);
+      const isRemove = actionType === "remove";
       try {
         const res = await fetch("/.netlify/functions/discogs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: actionType === "remove" ? "wantlist_remove" : "wantlist_add",
+            action: isRemove ? "wantlist_remove" : "wantlist_add",
+            username: state.discogsUsername,
             releaseId,
             notes: noteParts.join(" · "),
             ...getDiscogsAuthPayload()
           })
         });
-        if (res.ok && actionType !== "remove") {
-          if (!state.wantlistMeta[albumId]) state.wantlistMeta[albumId] = {};
-          state.wantlistMeta[albumId].discogsSynced = true;
-          state.wantlistMeta[albumId].discogsReleaseId = releaseId;
-          persistCrate();
+        if (res.ok) {
+          if (isRemove) {
+            savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
+            if (typeof state.discogsWantlistCount === "number" && state.discogsWantlistCount > 0) {
+              setDiscogsListCount("wantlist", state.discogsWantlistCount - 1);
+            }
+          } else {
+            const wasSynced = Boolean(state.wantlistMeta && state.wantlistMeta[albumId] && state.wantlistMeta[albumId].discogsSynced);
+            if (!state.wantlistMeta[albumId]) state.wantlistMeta[albumId] = {};
+            state.wantlistMeta[albumId].discogsSynced = true;
+            state.wantlistMeta[albumId].discogsReleaseId = releaseId;
+            savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
+            if (!wasSynced && typeof state.discogsWantlistCount === "number") {
+              setDiscogsListCount("wantlist", state.discogsWantlistCount + 1);
+            }
+            persistCrate();
+          }
           return true;
         }
-        return res.ok;
+        return false;
       } catch (e) {
         return false;
       }
@@ -11410,16 +11491,24 @@
       const exists = state.wantlistIds.includes(albumId);
       if (exists && !opts.forceAdd) {
         state.wantlistIds = state.wantlistIds.filter(id => id !== albumId);
-        const removedMeta = state.wantlistMeta[albumId];
+        const removedMeta = state.wantlistMeta[albumId] || {};
+        const relId = resolveDiscogsReleaseIdForAlbum(albumId, removedMeta);
         delete state.wantlistMeta[albumId];
+        if (relId && (removedMeta.discogsSynced || removedMeta.fromDiscogs)) {
+          savePendingWantlistRemovals([...(state.pendingWantlistDiscogsRemovals || []), relId]);
+        }
         markWantlistDiscogsOutOfSync();
         persistCrate();
-        if (removedMeta && removedMeta.discogsSynced) {
-          syncWantlistItemToDiscogs(albumId, "remove");
+        if (relId && (removedMeta.discogsSynced || removedMeta.fromDiscogs) && isDiscogsConnected()) {
+          syncWantlistItemToDiscogs(albumId, "remove", { releaseId: relId, meta: removedMeta }).then((ok) => {
+            if (ok) render();
+          });
         }
-        showToast("Removed from Wantlist");
-        triggerNativeHaptic("light");
-        render();
+        if (!opts.silent) {
+          showToast("Removed from Wantlist");
+          triggerNativeHaptic("light");
+          render();
+        }
         return;
       }
       if (!exists) {
@@ -11428,23 +11517,25 @@
       const prev = state.wantlistMeta[albumId] || {};
       const alb = ALBUMS[albumId] || {};
       const priceDraft = opts.storePrice != null ? opts.storePrice : (state.storePriceDraftById[albumId] != null ? state.storePriceDraftById[albumId] : prev.storePrice);
-      const condDraft = opts.condition || state.storeConditionDraftById[albumId] || prev.condition || "";
       const storeLabel = opts.storeName != null ? opts.storeName : (state.storeMode && state.storeName ? state.storeName : (prev.storeName || alb.scannedStoreName || ""));
       const inStoreSession = Array.isArray(state.storeSessions) && state.storeSessions.some(s => s && ((Array.isArray(s.scannedIds) && s.scannedIds.includes(albumId)) || (Array.isArray(s.savedIds) && s.savedIds.includes(albumId))));
       const scannedInStore = Boolean(opts.scannedInStore || prev.scannedInStore || alb.scannedInStore || state.storeMode || inStoreSession || storeLabel);
       const fromScan = Boolean(opts.fromScan || prev.fromScan || alb.fromScan || scannedInStore || (state.lastIdentifiedAlbumId === albumId && !alb.isDiscogsImport));
       const fromDiscogs = Boolean(opts.fromDiscogs || prev.fromDiscogs);
+      const resolvedRelId = resolveDiscogsReleaseIdForAlbum(albumId, prev);
+      if (resolvedRelId) {
+        savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== resolvedRelId));
+      }
       state.wantlistMeta[albumId] = {
         ...prev,
         addedAt: prev.addedAt || Date.now(),
         storeName: storeLabel,
         storePrice: priceDraft !== undefined && priceDraft !== null && String(priceDraft).trim() !== "" ? String(priceDraft).trim() : "",
-        condition: condDraft,
         notes: opts.notes != null ? String(opts.notes) : (prev.notes || ""),
         fromScan,
         scannedInStore,
         fromDiscogs,
-        discogsReleaseId: (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || prev.discogsReleaseId || ""
+        discogsReleaseId: resolvedRelId
       };
       if (state.storeMode) {
         recordStoreSessionEvent("saved", albumId);
@@ -11452,13 +11543,15 @@
       markWantlistDiscogsOutOfSync();
       persistCrate();
       triggerNativeHaptic("success");
-      if (isDiscogsConnected()) {
-        syncWantlistItemToDiscogs(albumId, "add").then((synced) => {
+      if (isDiscogsConnected() && resolvedRelId) {
+        syncWantlistItemToDiscogs(albumId, "add", { releaseId: resolvedRelId }).then((synced) => {
           if (synced) render();
         });
       }
-      showToast(storeLabel ? `Saved to Wantlist (${storeLabel})` : "Saved to Wantlist");
-      render();
+      if (!opts.silent) {
+        showToast(storeLabel ? `Saved to Wantlist (${storeLabel})` : "Saved to Wantlist");
+        render();
+      }
     }
 
     function updateWantlistMeta(albumId, patch) {
@@ -11475,19 +11568,25 @@
     function moveWantlistToShelf(albumId) {
       if (!albumId || !ALBUMS[albumId]) return;
       const meta = (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
+      const relId = resolveDiscogsReleaseIdForAlbum(albumId, meta);
       if (!state.crateIds.includes(albumId)) {
         toggleCrate(albumId);
       }
       state.wantlistIds = (state.wantlistIds || []).filter(id => id !== albumId);
       delete state.wantlistMeta[albumId];
+      if (relId && (meta.discogsSynced || meta.fromDiscogs)) {
+        savePendingWantlistRemovals([...(state.pendingWantlistDiscogsRemovals || []), relId]);
+      }
       if (state.storeMode) {
         recordStoreSessionEvent("bought", albumId);
       }
       markWantlistDiscogsOutOfSync();
       markShelfDiscogsOutOfSync();
       persistCrate();
-      if (meta && meta.discogsSynced) {
-        syncWantlistItemToDiscogs(albumId, "remove");
+      if (relId && (meta.discogsSynced || meta.fromDiscogs) && isDiscogsConnected()) {
+        syncWantlistItemToDiscogs(albumId, "remove", { releaseId: relId, meta }).then((ok) => {
+          if (ok) render();
+        });
       }
       triggerNativeHaptic("success");
       showToast(`Moved "${ALBUMS[albumId].title}" to My Shelf`);
@@ -11495,79 +11594,122 @@
     }
 
     async function importDiscogsWantlist() {
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
       if (!isDiscogsConnected() || !canCallCloudApi()) {
-        showToast("Connect Discogs in Settings to import your Wantlist");
+        showToast("Connect Discogs in Settings to sync your Wantlist");
         return;
       }
       if (state.wantlistImportBusy) return;
       state.wantlistImportBusy = true;
       render();
       try {
-        const res = await fetch("/.netlify/functions/discogs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "wantlist_import",
-            username: state.discogsUsername,
-            page: 1,
-            perPage: 100,
-            ...getDiscogsAuthPayload()
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || `HTTP ${res.status}`);
+        let pushedAdded = 0;
+        let pushedRemoved = 0;
+
+        // 1. Push queued local Wantlist removals back to Discogs
+        const pendingRemovals = [...(state.pendingWantlistDiscogsRemovals || [])];
+        for (const relId of pendingRemovals) {
+          const ok = await syncWantlistItemToDiscogs(`discogs-${relId}`, "remove", { releaseId: relId });
+          if (ok) pushedRemoved++;
         }
-        const items = Array.isArray(data.items) ? data.items : [];
-        let added = 0;
-        for (const item of items) {
-          const aid = item.id;
-          if (!ALBUMS[aid]) {
-            const stub = {
-              id: aid,
-              title: item.title || "Untitled",
-              artist: item.artist || "Unknown Artist",
-              year: item.year || "",
-              label: item.label || "",
-              catalogNo: item.catalogNo || "—",
-              genre: item.genre || "Vinyl",
-              cover: item.coverUrl || VINYL_FALLBACK_SVG,
-              tagline: "Imported from Discogs Wantlist",
-              story: [],
-              sessionFacts: [],
-              personnel: [],
-              tracks: [],
-              bestPressings: [],
-              ratings: { historic: { score: 8.5, note: "" }, audiophile: { score: 8.5, note: "" } },
-              pressing: { editionName: item.label || "Vinyl LP", runoutSample: item.catalogNo || "—", catalog: item.catalogNo || "—", country: "—", plants: item.label || "—", hallmarks: [], marketRange: "Tap Marketplace for live pricing", versionsCount: `Release #${item.releaseId}` },
-              discogs: { releaseId: item.releaseId, releaseUrl: `https://www.discogs.com/release/${item.releaseId}`, marketplaceUrl: `https://www.discogs.com/sell/release/${item.releaseId}?ev=rb` },
-              discogsReleaseId: item.releaseId,
-              isDiscogsImport: true,
-              storyLoaded: false
+
+        // 2. Push local unsynced Wantlist items back to Discogs
+        const localIds = [...(state.wantlistIds || [])];
+        for (const aid of localIds) {
+          const meta = (state.wantlistMeta && state.wantlistMeta[aid]) || {};
+          const relId = resolveDiscogsReleaseIdForAlbum(aid, meta);
+          if (!relId || meta.discogsSynced) continue;
+          const ok = await syncWantlistItemToDiscogs(aid, "add", { releaseId: relId, meta });
+          if (ok) pushedAdded++;
+        }
+
+        // 3. Pull all pages of the user's Discogs Wantlist
+        let page = 1;
+        let totalPages = 1;
+        let totalWantItems = null;
+        let importedCount = 0;
+        const stillPendingRemovals = new Set(state.pendingWantlistDiscogsRemovals || []);
+
+        while (page <= totalPages && page <= 10) {
+          const res = await fetch("/.netlify/functions/discogs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "wantlist_import",
+              username: state.discogsUsername,
+              page,
+              perPage: 100,
+              ...getDiscogsAuthPayload()
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          const items = Array.isArray(data.items) ? data.items : [];
+          if (data.pagination) {
+            totalPages = Math.max(1, Number(data.pagination.pages) || 1);
+            if (Number(data.pagination.items) >= 0) totalWantItems = Number(data.pagination.items);
+          }
+          for (const item of items) {
+            if (stillPendingRemovals.has(String(item.releaseId || ""))) continue;
+            const aid = item.id;
+            if (!ALBUMS[aid]) {
+              const stub = {
+                id: aid,
+                title: item.title || "Untitled",
+                artist: item.artist || "Unknown Artist",
+                year: item.year || "",
+                label: item.label || "",
+                catalogNo: item.catalogNo || "—",
+                genre: item.genre || "Vinyl",
+                cover: item.coverUrl || VINYL_FALLBACK_SVG,
+                tagline: "Imported from Discogs Wantlist",
+                story: [],
+                sessionFacts: [],
+                personnel: [],
+                tracks: [],
+                bestPressings: [],
+                ratings: { historic: { score: 8.5, note: "" }, audiophile: { score: 8.5, note: "" } },
+                pressing: { editionName: item.label || "Vinyl LP", runoutSample: item.catalogNo || "—", catalog: item.catalogNo || "—", country: "—", plants: item.label || "—", hallmarks: [], marketRange: "Tap Marketplace for live pricing", versionsCount: `Release #${item.releaseId}` },
+                discogs: { releaseId: item.releaseId, releaseUrl: `https://www.discogs.com/release/${item.releaseId}`, marketplaceUrl: `https://www.discogs.com/sell/release/${item.releaseId}?ev=rb` },
+                discogsReleaseId: item.releaseId,
+                isDiscogsImport: true,
+                storyLoaded: false
+              };
+              ALBUMS[aid] = stub;
+              state.importedAlbums[aid] = stub;
+            }
+            if (!state.wantlistIds.includes(aid)) {
+              state.wantlistIds.push(aid);
+              importedCount++;
+            }
+            state.wantlistMeta[aid] = {
+              ...(state.wantlistMeta[aid] || {}),
+              addedAt: item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now(),
+              notes: item.notes || (state.wantlistMeta[aid] && state.wantlistMeta[aid].notes) || "",
+              fromDiscogs: true,
+              discogsSynced: true,
+              discogsReleaseId: item.releaseId
             };
-            ALBUMS[aid] = stub;
-            state.importedAlbums[aid] = stub;
           }
-          if (!state.wantlistIds.includes(aid)) {
-            state.wantlistIds.push(aid);
-            added++;
-          }
-          state.wantlistMeta[aid] = {
-            ...(state.wantlistMeta[aid] || {}),
-            addedAt: item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now(),
-            notes: item.notes || (state.wantlistMeta[aid] && state.wantlistMeta[aid].notes) || "",
-            fromDiscogs: true,
-            discogsSynced: true,
-            discogsReleaseId: item.releaseId
-          };
+          page++;
         }
-        const totalWantItems = data.pagination && Number(data.pagination.items) >= 0 ? Number(data.pagination.items) : items.length;
-        setDiscogsListCount("wantlist", totalWantItems);
+
+        if (totalWantItems !== null) {
+          setDiscogsListCount("wantlist", totalWantItems);
+        }
         setDiscogsSyncStatus("wantlist", "just_synced");
         persistCrate();
-        showToast(added > 0 ? `Imported ${added} Discogs wantlist ${added === 1 ? 'record' : 'records'}` : "Discogs Wantlist is up to date");
+        const summaryParts = [];
+        if (pushedAdded > 0) summaryParts.push(`pushed ${pushedAdded}`);
+        if (pushedRemoved > 0) summaryParts.push(`removed ${pushedRemoved}`);
+        if (importedCount > 0) summaryParts.push(`imported ${importedCount}`);
+        showToast(summaryParts.length > 0 ? `Synced Discogs Wantlist (${summaryParts.join(", ")})` : "Discogs Wantlist is up to date");
       } catch (e) {
-        showToast(`Could not import Discogs Wantlist: ${e.message || "error"}`);
+        showToast(`Could not sync Discogs Wantlist: ${e.message || "error"}`);
       } finally {
         state.wantlistImportBusy = false;
         render();
@@ -18104,11 +18246,15 @@
 
     async function syncConditionToDiscogs(albumId, { silent = false } = {}) {
       const alb = ALBUMS[albumId];
-      if (!alb || !isDiscogsConnected()) {
+      if (!alb) return false;
+      if (!isDiscogsConnected() && state.authToken && canCallCloudApi()) {
+        await restoreDiscogsCredsFromCloud();
+      }
+      if (!isDiscogsConnected()) {
         if (!silent) showToast("Connect Discogs in Settings to sync condition");
         return false;
       }
-      const rid = (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || "";
+      const rid = resolveDiscogsReleaseIdForAlbum(albumId);
       if (!rid) {
         if (!silent) showToast("No Discogs release ID linked to this record");
         return false;
@@ -18724,7 +18870,7 @@
           cls = "bg-emerald-500/15 text-emerald-300 border-emerald-400/35";
           label = other ? `Transferred · ${other}` : "Transfer Completed";
         }
-        return `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${cls}"><i data-lucide="arrow-left-right" class="w-2.5 h-2.5 shrink-0"></i><span>${label}</span></span>`;
+        return `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold ${cls}"><i data-lucide="arrow-left-right" class="w-2.5 h-2.5 shrink-0"></i><span>${label}</span></span>`;
       })();
       return `
         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}">
@@ -18735,7 +18881,7 @@
             </button>
           </div>
           <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
-            <div class="flex items-center gap-2.5">
+            <div class="eg-card-header-row flex items-center gap-2.5">
               <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                 <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
               </button>
@@ -18744,12 +18890,12 @@
                 <div class="min-w-0 flex-1">
                   <p class="eg-title text-sm font-semibold text-white truncate">${album.title}</p>
                   <p class="eg-title text-xs text-amber-400 truncate">${album.artist}</p>
-                  ${metaBits ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
+                  ${metaBits ? `<p class="text-[0.6875rem] text-zinc-400 truncate mt-0.5">${metaBits}</p>` : ''}
                   <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-                    ${album.catalogNo ? `<span class="font-mono text-[10px] text-zinc-400">${album.catalogNo}</span>` : ''}
-                    ${state.crateSortBy === 'audiophile' && album.ratings && album.ratings.audiophile && album.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9.5px] font-semibold">Audiophile ${Number(album.ratings.audiophile.score).toFixed(1)}</span>` : ''}
-                    ${state.crateSortBy === 'historic' && album.ratings && album.ratings.historic && album.ratings.historic.score != null ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9.5px] font-semibold">Historic ${Number(album.ratings.historic.score).toFixed(1)}</span>` : ''}
-                    <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
+                    ${album.catalogNo ? `<span class="font-mono text-[0.625rem] text-zinc-400">${album.catalogNo}</span>` : ''}
+                    ${state.crateSortBy === 'audiophile' && album.ratings && album.ratings.audiophile && album.ratings.audiophile.score != null ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[0.625rem] font-semibold">Audiophile ${Number(album.ratings.audiophile.score).toFixed(1)}</span>` : ''}
+                    ${state.crateSortBy === 'historic' && album.ratings && album.ratings.historic && album.ratings.historic.score != null ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[0.625rem] font-semibold">Historic ${Number(album.ratings.historic.score).toFixed(1)}</span>` : ''}
+                    <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[0.625rem] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
                       ${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}
                     </span>
                     ${shelfTransferBadgeHtml}
@@ -18757,17 +18903,19 @@
                 </div>
                 <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
               </button>
-              ${!getActiveTransferForAlbum(album.id) ? `
-              <button type="button" data-offer-transfer-album="${album.id}" aria-label="Transfer ${escapeHtml(album.title)}" title="Transfer record" class="shelf-offer-transfer-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
-                <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
-              </button>
-              ` : ''}
-              <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
-                <i data-lucide="share-2" class="w-4 h-4"></i>
-              </button>
-              <button type="button" data-remove-crate="${album.id}" aria-label="Remove from shelf" class="remove-crate-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
+              <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
+                ${!getActiveTransferForAlbum(album.id) ? `
+                <button type="button" data-offer-transfer-album="${album.id}" aria-label="Transfer ${escapeHtml(album.title)}" title="Transfer record" class="shelf-offer-transfer-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+                  <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+                </button>
+                ` : ''}
+                <button type="button" data-share-crate-album="${album.id}" aria-label="Share direct link to ${album.title}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+                  <i data-lucide="share-2" class="w-4 h-4"></i>
+                </button>
+                <button type="button" data-remove-crate="${album.id}" aria-label="Remove from shelf" class="remove-crate-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
             </div>
             <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -19339,28 +19487,30 @@
                               <span>Remove</span>
                             </button>
                           </div>
-                          <div class="eg-swipe-card recent-history-card relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
+                          <div class="eg-swipe-card recent-history-card eg-card-header-row relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
                             <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelR ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelR ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
                             <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                               <img src="${item.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(item.title || '')}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10" />
                               <div class="min-w-0 flex-1">
-                                <p class="text-xs font-bold text-white truncate">${escapeStoryText(item.title || 'Untitled')}</p>
-                                <p class="text-[11px] text-amber-400 truncate">${escapeStoryText(item.artist || 'Unknown Artist')}${item.year ? ' · ' + escapeStoryText(item.year) : ''}</p>
-                                ${seenStr ? `<p class="recent-seen-line text-[10px] text-zinc-500 mt-0.5">Seen ${escapeStoryText(seenStr)}</p>` : ''}
+                                <p class="eg-title text-sm font-semibold text-white truncate">${escapeStoryText(item.title || 'Untitled')}</p>
+                                <p class="eg-title text-xs text-amber-400 truncate">${escapeStoryText(item.artist || 'Unknown Artist')}${item.year ? ' · ' + escapeStoryText(item.year) : ''}</p>
+                                ${seenStr ? `<p class="recent-seen-line text-[0.6875rem] text-zinc-500 mt-0.5">Seen ${escapeStoryText(seenStr)}</p>` : ''}
                                 ${(inShelf || inWant) ? `
                                   <div class="recent-origin-row flex items-center gap-1.5 mt-1 flex-wrap">
-                                    ${inShelf ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[9.5px] font-semibold text-emerald-300">On Shelf</span>` : ''}
-                                    ${!inShelf && inWant ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9.5px] font-semibold text-amber-300">Wantlist</span>` : ''}
+                                    ${inShelf ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[0.625rem] font-semibold text-emerald-300">On Shelf</span>` : ''}
+                                    ${!inShelf && inWant ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-[0.625rem] font-semibold text-amber-300">Wantlist</span>` : ''}
                                   </div>
                                 ` : ''}
                               </div>
                               <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
                             </button>
-                            <button type="button" data-remove-recent="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="remove-recent-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
-                              <i data-lucide="trash-2" class="w-4 h-4"></i>
-                            </button>
+                            <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
+                              <button type="button" data-remove-recent="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="remove-recent-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       `;
@@ -19537,7 +19687,7 @@
                             </button>
                           </div>
                           <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${isSelW ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
-                            <div class="flex items-center gap-2.5">
+                            <div class="eg-card-header-row flex items-center gap-2.5">
                               <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                                 <i data-lucide="${isSelW ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelW ? 'text-amber-400' : 'text-zinc-500'}"></i>
                               </button>
@@ -19546,27 +19696,27 @@
                                 <div class="min-w-0 flex-1">
                                   <p class="eg-title text-sm font-semibold text-white truncate">${escapeStoryText(a.title || 'Untitled')}</p>
                                   <p class="eg-title text-xs text-amber-400 truncate">${escapeStoryText(a.artist || 'Unknown Artist')}</p>
-                                  ${metaBitsW ? `<p class="text-[10px] text-zinc-400 truncate mt-0.5">${escapeStoryText(metaBitsW)}</p>` : ''}
+                                  ${metaBitsW ? `<p class="text-[0.6875rem] text-zinc-400 truncate mt-0.5">${escapeStoryText(metaBitsW)}</p>` : ''}
                                   <div class="flex items-center gap-1.5 flex-wrap mt-1">
                                     ${origin.scannedInStore ? `
-                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-semibold text-emerald-300">
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[0.625rem] font-semibold text-emerald-300">
                                         <i data-lucide="store" class="w-2.5 h-2.5 shrink-0"></i>
                                         <span>Scanned in Store${origin.storeName ? ' · ' + escapeStoryText(origin.storeName) : ''}${spottedDate ? ' · ' + spottedDate : ''}</span>
                                       </span>
                                     ` : (origin.fromScan ? `
-                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-[9.5px] font-semibold text-violet-300">
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-[0.625rem] font-semibold text-violet-300">
                                         <i data-lucide="camera" class="w-2.5 h-2.5 shrink-0"></i>
                                         <span>Scanned${spottedDate ? ' · ' + spottedDate : ''}</span>
                                       </span>
                                     ` : '')}
-                                    ${m.storePrice ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[9.5px] font-bold text-amber-300">$${escapeStoryText(m.storePrice)}</span>` : ''}
+                                    ${m.storePrice ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[0.625rem] font-bold text-amber-300">$${escapeStoryText(m.storePrice)}</span>` : ''}
                                     ${origin.fromDiscogs ? `
-                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[0.625rem] font-semibold text-sky-300">
                                         <i data-lucide="disc-3" class="w-2.5 h-2.5 shrink-0"></i>
                                         <span>From Discogs</span>
                                       </span>
                                     ` : (origin.discogsSynced ? `
-                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-300">
+                                      <span class="wantlist-origin-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[0.625rem] font-semibold text-sky-300">
                                         <i data-lucide="disc-3" class="w-2.5 h-2.5 shrink-0"></i>
                                         <span>Discogs</span>
                                       </span>
@@ -19575,12 +19725,14 @@
                                 </div>
                                 <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
                               </button>
-                              <button type="button" data-share-crate-album="${a.id}" aria-label="Share ${escapeHtml(a.title || '')}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
-                                <i data-lucide="share-2" class="w-4 h-4"></i>
-                              </button>
-                              <button type="button" data-remove-wantlist="${a.id}" aria-label="Remove from Wantlist" class="remove-wantlist-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
-                                <i data-lucide="trash-2" class="w-4 h-4"></i>
-                              </button>
+                              <div class="eg-card-inline-actions flex items-center gap-0.5 shrink-0">
+                                <button type="button" data-share-crate-album="${a.id}" aria-label="Share ${escapeHtml(a.title || '')}" title="Share album link" class="share-crate-btn p-2 rounded-xl text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 transition shrink-0">
+                                  <i data-lucide="share-2" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" data-remove-wantlist="${a.id}" aria-label="Remove from Wantlist" class="remove-wantlist-btn p-2 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
+                                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                              </div>
                             </div>
 
                           </div>
@@ -20832,25 +20984,27 @@
                           </button>
                         </div>
                         <div data-transfer-card="${escapeHtml(tr.id)}" class="eg-swipe-card relative z-10 p-3.5 rounded-2xl border space-y-2.5 transition-transform duration-150 ease-out ${isSelT ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
-                          <div class="flex items-center justify-between gap-2">
+                          <div class="eg-card-header-row flex items-center justify-between gap-2">
                             <button type="button" data-toggle-transfer-select="${escapeHtml(tr.id)}" aria-label="Select transfer" class="select-transfer-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelT ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelT ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
                             <button type="button" data-open-transfer-album="${escapeHtml(tr.id)}" class="open-transfer-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
                               <img src="${snap.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(snap.title || 'Record')}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
                               <div class="min-w-0 flex-1">
-                                <p class="eg-title text-xs font-bold text-white truncate">${escapeHtml(snap.title || 'Vinyl Record')}</p>
-                                <p class="text-[11px] text-amber-400 truncate">${escapeHtml(snap.artist || '')}</p>
-                                <p class="text-[10px] text-zinc-400 mt-0.5 truncate">@${escapeHtml(tr.fromUser)} → @${escapeHtml(tr.toUser)} · ${tr.type === 'offer' ? 'Offer' : 'Request'}</p>
+                                <p class="eg-title text-sm font-semibold text-white truncate">${escapeHtml(snap.title || 'Vinyl Record')}</p>
+                                <p class="eg-title text-xs text-amber-400 truncate">${escapeHtml(snap.artist || '')}</p>
+                                <p class="text-[0.6875rem] text-zinc-400 mt-0.5 truncate">@${escapeHtml(tr.fromUser)} → @${escapeHtml(tr.toUser)} · ${tr.type === 'offer' ? 'Offer' : 'Request'}</p>
                               </div>
                             </button>
-                            <span class="px-2 py-0.5 rounded-full border text-[9.5px] font-semibold uppercase shrink-0 ${statusColor}">${escapeHtml(tr.status)}</span>
-                            <button type="button" data-remove-transfer="${escapeHtml(tr.id)}" aria-label="Remove transfer" class="remove-transfer-btn p-1.5 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
-                              <i data-lucide="trash-2" class="w-4 h-4"></i>
-                            </button>
+                            <div class="eg-card-inline-actions flex items-center gap-1.5 shrink-0">
+                              <span class="px-2 py-0.5 rounded-full border text-[0.625rem] font-semibold uppercase shrink-0 ${statusColor}">${escapeHtml(tr.status)}</span>
+                              <button type="button" data-remove-transfer="${escapeHtml(tr.id)}" aria-label="Remove transfer" class="remove-transfer-btn p-1.5 rounded-xl text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition shrink-0">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                              </button>
+                            </div>
                           </div>
 
-                          ${tr.note ? `<p class="text-[11px] text-zinc-300 italic bg-zinc-950/80 px-2.5 py-1.5 rounded-xl border border-zinc-800/80">“${escapeHtml(tr.note)}”</p>` : ''}
+                          ${tr.note ? `<p class="text-xs text-zinc-300 italic bg-zinc-950/80 px-2.5 py-1.5 rounded-xl border border-zinc-800/80">“${escapeHtml(tr.note)}”</p>` : ''}
 
                           ${canRespond ? `
                             <div class="space-y-1.5 pt-0.5">
@@ -23661,10 +23815,7 @@
         surfSleeveSel.addEventListener("change", () => {
           const aid = surfSleeveSel.getAttribute("data-grade-album") || state.selectedAlbumId;
           if (!aid) return;
-          const store = loadVinylGradesStore();
-          store[aid] = { ...(store[aid] || {}), sleeveGrade: surfSleeveSel.value || "" };
-          saveVinylGradesStore(store);
-          showToast(surfSleeveSel.value ? `Saved sleeve condition: ${surfSleeveSel.value}` : "Cleared sleeve condition");
+          setAlbumCondition(aid, { sleeve: surfSleeveSel.value || "", autoSync: true });
         });
       }
       const surfSyncBtn = document.getElementById("surface-sync-discogs-condition-btn");
@@ -23781,10 +23932,7 @@
         surfPlaySel.addEventListener("change", () => {
           const aid = surfPlaySel.getAttribute("data-grade-album") || state.selectedAlbumId;
           if (!aid) return;
-          const store = loadVinylGradesStore();
-          store[aid] = { ...(store[aid] || {}), playGrade: surfPlaySel.value || "" };
-          saveVinylGradesStore(store);
-          showToast(surfPlaySel.value ? `Saved media condition: ${surfPlaySel.value}` : "Cleared media condition");
+          setAlbumCondition(aid, { media: surfPlaySel.value || "", autoSync: true });
         });
       }
 
@@ -24563,20 +24711,7 @@
           render();
         });
       }
-      const applyWantBulkBtn = document.getElementById("apply-wantlist-bulk-edit-btn");
-      if (applyWantBulkBtn) {
-        applyWantBulkBtn.addEventListener("click", () => {
-          const targets = (state.selectedWantlistIds || []).length > 0 ? [...state.selectedWantlistIds] : (state.wantlistIds || []).filter(id => Boolean(ALBUMS[id]));
-          const gVal = (document.getElementById("wantlist-bulk-genre-input") || {}).value || "";
-          const cVal = (document.getElementById("wantlist-bulk-cond-select") || {}).value || "";
-          targets.forEach(id => {
-            if (gVal.trim() && ALBUMS[id]) ALBUMS[id].genre = gVal.trim();
-            if (cVal) setAlbumCondition(id, { media: cVal, autoSync: false });
-          });
-          showToast(`Updated ${targets.length} wantlist record${targets.length === 1 ? '' : 's'}`);
-          render();
-        });
-      }
+
       const bulkWantToShelfBtn = document.getElementById("bulk-wantlist-to-shelf-btn");
       if (bulkWantToShelfBtn) {
         bulkWantToShelfBtn.addEventListener("click", () => {

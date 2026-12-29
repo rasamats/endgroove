@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.85", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.85-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.86", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.86-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.85"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.86"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.85"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "85"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.86"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "86"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10429,7 +10429,7 @@ test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfe
   assert.ok(res.storyWantHtml.includes('id="story-remove-wantlist-btn"') && res.storyWantHtml.includes("Remove from Wantlist"), "Record View has Remove from Wantlist pill");
 });
 
-test("170. v0.1.85: Recent two-line origin, Shelf & Wantlist Sync Discogs counts/dots, Discogs condition sync OAuth+folder fix, and Shelf transfer status badge", async () => {
+test("170. v0.1.86: Recent two-line origin, Shelf & Wantlist Sync Discogs counts/dots, Discogs condition sync OAuth+folder fix, and Shelf transfer status badge", async () => {
   // Part A: Backend discogs.mjs update_condition generates fresh OAuth nonces per request & resolves non-1 folder_id
   const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
   const origFetch = globalThis.fetch;
@@ -10576,4 +10576,96 @@ test("170. v0.1.85: Recent two-line origin, Shelf & Wantlist Sync Discogs counts
   // Recent view: Seen line is separate from origin badges row
   assert.ok(res.recentHtml.includes('class="recent-seen-line') && res.recentHtml.includes('class="recent-origin-row'), "Recent view places Seen timestamp and origin badges on separate lines");
   assert.ok(res.recentHtml.indexOf('recent-seen-line') < res.recentHtml.indexOf('recent-origin-row'), "Origin badges appear on the line below Seen");
+});
+
+test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Discogs sync, and all-list rem font scaling", async () => {
+  const html = fs.readFileSync("index.html", "utf8");
+  const discogsFn = fs.readFileSync("netlify/functions/discogs.mjs", "utf8");
+
+  // 1. callDiscogsApi preserves JSON 404 errors from Netlify proxy instead of falling through to Unsupported Discogs action
+  assert.ok(html.includes('if (res.status !== 404 || ct.includes("application/json"))'), "callDiscogsApi checks content-type before falling through on 404");
+
+  // 2. discogs.mjs matches custom field options & uses makeFreshHeaders on add and wantlist endpoints
+  assert.ok(discogsFn.includes("matchDiscogsOption"), "discogs.mjs update_condition matches custom Discogs field options");
+  assert.ok(discogsFn.includes("wantlist_add") && discogsFn.includes("wantlist_remove"), "discogs.mjs supports wantlist_add and wantlist_remove");
+
+  // 3. Record View condition selects delegate to setAlbumCondition
+  assert.ok(!html.includes('Saved sleeve condition: ${surfSleeveSel.value}'), "surfSleeveSel no longer bypasses setAlbumCondition");
+  assert.ok(!html.includes('Saved media condition: ${surfPlaySel.value}'), "surfPlaySel no longer bypasses setAlbumCondition");
+
+  // 4. All 4 lists use responsive rem typography & large/xlarge wrapping CSS
+  assert.ok(html.includes("body.font-size-large .wantlist-item-card .truncate"), "Wantlist cards wrap cleanly on Large font size");
+  assert.ok(html.includes("body.font-size-large .recent-history-card .truncate"), "Recent cards wrap cleanly on Large font size");
+  assert.ok(html.includes("body.font-size-large [data-transfer-card] .truncate"), "Transfers cards wrap cleanly on Large font size");
+  assert.ok(html.includes("body.font-size-large .eg-card-inline-actions") && (html.match(/eg-card-inline-actions/g) || []).length >= 5, "All 4 lists move inline action buttons onto a second row on Large/Extra Large fonts");
+  assert.ok(!html.includes("apply-wantlist-bulk-edit-btn"), "Removed dead Wantlist genre/condition bulk handler");
+
+  // 5. Runtime verification of Wantlist two-way sync (username included, removals pushed, unsynced items pushed, pages pulled)
+  const calls = [];
+  const { evalInApp } = createClientHarness({
+    fetchHandler: async (url, init) => {
+      const body = init && init.body ? JSON.parse(init.body) : {};
+      calls.push({ url, body });
+      if (body.action === "wantlist_remove") {
+        return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ ok: true, removed: true }) };
+      }
+      if (body.action === "wantlist_add") {
+        return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ ok: true, id: body.releaseId }) };
+      }
+      if (body.action === "wantlist_import") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/json" },
+          json: async () => ({
+            ok: true,
+            pagination: { page: 1, pages: 1, items: 2 },
+            items: [
+              { id: "discogs-55555", releaseId: 55555, title: "Blue Train", artist: "John Coltrane", year: "1958", label: "Blue Note", catalogNo: "BLP 1577", genre: "Jazz", coverUrl: "", notes: "", dateAdded: "2026-12-29T00:00:00Z" }
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, headers: { get: () => "application/json" }, json: async () => ({ error: "Record is not in your Discogs collection" }) };
+    }
+  });
+
+  const res = await evalInApp(`(async () => {
+    state.discogsUsername = "emilvinyl";
+    state.discogsToken = "pat_test_123";
+    ALBUMS["discogs-99999"] = { id: "discogs-99999", title: "Local Want", artist: "Miles Davis", discogs: { releaseId: 99999 } };
+    state.wantlistIds = ["discogs-99999"];
+    state.wantlistMeta = { "discogs-99999": { addedAt: Date.now(), discogsSynced: false, discogsReleaseId: "99999" } };
+    state.pendingWantlistDiscogsRemovals = ["77777"];
+
+    await importDiscogsWantlist();
+
+    // Verify callDiscogsApi surfaces JSON 404 error instead of Unsupported Discogs action
+    let condErr = "";
+    try {
+      await callDiscogsApi({ action: "update_condition", username: "emilvinyl", releaseId: 12345, mediaCondition: "Near Mint (NM or M-)" });
+    } catch (e) {
+      condErr = e.message;
+    }
+
+    return {
+      wantlistIds: [...state.wantlistIds],
+      localSynced: Boolean(state.wantlistMeta["discogs-99999"] && state.wantlistMeta["discogs-99999"].discogsSynced),
+      pendingRemovals: [...state.pendingWantlistDiscogsRemovals],
+      wantCount: state.discogsWantlistCount,
+      wantStatus: state.discogsWantlistSyncStatus,
+      condErr
+    };
+  })()`);
+
+  const removeCall = calls.find(c => c.body.action === "wantlist_remove");
+  const addCall = calls.find(c => c.body.action === "wantlist_add");
+  assert.ok(removeCall && removeCall.body.username === "emilvinyl" && String(removeCall.body.releaseId) === "77777", "Wantlist two-way sync pushes pending removals with username");
+  assert.ok(addCall && addCall.body.username === "emilvinyl" && String(addCall.body.releaseId) === "99999", "Wantlist two-way sync pushes unsynced local items with username");
+  assert.strictEqual(res.localSynced, true, "Local wantlist item marked discogsSynced after push");
+  assert.strictEqual(res.pendingRemovals.length, 0, "Pending removals cleared after push");
+  assert.ok(res.wantlistIds.includes("discogs-55555"), "Remote Discogs wantlist item imported during two-way sync");
+  assert.strictEqual(res.wantCount, 2, "Discogs wantlist count updated from pagination");
+  assert.strictEqual(res.wantStatus, "just_synced", "Wantlist status transitions to just_synced (green dot)");
+  assert.strictEqual(res.condErr, "Record is not in your Discogs collection", "callDiscogsApi surfaces real JSON 404 error message instead of Unsupported Discogs action");
 });
