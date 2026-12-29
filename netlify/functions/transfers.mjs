@@ -263,6 +263,25 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
       return Response.json({ ok: true, transfer: ticket, transfers: userTransfers });
     }
 
+    if (action === "delete") {
+      const actor = cleanHandle(body.user || body.actor || "");
+      const ids = Array.isArray(body.transferIds)
+        ? body.transferIds.map(x => String(x || "").trim()).filter(Boolean)
+        : (body.transferId ? [String(body.transferId).trim()] : []);
+      if (!actor || ids.length === 0) {
+        return Response.json({ error: "Missing user or transferId(s)" }, { status: 400 });
+      }
+      const idSet = new Set(ids);
+      const raw = (await transferStore.get(TRANSFERS_KEY, { type: "json" })) || [];
+      const nextAll = (Array.isArray(raw) ? raw : []).filter(t => {
+        if (!t || !idSet.has(t.id)) return true;
+        return t.fromUser !== actor && t.toUser !== actor;
+      });
+      await transferStore.setJSON(TRANSFERS_KEY, nextAll);
+      const userList = nextAll.filter(t => t && (t.fromUser === actor || t.toUser === actor));
+      return Response.json({ ok: true, transfers: userList });
+    }
+
     return Response.json({ error: "Unknown transfers action" }, { status: 400 });
   }
 

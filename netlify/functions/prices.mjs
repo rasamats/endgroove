@@ -1068,7 +1068,13 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
     return Response.json({ error: "Missing album artist, title, or releaseId" }, { status: 400 });
   }
   const forceRefresh = Boolean(body.forceRefresh);
-  const priceCacheKey = `prices:v1:${releaseId ? `r-${releaseId}` : hashCacheKey(normalizeCacheToken(artist), normalizeCacheToken(title))}`;
+  const customRetailersRaw = Array.isArray(body.customRetailers) ? body.customRetailers.slice(0, 8) : [];
+  const enabledRetailerIds = Array.isArray(body.enabledRetailerIds) && body.enabledRetailerIds.length > 0
+    ? new Set(body.enabledRetailerIds.map(x => String(x || "").trim().toLowerCase()).filter(Boolean))
+    : null;
+  const customSig = customRetailersRaw.map(r => String(r && (r.id || r.url || r.domain || r.name) || "").trim().toLowerCase()).filter(Boolean).sort().join(",");
+  const enabledSig = enabledRetailerIds ? Array.from(enabledRetailerIds).sort().join(",") : "default";
+  const priceCacheKey = `prices:v2:${releaseId ? `r-${releaseId}` : hashCacheKey(normalizeCacheToken(artist), normalizeCacheToken(title))}:${hashCacheKey(enabledSig, customSig)}`;
   const priceCacheStore = await openSharedCacheStore(req.url, injectedCacheStore, storeFactory);
   if (!forceRefresh) {
     const hit = await readCacheEntry(priceCacheStore, priceCacheKey, {
@@ -1087,11 +1093,10 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
     oauthTokenSecret: body.oauthTokenSecret
   });
 
-  const [discogs, ebay, amazon, ttl, roughTrade, acousticSounds, amoeba, bandcamp] = await Promise.all([
-    lookupDiscogsOfferings({ releaseId, artist, title, authHeader }),
-    lookupEbayOfferings({ artist, title }),
-    lookupAmazonOfferings({ artist, title }),
-    lookupShopifyRetailer({
+  const isBuiltInEnabled = (id) => !enabledRetailerIds || enabledRetailerIds.has(id);
+  const builtInLookups = [];
+  if (isBuiltInEnabled("turntablelab")) {
+    builtInLookups.push(lookupShopifyRetailer({
       id: "turntablelab",
       name: "Turntable Lab",
       domain: "www.turntablelab.com",
@@ -1099,8 +1104,10 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
       fallbackStatus: "Check current stock & price",
       artist,
       title
-    }),
-    lookupShopifyRetailer({
+    }));
+  }
+  if (isBuiltInEnabled("roughtrade")) {
+    builtInLookups.push(lookupShopifyRetailer({
       id: "roughtrade",
       name: "Rough Trade",
       domain: "www.roughtrade.com",
@@ -1108,8 +1115,10 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
       fallbackStatus: "Indie pressings & exclusives",
       artist,
       title
-    }),
-    lookupHtmlRetailer({
+    }));
+  }
+  if (isBuiltInEnabled("acousticsounds")) {
+    builtInLookups.push(lookupHtmlRetailer({
       id: "acousticsounds",
       name: "Acoustic Sounds",
       domain: "store.acousticsounds.com",
@@ -1117,8 +1126,10 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
       fallbackStatus: "Audiophile & 180g pressings",
       artist,
       title
-    }),
-    lookupHtmlRetailer({
+    }));
+  }
+  if (isBuiltInEnabled("amoeba")) {
+    builtInLookups.push(lookupHtmlRetailer({
       id: "amoeba",
       name: "Amoeba Music",
       domain: "www.amoeba.com",
@@ -1126,15 +1137,54 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
       fallbackStatus: "New & used vinyl catalog",
       artist,
       title
-    }),
-    lookupBandcampRetailer({
+    }));
+  }
+  if (isBuiltInEnabled("bandcamp")) {
+    builtInLookups.push(lookupBandcampRetailer({
       searchUrl: `https://bandcamp.com/search?q=${qPlain}`,
       artist,
       title
-    })
-  ]);
+    }));
+  }
 
-  const retailers = [ttl, roughTrade, acousticSounds, amoeba, bandcamp];
+  const customLookups = customRetailersRaw
+    .filter(r => r && r.enabled !== false && String(r.name || "").trim() && String(r.searchUrl || r.url || r.domain || "").trim())
+    .map((r, idx) => {
+      const id = String(r.id || `custom_${idx}`).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40) || `custom_${idx}`;
+      const name = String(r.name || "Custom Store").trim().slice(0, 50);
+      let rawUrl = String(r.searchUrl || r.url || r.domain || "").trim();
+      if (!/^https?:\/\//i.test(rawUrl)) rawUrl = `https://${rawUrl}`;
+      let domain = "";
+      try { domain = new URL(rawUrl).hostname; } catch {}
+      const searchUrl = rawUrl.includes("{query}")
+        ? rawUrl.replace(/\{query\}/g, qPlain)
+        : (rawUrl.includes("?") ? `${rawUrl}&q=${qPlain}` : `${rawUrl.replace(/\/+$/, "")}/search?q=${qPlain}`);
+      return lookupShopifyRetailer({
+        id,
+        name,
+        domain,
+        searchUrl,
+        fallbackStatus: "Check store",
+        artist,
+        title
+      }).then(res => (res && res.live && res.price) ? res : lookupHtmlRetailer({
+        id,
+        name,
+        domain,
+        searchUrl,
+        fallbackStatus: "Check store",
+        artist,
+        title
+      }));
+    });
+
+  const [discogs, ebay, amazon, ...retailers] = await Promise.all([
+    lookupDiscogsOfferings({ releaseId, artist, title, authHeader }),
+    lookupEbayOfferings({ artist, title }),
+    lookupAmazonOfferings({ artist, title }),
+    ...builtInLookups,
+    ...customLookups
+  ]);
   const allStores = [discogs, ebay, amazon, ...retailers];
   const pricedStoresCount = allStores.filter(s => Boolean(s && (s.lowestPrice || s.price))).length;
 

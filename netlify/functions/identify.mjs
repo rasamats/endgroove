@@ -1005,6 +1005,74 @@ Return ONLY valid JSON (no markdown fences):
     });
   }
 
+  if (action === "scanPriceSticker") {
+    if (!imageBase64) {
+      return Response.json({ ok: false, error: "Missing price sticker photo" }, { status: 400 });
+    }
+    const serverGeminiKeyS = (process.env.GEMINI_API_KEY || "").trim();
+    const geminiKeyS = userGeminiKey || serverGeminiKeyS;
+    if (!geminiKeyS && !hasUserNonGeminiKey) {
+      return Response.json(
+        { ok: false, needsApiKey: true, error: "Add an AI Vision key in Settings to scan price stickers." },
+        { status: 501 }
+      );
+    }
+
+    const stickerPrompt = `You are Endgroove's record store price sticker reader.
+Inspect this photo of a vinyl record sleeve or price sticker and extract the price, currency, condition grade (if printed, e.g. NM, VG+, VG, G+, Sealed), and record store name (if printed on the sticker).
+Return ONLY valid JSON with these exact keys:
+{
+  "price": 24.99,
+  "currency": "USD",
+  "condition": "VG+",
+  "storeName": "",
+  "rawText": "text read from sticker"
+}
+If no price is visible, set "price": null.`;
+
+    let stickerRes = { ok: false, info: null, error: "" };
+    let usedModelS = "";
+    if (hasUserNonGeminiKey) {
+      stickerRes = await callOpenAICompatibleVision({
+        provider: userProvider,
+        apiKey: userApiKey,
+        model: userModel,
+        prompt: stickerPrompt,
+        imageBase64,
+        mimeType
+      });
+      if (stickerRes.ok) usedModelS = `${userProvider}:${stickerRes.model}`;
+    } else {
+      stickerRes = await callGeminiVision({
+        apiKey: geminiKeyS,
+        prompt: stickerPrompt,
+        imageBase64,
+        mimeType,
+        fastMode: true,
+        storyMode: false,
+        preferredModel: userGeminiKey ? userModel : ""
+      });
+      if (stickerRes.ok) usedModelS = `gemini:${stickerRes.model}`;
+    }
+
+    if (!stickerRes.ok || !stickerRes.info) {
+      return Response.json({ ok: false, error: stickerRes.error || "Could not read price sticker. Try a closer photo." }, { status: 502 });
+    }
+    const info = stickerRes.info;
+    const rawPrice = info.price != null ? parseFloat(String(info.price).replace(/[^0-9.]/g, "")) : NaN;
+    const price = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice * 100) / 100 : null;
+    const currency = String(info.currency || "USD").trim().toUpperCase().slice(0, 6) || "USD";
+    const condRaw = String(info.condition || "").trim();
+    const storeName = String(info.storeName || "").trim().slice(0, 80);
+    const rawText = String(info.rawText || "").trim().slice(0, 200);
+
+    return Response.json({
+      ok: true,
+      model: usedModelS,
+      sticker: { price, currency, condition: condRaw, storeName, rawText }
+    });
+  }
+
   const isStoryOnly = action === "story";
   const isSoundScan = action === "sound";
   if (!isStoryOnly && !isSoundScan && !imageBase64) {

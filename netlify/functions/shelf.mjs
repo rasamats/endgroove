@@ -96,6 +96,10 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
     let wantlistIds = Array.isArray(body.wantlistIds) ? body.wantlistIds : (existing && Array.isArray(existing.wantlistIds) ? existing.wantlistIds : []);
     let wantlistMeta = body.wantlistMeta && typeof body.wantlistMeta === "object" ? body.wantlistMeta : (existing && existing.wantlistMeta && typeof existing.wantlistMeta === "object" ? existing.wantlistMeta : {});
     let storeSessions = Array.isArray(body.storeSessions) ? body.storeSessions.slice(0, 60) : (existing && Array.isArray(existing.storeSessions) ? existing.storeSessions : []);
+    let recentHistory = Array.isArray(body.recentHistory) ? body.recentHistory.slice(0, 250) : (existing && Array.isArray(existing.recentHistory) ? existing.recentHistory : []);
+    let albumPurchaseInfo = body.albumPurchaseInfo && typeof body.albumPurchaseInfo === "object" ? body.albumPurchaseInfo : (existing && existing.albumPurchaseInfo && typeof existing.albumPurchaseInfo === "object" ? existing.albumPurchaseInfo : {});
+    let retailersConfig = Array.isArray(body.retailersConfig) ? body.retailersConfig.slice(0, 30) : (existing && Array.isArray(existing.retailersConfig) ? existing.retailersConfig : undefined);
+    let vinylGrades = body.vinylGrades && typeof body.vinylGrades === "object" ? body.vinylGrades : (existing && existing.vinylGrades && typeof existing.vinylGrades === "object" ? existing.vinylGrades : {});
 
     // Prevent accidental empty-shelf clobbering before a new device/session hydrates from cloud
     const allowEmptyOverwrite = Boolean(body.allowEmptyOverwrite);
@@ -139,6 +143,10 @@ export async function handleShelfRequest(req, { store: injectedStore, storeFacto
       wantlistIds,
       wantlistMeta,
       storeSessions,
+      recentHistory,
+      albumPurchaseInfo,
+      retailersConfig,
+      vinylGrades,
       updatedAt: Date.now()
     };
 

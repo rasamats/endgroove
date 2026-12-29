@@ -888,7 +888,7 @@ test("Albums support private 1-5 black vinyl record ratings persisted per user w
 
   // Story view keeps #story-user-rating clean (Share/Transfer only; interactive rating moved to Share modal)
   const storyHtml = evalInApp(`state.selectedAlbumId = "kind-of-blue"; renderStoryView();`);
-  assert.ok(storyHtml.includes('id="story-user-rating"'), "Story view must render #story-user-rating block");
+  assert.ok(storyHtml.includes('id="story-action-pills"'), "Story view must render #story-action-pills block");
   assert.equal((storyHtml.match(/vinyl-point-filled/g) || []).length, 0, "Story view must not render inline interactive vinyl rating icons");
 
   // Share Album modal renders interactive 4 filled / 1 empty black vinyl SVGs
@@ -1533,7 +1533,7 @@ test("Nickname and avatar persist across shelf.mjs, social.mjs, and client views
     state.username = "wax_lover";
   `);
   const shelfHtml = evalInApp(`renderCrateView()`);
-  assert.ok(shelfHtml.includes("Groove Captain"), "My Shelf should display user nickname");
+  assert.ok(!shelfHtml.includes("Cloud Shelf Profile"), "Shelf should not render user account card");
   const settingsHtml = evalInApp(`renderSettingsView()`);
   assert.ok(settingsHtml.includes("Groove Captain"), "Settings should display user nickname");
   assert.ok(settingsHtml.includes('id="settings-edit-profile-btn"'), "Settings should allow editing nickname and avatar");
@@ -1604,11 +1604,8 @@ test("Album Story displays Latest Vinyl Prices card and prices.mjs fetches live 
   assert.ok(storyHtml.includes("Discogs Offerings"), "Prices card must include Discogs Offerings");
   assert.ok(storyHtml.includes("eBay Vinyl"), "Prices card must include eBay Vinyl");
   assert.ok(storyHtml.includes("Amazon Vinyl"), "Prices card must include Amazon Vinyl");
-  assert.ok(storyHtml.includes("Turntable Lab"), "Prices card must include Turntable Lab");
-  assert.ok(storyHtml.includes("Rough Trade"), "Prices card must include Rough Trade");
-  assert.ok(storyHtml.includes("Acoustic Sounds"), "Prices card must include Acoustic Sounds");
-  assert.ok(storyHtml.includes("Amoeba Music"), "Prices card must include Amoeba Music");
-  assert.ok(storyHtml.includes("Bandcamp"), "Prices card must include Bandcamp");
+  assert.ok(storyHtml.includes("Available Online Now"), "Prices card must include Available Online Now section");
+  assert.ok(storyHtml.includes("open-retailers-settings-btn"), "Prices card must link to Edit stores in Settings");
 
   // Verify prices.mjs returns live Discogs Marketplace stats + Turntable Lab JSON with mocked fetch
   const { default: pricesHandler } = await import("../netlify/functions/prices.mjs");
@@ -5450,7 +5447,7 @@ test("72. prices.mjs actively retrieves live prices across all 8 online stores a
     assert.ok(cardHtml.includes("$34.99"), "Acoustic Sounds live price rendered");
     assert.ok(cardHtml.includes("$25.98"), "Amoeba live price rendered");
     assert.ok(cardHtml.includes("$22.00"), "Bandcamp live price rendered");
-    assert.ok(cardHtml.includes("8 of 8 stores priced"), "Summary shows all 8 stores priced");
+    assert.ok(cardHtml.includes("5 active"), "Summary shows all 5 active retailers");
   } finally {
     globalThis.fetch = origFetch;
     if (origEbayId !== undefined) process.env.EBAY_CLIENT_ID = origEbayId;
@@ -7767,7 +7764,7 @@ test("116. Record view rating bar wraps cleanly and keeps Rating label non-shrin
     render();
     return document.getElementById("app-viewport").innerHTML;
   })()`);
-  assert.ok(html.includes('id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-end'), "Story action bar must wrap cleanly and hold Share/Transfer actions");
+  assert.ok(html.includes('id="story-action-pills" class="mt-3.5 flex flex-wrap items-center'), "Story action pills must wrap cleanly");
   assert.ok(!html.includes('id="story-copy-link-btn"'), "Redundant Link button must be removed from Record view");
   assert.ok(html.includes('id="story-share-social-btn"'), "Share button must remain in Record view");
   const shareHtml = evalInApp(`state.shareModal = { albumId: "rt1", url: "https://example.com/share", note: "" }; renderShareAlbumModalHtml();`);
@@ -8068,8 +8065,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.78", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.78-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.79", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.79-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8096,7 +8093,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.78"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.79"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8215,8 +8212,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.78"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "78"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.79"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "79"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9866,4 +9863,173 @@ test("163. Records tab merges Record & My Shelf, Back button returns to originat
   assert.ok(res.shelfSubtabHtml.includes('id="shelf-summary-line"'), "Shelf subtab should show My Shelf summary line");
   assert.ok(!res.wantlistSubtabHtml.includes('id="shelf-summary-line"'), "Wantlist subtab must not show My Shelf summary line");
   assert.ok(!res.recentSubtabHtml.includes('id="shelf-summary-line"'), "Recent subtab must not show My Shelf summary line");
+});
+
+test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing+Discogs merge, Creators rename, active-only retailers, purchase price tracking, cross-device persistence, and blur/account cleanup", async () => {
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+
+  // 1. Merged Pressing + Discogs into 4-way segmented control + Creators rename + no top blur
+  const storyHtml = evalInApp(`(() => {
+    state.selectedAlbumId = "kind-of-blue";
+    state.activeTab = "story";
+    state.storySection = "pressing";
+    return renderStoryView();
+  })()`);
+  assert.ok(storyHtml.includes("Creators"), "Who Plays must be renamed to Creators");
+  assert.ok(!storyHtml.includes("Who Plays"), "Old Who Plays label must be gone");
+  assert.ok(storyHtml.includes("grid-cols-4"), "Segmented control must be 4-way (Pressing | Story | Creators | Tracks)");
+  assert.ok(storyHtml.includes('id="pressing-discogs-card"'), "Discogs card must be merged inside Pressing tab");
+  assert.ok(!storyHtml.includes('data-story-section="discogs"'), "Standalone Discogs segment button must be removed");
+  assert.ok(!storyHtml.includes("bg-[#0c0c0f]/95 backdrop-blur-md"), "Top sticky segmented bar must not be blurred");
+
+  // 2. State-aware Record View action pills
+  const notOwnedPills = evalInApp(`(() => {
+    state.crateIds = [];
+    state.wantlistIds = [];
+    state.discogsCollectionIds = [];
+    state.transfers = [];
+    state.selectedAlbumId = "kind-of-blue";
+    return renderStoryView();
+  })()`);
+  assert.ok(notOwnedPills.includes("Add to Shelf"), "Unowned record shows Add to Shelf pill");
+  assert.ok(notOwnedPills.includes("Add to Discogs"), "Unsynced record shows Add to Discogs pill");
+  assert.ok(notOwnedPills.includes("Add to Wantlist"), "Unwanted record shows Add to Wantlist pill");
+  assert.ok(notOwnedPills.includes("Just Bought"), "Record View shows Just Bought pill");
+
+  const transferPills = evalInApp(`(() => {
+    state.authUser = { handle: "alice", username: "alice", nickname: "Alice" };
+    state.username = "alice";
+    state.crateIds = ["kind-of-blue"];
+    state.transfers = [{
+      id: "tr_in_1",
+      albumId: "kind-of-blue",
+      type: "offer",
+      fromUser: "bob",
+      toUser: "alice",
+      initiator: "bob",
+      status: "pending",
+      albumSnapshot: { title: "Kind of Blue", artist: "Miles Davis" }
+    }];
+    state.selectedAlbumId = "kind-of-blue";
+    return renderStoryView();
+  })()`);
+  assert.ok(transferPills.includes("Accept Transfer"), "Incoming pending transfer shows Accept Transfer pill");
+
+  const cancelPills = evalInApp(`(() => {
+    state.transfers = [{
+      id: "tr_out_1",
+      albumId: "kind-of-blue",
+      type: "offer",
+      fromUser: "alice",
+      toUser: "bob",
+      initiator: "alice",
+      status: "pending",
+      albumSnapshot: { title: "Kind of Blue", artist: "Miles Davis" }
+    }];
+    return renderStoryView();
+  })()`);
+  assert.ok(cancelPills.includes("Cancel Transfer"), "Outgoing pending transfer shows Cancel Transfer pill");
+
+  // 3. Purchase price tracking + Store Mode sticker scan & Just Bought button
+  const storeHtml = evalInApp(`(() => {
+    state.storeMode = true;
+    state.storeName = "Amoeba SF";
+    setAlbumPurchaseInfo("kind-of-blue", { price: 32.5, source: "store", storeName: "Amoeba SF" });
+    return renderStoryView();
+  })()`);
+  assert.ok(storeHtml.includes('id="store-scan-sticker-btn"'), "Store Mode includes Scan Price Sticker button");
+  assert.ok(storeHtml.includes('id="store-just-bought-btn"'), "Store Mode includes Just Bought button");
+  assert.ok(storeHtml.includes("Paid $32.50"), "Recorded purchase price displays in Record View");
+
+  // 4. Unified record lists
+  const shelfHtml = evalInApp(`(() => {
+    state.shelfSection = "shelf";
+    state.crateIds = ["kind-of-blue"];
+    return renderCrateView();
+  })()`);
+  assert.ok(!shelfHtml.includes('id="account-sign-in-btn"') && !shelfHtml.includes("Cloud Shelf Profile"), "User account control must not appear in Shelf view");
+
+  const wantHtml = evalInApp(`(() => {
+    state.shelfSection = "wantlist";
+    state.wantlistIds = ["kind-of-blue"];
+    return renderCrateView();
+  })()`);
+  assert.ok(wantHtml.includes('id="wantlist-select-all-btn"'), "Wantlist has Select All");
+  assert.ok(wantHtml.includes('id="toggle-wantlist-bulk-edit-btn"'), "Wantlist has Bulk Edit");
+  assert.ok(wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist has Media condition selector");
+  assert.ok(wantHtml.includes('data-share-crate-album="kind-of-blue"'), "Wantlist has Share button");
+  assert.ok(wantHtml.includes('data-remove-wantlist="kind-of-blue"') && wantHtml.includes("trash-2"), "Wantlist uses trash icon delete");
+
+  const recentHtml = evalInApp(`(() => {
+    state.shelfSection = "recent";
+    state.recentHistory = [{ id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", viewedAt: Date.now() }];
+    return renderCrateView();
+  })()`);
+  assert.ok(recentHtml.includes('id="recent-select-all-btn"'), "Recent has Select All");
+  assert.ok(recentHtml.includes('id="toggle-recent-bulk-edit-btn"'), "Recent has Bulk Edit");
+  assert.ok(recentHtml.includes('data-remove-recent="kind-of-blue"'), "Recent has trash icon delete");
+  assert.ok(!recentHtml.includes(">Open</button>"), "Recent removes verbal Open button");
+
+  const transfersHtml = evalInApp(`(() => {
+    state.socialSection = "transfers";
+    return renderSocialView();
+  })()`);
+  assert.ok(transfersHtml.includes('id="toggle-transfer-filters-btn"'), "Transfers has Filter button");
+  assert.ok(transfersHtml.includes('id="transfer-select-all-btn"'), "Transfers has Select All");
+  assert.ok(transfersHtml.includes('id="toggle-transfer-bulk-edit-btn"'), "Transfers has Bulk Edit");
+  assert.ok(transfersHtml.includes('data-transfer-view="crate"'), "Transfers has 3D View toggle");
+  assert.ok(transfersHtml.includes('data-swipe-list="transfers"'), "Transfers has swipe-left Remove");
+  assert.ok(transfersHtml.includes('data-remove-transfer="tr_out_1"'), "Transfers has trash icon delete");
+  assert.ok(transfersHtml.includes('data-open-transfer-album="tr_out_1"'), "Transfers items tap to open Record View");
+
+  // 5. Settings full retailers list + custom retailer add
+  const settingsHtml = evalInApp(`(() => {
+    addCustomRetailer("Plaid Room", "https://www.plaidroomrecords.com/search?q={query}");
+    return renderSettingsView();
+  })()`);
+  assert.ok(settingsHtml.includes('id="settings-retailers-card"'), "Settings includes Online Vinyl Retailers card");
+  assert.ok(settingsHtml.includes("Plaid Room"), "Custom retailer appears in Settings");
+
+  // 6. Cross-device persistence in shelf.mjs & transfers.mjs delete action
+  const { handleShelfRequest } = await import("../netlify/functions/shelf.mjs");
+  const { handleTransfersRequest } = await import("../netlify/functions/transfers.mjs");
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.has(k) ? mem.get(k) : null; },
+    async setJSON(k, v) { mem.set(k, v); }
+  };
+  const putRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=alice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      crateIds: ["kind-of-blue"],
+      wantlistIds: ["kind-of-blue"],
+      recentHistory: [{ id: "kind-of-blue", title: "Kind of Blue", viewedAt: 1700000000000 }],
+      albumPurchaseInfo: { "kind-of-blue": { price: 32.5, source: "store" } },
+      retailersConfig: [{ id: "turntablelab", name: "Turntable Lab", enabled: true }],
+      vinylGrades: { "kind-of-blue": { playGrade: "NM", sleeveGrade: "VG+" } }
+    })
+  }), { store: mockStore });
+  assert.equal(putRes.status, 200);
+  const getRes = await handleShelfRequest(new Request("https://endgroove.netlify.app/.netlify/functions/shelf?user=alice"), { store: mockStore });
+  const synced = await getRes.json();
+  assert.equal(synced.recentHistory.length, 1, "shelf.mjs persists recentHistory across devices");
+  assert.equal(synced.albumPurchaseInfo["kind-of-blue"].price, 32.5, "shelf.mjs persists albumPurchaseInfo across devices");
+  assert.equal(synced.retailersConfig.length, 1, "shelf.mjs persists retailersConfig across devices");
+  assert.equal(synced.vinylGrades["kind-of-blue"].playGrade, "NM", "shelf.mjs persists vinylGrades across devices");
+
+  const trMem = new Map([["all_transfers", [{ id: "t1", fromUser: "alice", toUser: "bob" }, { id: "t2", fromUser: "alice", toUser: "bob" }]]]);
+  const trStore = { async get(k) { return trMem.get(k) || null; }, async setJSON(k, v) { trMem.set(k, v); } };
+  const delRes = await handleTransfersRequest(new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "delete", user: "alice", transferId: "t1" })
+  }), { transferStore: trStore, shelfStore: mockStore });
+  const delData = await delRes.json();
+  assert.equal(delData.ok, true);
+  assert.equal(delData.transfers.length, 1, "transfers.mjs deletes transfer across devices");
+
+  // 7. iOS WebView disables iOS 26 topEdgeEffect blur
+  const swiftSrc = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+  assert.ok(swiftSrc.includes("topEdgeEffect.isHidden = true"), "EndgrooveWebView.swift disables iOS 26 top edge blur");
 });
