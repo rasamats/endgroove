@@ -6422,7 +6422,7 @@ test("89. My Shelf supports iTunes-style Crate view with swipable 3D record slee
   assert.equal(evalInApp(`state.crateCoverIndex`), 2);
   assert.equal(evalInApp(`document.getElementById("shelf-crate-title").textContent`), "Time Out");
   assert.equal(evalInApp(`document.getElementById("shelf-crate-counter").textContent`), "3 / 3");
-  assert.equal(evalInApp(`document.getElementById("shelf-crate-open-btn").dataset.openRecord`), "cv3");
+  assert.equal(evalInApp(`document.getElementById("shelf-crate-caption").dataset.openRecord`), "cv3");
 
   // Large collection virtualization: must cap DOM sleeves to <= 9 (center +- 4) to prevent iOS Safari GPU OOM crashes
   evalInApp(`
@@ -8065,8 +8065,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.79", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.79-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.80", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.80-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8093,7 +8093,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.79"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.80"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8212,8 +8212,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.79"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "79"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.80"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "80"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -8325,7 +8325,7 @@ test("129. reconcileTransferDiscogs passes state.discogsUsername and My Shelf se
   assert.ok(recFn.includes('const discogsUsername = String(state.discogsUsername || "").trim();'));
   assert.ok(recFn.includes("username: discogsUsername,"));
   const searchPos = INDEX_HTML.indexOf('id="crate-search-input"');
-  const flowPos = INDEX_HTML.indexOf("${renderCrateFlowHtml(savedAlbums)}");
+  const flowPos = INDEX_HTML.indexOf("renderCrateFlowHtml(orderedForFlow)");
   assert.ok(searchPos > 0 && flowPos > 0 && searchPos < flowPos, "My Shelf search input must appear above 3D Crate carousel");
 });
 
@@ -10032,4 +10032,44 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
   // 7. iOS WebView disables iOS 26 topEdgeEffect blur
   const swiftSrc = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
   assert.ok(swiftSrc.includes("topEdgeEffect.isHidden = true"), "EndgrooveWebView.swift disables iOS 26 top edge blur");
+});
+
+test("165. 3D View shows only records matching the current filtered list in exact list order and caption line taps open Record View without Open Record button", () => {
+  const { evalInApp } = createClientHarness({ seedTestFixtures: true });
+  const res = evalInApp(`(() => {
+    const thirdId = ALBUM_ORDER.find(id => id !== "kind-of-blue" && id !== "abbey-road");
+    state.crateIds = ["kind-of-blue", "abbey-road", thirdId];
+    state.wantlistIds = [thirdId];
+    state.recentHistory = [
+      { id: "abbey-road", title: "Abbey Road", artist: "The Beatles", viewedAt: Date.now() },
+      { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", viewedAt: Date.now() - 1000 }
+    ];
+    state.crateViewMode = "crate";
+    state.shelfSection = "wantlist";
+    renderCrateView();
+    const wantFlow = (state._activeFlowAlbums || []).map(a => a.id);
+
+    state.shelfSection = "recent";
+    renderCrateView();
+    const recentFlow = (state._activeFlowAlbums || []).map(a => a.id);
+
+    state.shelfSection = "shelf";
+    state.crateQuery = "abbey";
+    const shelfCrateHtml = renderCrateView();
+    const filteredShelfFlow = (state._activeFlowAlbums || []).map(a => a.id);
+    applyCrateFlowIndex(0, state._activeFlowAlbums);
+    const captionOpenId = document.getElementById("shelf-crate-caption").dataset.openRecord;
+
+    return { thirdId, wantFlow, recentFlow, filteredShelfFlow, shelfCrateHtml, captionOpenId };
+  })()`);
+  assert.deepEqual([...res.wantFlow], [res.thirdId], "Wantlist 3D view shows only wantlist records");
+  assert.deepEqual([...res.recentFlow], ["abbey-road", "kind-of-blue"], "Recent 3D view preserves exact recent order");
+  assert.deepEqual([...res.filteredShelfFlow], ["abbey-road"], "Filtered Shelf 3D view shows only matching records");
+  assert.ok(!res.shelfCrateHtml.includes('id="shelf-crate-open-btn"'), "Open Record button must be removed from 3D view caption");
+  assert.ok(res.shelfCrateHtml.includes('id="shelf-crate-caption" data-open-record="abbey-road"'), "3D view caption carries active record id");
+  assert.equal(res.captionOpenId, "abbey-road", "applyCrateFlowIndex updates caption data-open-record");
+  assert.ok(!INDEX_HTML.includes('id="shelf-crate-open-btn"'), "shelf-crate-open-btn removed from HTML");
+  assert.ok(!INDEX_HTML.includes('id="friend-shelf-crate-open-btn"'), "friend-shelf-crate-open-btn removed from HTML");
+  assert.ok(INDEX_HTML.includes('shelfCaptionEl.addEventListener("click"'), "3D view caption click opens Record View");
+  assert.ok(INDEX_HTML.includes('friendCaptionEl.addEventListener("click"'), "Friend 3D view caption click opens Record View");
 });

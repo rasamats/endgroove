@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.79";
+    const APP_VERSION = "0.1.80";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.80",
+        date: "2026-12-29",
+        notes: [
+          "Fixed 3D View across Shelf, Wantlist, Recent, and Transfers so it shows only records matching the current filtered list in the exact same order",
+          "Removed Open Record buttons in 3D View; tap the record caption line directly to open Record View"
+        ]
+      },
       {
         version: "0.1.79",
         date: "2026-12-29",
@@ -18546,6 +18554,7 @@
     }
 
     function renderCrateFlowHtml(albums) {
+      state._activeFlowAlbums = Array.isArray(albums) ? albums.slice() : [];
       if (!Array.isArray(albums) || albums.length === 0) return "";
       const maxIdx = albums.length - 1;
       const centerIdx = Math.max(0, Math.min(maxIdx, Number(state.crateCoverIndex) || 0));
@@ -18575,13 +18584,16 @@
             </div>
           </div>
 
-          <div id="shelf-crate-caption" class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+          <div id="shelf-crate-caption" data-open-record="${active.id}" role="button" tabindex="0" class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-amber-400/50 cursor-pointer transition space-y-2">
             <div class="flex items-start justify-between gap-2.5">
               <div class="min-w-0 flex-1">
                 <p id="shelf-crate-title" class="text-sm font-bold text-white truncate">${escapeStoryText(active.title || 'Untitled')}</p>
                 <p id="shelf-crate-meta" class="text-xs text-zinc-400 truncate mt-0.5">${escapeStoryText(active.artist || 'Unknown Artist')}${active.year ? ' · ' + active.year : ''}${active.label ? ' · ' + escapeStoryText(active.label) : ''}</p>
               </div>
-              <span id="shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400 shrink-0">${centerIdx + 1} / ${albums.length}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span id="shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400">${centerIdx + 1} / ${albums.length}</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500"></i>
+              </div>
             </div>
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div id="shelf-crate-badges" class="flex items-center gap-1.5 flex-wrap">
@@ -18589,10 +18601,6 @@
                 ${inDiscogs ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">In Discogs</span>` : ''}
                 ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
               </div>
-              <button type="button" id="shelf-crate-open-btn" data-open-record="${active.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition shrink-0">
-                <span>${t("openRecord")}</span>
-                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-              </button>
             </div>
           </div>
         </div>
@@ -18628,11 +18636,11 @@
       const metaEl = document.getElementById("shelf-crate-meta");
       const counterEl = document.getElementById("shelf-crate-counter");
       const badgesEl = document.getElementById("shelf-crate-badges");
-      const openBtn = document.getElementById("shelf-crate-open-btn");
+      const captionEl = document.getElementById("shelf-crate-caption");
       if (titleEl) titleEl.textContent = active.title || "Untitled";
       if (metaEl) metaEl.textContent = `${active.artist || "Unknown Artist"}${active.year ? " · " + active.year : ""}${active.label ? " · " + active.label : ""}`;
       if (counterEl) counterEl.textContent = `${clamped + 1} / ${albums.length}`;
-      if (openBtn) openBtn.dataset.openRecord = active.id;
+      if (captionEl) captionEl.dataset.openRecord = active.id;
       if (badgesEl) {
         const activeCrateObj = state.crates.find(c => c.id === getAlbumCrateId(active.id));
         const inDiscogs = isAlbumInDiscogs(active.id);
@@ -19157,7 +19165,19 @@
 
           ${state.crateViewMode === 'crate' && savedAlbums.length > 0 ? `
             <div class="mb-3.5">
-              ${renderCrateFlowHtml(savedAlbums)}
+              ${(() => {
+                let orderedForFlow = savedAlbums;
+                if (state.crateGroupBy && state.crateGroupBy !== "none") {
+                  const gMap = new Map();
+                  savedAlbums.forEach(alb => {
+                    const lbl = getShelfGroupLabel(alb, state.crateGroupBy);
+                    if (!gMap.has(lbl)) gMap.set(lbl, []);
+                    gMap.get(lbl).push(alb);
+                  });
+                  orderedForFlow = Array.from(gMap.values()).flat();
+                }
+                return renderCrateFlowHtml(orderedForFlow);
+              })()}
             </div>
           ` : ''}
 
@@ -19636,13 +19656,16 @@
             </div>
           </div>
 
-          <div id="friend-shelf-crate-caption" class="p-3.5 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-2">
+          <div id="friend-shelf-crate-caption" data-open-record="${active.id}" role="button" tabindex="0" class="p-3.5 rounded-2xl bg-zinc-950/70 border border-zinc-800 hover:border-amber-400/50 cursor-pointer transition space-y-2">
             <div class="flex items-start justify-between gap-2.5">
               <div class="min-w-0 flex-1">
                 <p id="friend-shelf-crate-title" class="text-sm font-bold text-white truncate">${escapeStoryText(active.title || 'Untitled')}</p>
                 <p id="friend-shelf-crate-meta" class="text-xs text-zinc-400 truncate mt-0.5">${escapeStoryText(active.artist || 'Unknown Artist')}${active.year ? ' · ' + active.year : ''}${active.label ? ' · ' + escapeStoryText(active.label) : ''}</p>
               </div>
-              <span id="friend-shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400 shrink-0">${centerIdx + 1} / ${albums.length}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span id="friend-shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400">${centerIdx + 1} / ${albums.length}</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500"></i>
+              </div>
             </div>
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div id="friend-shelf-crate-badges" class="flex items-center gap-1.5 flex-wrap">
@@ -19652,10 +19675,6 @@
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" id="friend-shelf-crate-save-btn" data-social-save-album="${active.id}" class="social-save-album-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition ${onMyShelf ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'}">
                   ${onMyShelf ? 'Saved' : '+ Shelf'}
-                </button>
-                <button type="button" id="friend-shelf-crate-open-btn" data-open-record="${active.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
-                  <span>${t("openRecord")}</span>
-                  <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
             </div>
@@ -19682,12 +19701,12 @@
       const metaEl = document.getElementById("friend-shelf-crate-meta");
       const counterEl = document.getElementById("friend-shelf-crate-counter");
       const badgesEl = document.getElementById("friend-shelf-crate-badges");
-      const openBtn = document.getElementById("friend-shelf-crate-open-btn");
+      const captionEl = document.getElementById("friend-shelf-crate-caption");
       const saveBtn = document.getElementById("friend-shelf-crate-save-btn");
       if (titleEl) titleEl.textContent = active.title || "Untitled";
       if (metaEl) metaEl.textContent = `${active.artist || "Unknown Artist"}${active.year ? " · " + active.year : ""}${active.label ? " · " + active.label : ""}`;
       if (counterEl) counterEl.textContent = `${clamped + 1} / ${albums.length}`;
-      if (openBtn) openBtn.dataset.openRecord = active.id;
+      if (captionEl) captionEl.dataset.openRecord = active.id;
       if (saveBtn) {
         const onMyShelf = state.crateIds.includes(active.id);
         saveBtn.dataset.socialSaveAlbum = active.id;
@@ -22389,17 +22408,10 @@
         const prevBtn = document.getElementById("friend-shelf-crate-prev-btn");
         const nextBtn = document.getElementById("friend-shelf-crate-next-btn");
         const scrubber = document.getElementById("friend-shelf-crate-scrubber");
-        const openBtn = document.getElementById("friend-shelf-crate-open-btn");
 
         if (prevBtn) prevBtn.addEventListener("click", () => applyFriendCrateFlowIndex(state.friendShelfCoverIndex - 1, viewing, flowAlbums));
         if (nextBtn) nextBtn.addEventListener("click", () => applyFriendCrateFlowIndex(state.friendShelfCoverIndex + 1, viewing, flowAlbums));
         if (scrubber) scrubber.addEventListener("input", (e) => applyFriendCrateFlowIndex(Number(e.target.value), viewing, flowAlbums));
-        if (openBtn) {
-          openBtn.addEventListener("click", () => {
-            const aid = openBtn.dataset.openRecord;
-            if (aid && ALBUMS[aid]) openAlbumStory(aid);
-          });
-        }
 
         let dragStartX = null;
         let dragStartY = null;
@@ -22438,13 +22450,16 @@
         const friendCaptionEl = document.getElementById("friend-shelf-crate-caption");
         if (friendCaptionEl) {
           let capStartY = null;
+          let capDragged = false;
           friendCaptionEl.addEventListener("pointerdown", (e) => {
             if (e.target && e.target.closest && e.target.closest("button")) return;
             capStartY = e.clientY;
+            capDragged = false;
           });
           friendCaptionEl.addEventListener("pointermove", (e) => {
             if (capStartY === null) return;
             const dy = e.clientY - capStartY;
+            if (Math.abs(dy) > 10) capDragged = true;
             if (dy >= 30) {
               setCrateLandscapeMinimal(true);
               capStartY = null;
@@ -22453,6 +22468,19 @@
           const endFriendCapDrag = () => { capStartY = null; };
           friendCaptionEl.addEventListener("pointerup", endFriendCapDrag);
           friendCaptionEl.addEventListener("pointercancel", endFriendCapDrag);
+          friendCaptionEl.addEventListener("click", (e) => {
+            if (capDragged) { capDragged = false; return; }
+            if (e.target && e.target.closest && e.target.closest("button")) return;
+            const aid = friendCaptionEl.dataset.openRecord;
+            if (aid && ALBUMS[aid]) openAlbumStory(aid);
+          });
+          friendCaptionEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              const aid = friendCaptionEl.dataset.openRecord;
+              if (aid && ALBUMS[aid]) openAlbumStory(aid);
+            }
+          });
         }
 
         friendCrateStage.addEventListener("wheel", (e) => {
@@ -24129,26 +24157,14 @@
 
       const crateFlowStage = document.getElementById("shelf-crate-stage");
       if (crateFlowStage) {
-        const flowAlbums = getFilteredAndSortedShelfAlbums();
+        const flowAlbums = (Array.isArray(state._activeFlowAlbums) && state._activeFlowAlbums.length > 0) ? state._activeFlowAlbums : getFilteredAndSortedShelfAlbums();
         const prevBtn = document.getElementById("shelf-crate-prev-btn");
         const nextBtn = document.getElementById("shelf-crate-next-btn");
         const scrubber = document.getElementById("shelf-crate-scrubber");
-        const openBtn = document.getElementById("shelf-crate-open-btn");
 
         if (prevBtn) prevBtn.addEventListener("click", () => applyCrateFlowIndex(state.crateCoverIndex - 1, flowAlbums));
         if (nextBtn) nextBtn.addEventListener("click", () => applyCrateFlowIndex(state.crateCoverIndex + 1, flowAlbums));
         if (scrubber) scrubber.addEventListener("input", (e) => applyCrateFlowIndex(Number(e.target.value), flowAlbums));
-        if (openBtn) {
-          openBtn.addEventListener("click", () => {
-            const aid = openBtn.dataset.openRecord;
-            if (aid && ALBUMS[aid]) {
-              state.selectedAlbumId = aid;
-              state.activeTab = "story";
-              state.storySection = "pressing";
-              render();
-            }
-          });
-        }
 
         let dragStartX = null;
         let dragStartY = null;
@@ -24187,13 +24203,16 @@
         const shelfCaptionEl = document.getElementById("shelf-crate-caption");
         if (shelfCaptionEl) {
           let capStartY = null;
+          let capDragged = false;
           shelfCaptionEl.addEventListener("pointerdown", (e) => {
             if (e.target && e.target.closest && e.target.closest("button")) return;
             capStartY = e.clientY;
+            capDragged = false;
           });
           shelfCaptionEl.addEventListener("pointermove", (e) => {
             if (capStartY === null) return;
             const dy = e.clientY - capStartY;
+            if (Math.abs(dy) > 10) capDragged = true;
             if (dy >= 30) {
               setCrateLandscapeMinimal(true);
               capStartY = null;
@@ -24202,6 +24221,26 @@
           const endCapDrag = () => { capStartY = null; };
           shelfCaptionEl.addEventListener("pointerup", endCapDrag);
           shelfCaptionEl.addEventListener("pointercancel", endCapDrag);
+          const openFromCaption = () => {
+            const aid = shelfCaptionEl.dataset.openRecord;
+            if (aid && ALBUMS[aid]) {
+              state.selectedAlbumId = aid;
+              state.activeTab = "story";
+              state.storySection = "pressing";
+              render();
+            }
+          };
+          shelfCaptionEl.addEventListener("click", (e) => {
+            if (capDragged) { capDragged = false; return; }
+            if (e.target && e.target.closest && e.target.closest("button")) return;
+            openFromCaption();
+          });
+          shelfCaptionEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              openFromCaption();
+            }
+          });
         }
 
         crateFlowStage.addEventListener("wheel", (e) => {
