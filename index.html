@@ -2140,6 +2140,37 @@
       background: linear-gradient(180deg, #faf6ec 0%, #e3d9c3 100%);
       border: 1px solid #a2947d;
     }
+
+    /* Calmer, non-neon sage/forest green overrides */
+    .text-emerald-200 { color: #b7d5c5 !important; }
+    .text-emerald-300 { color: #8fc0a6 !important; }
+    .text-emerald-400 { color: #6fa388 !important; }
+    .bg-emerald-400 { background-color: #63967c !important; }
+    .bg-emerald-500 { background-color: #4f7f67 !important; }
+    .bg-emerald-500\/12 { background-color: rgba(79, 127, 103, 0.14) !important; }
+    .bg-emerald-500\/15 { background-color: rgba(79, 127, 103, 0.16) !important; }
+    .bg-emerald-500\/20 { background-color: rgba(79, 127, 103, 0.20) !important; }
+    .bg-emerald-700\/90 { background-color: rgba(58, 95, 77, 0.92) !important; }
+    .border-emerald-400\/30,
+    .border-emerald-400\/35,
+    .border-emerald-400\/40,
+    .border-emerald-400\/45,
+    .border-emerald-500\/35,
+    .border-emerald-500\/40 { border-color: rgba(111, 163, 136, 0.36) !important; }
+
+    /* Non-clickable static badge treatment (distinct from interactive pills) */
+    .eg-static-badge {
+      border-style: dashed !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+      cursor: default !important;
+      pointer-events: none;
+    }
+
+    /* Viewfinder recognition target states: subtle dashed while searching, bright solid when locked */
+    .vf-target-searching { opacity: 0.48; transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
+    .vf-target-locked { opacity: 1; transform: scale(1.01); transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
+    #live-vf-stage.vf-square-max { width: 100%; aspect-ratio: 1 / 1; max-width: 100%; }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -2345,7 +2376,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.74";
+    const APP_VERSION = "0.1.75";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2394,6 +2425,17 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.75",
+        date: "2026-12-29",
+        notes: [
+          "Temporarily hid the Push Notifications card in Settings until Push Notifications is enabled on the iOS provisioning profile",
+          "Unified square viewfinder dimensions and corner/circle/barcode guides across dead & live modes with dynamic recognition feedback",
+          "Relaxed camera shake detection threshold and updated dark lighting prompt to \"Too dark - tap to turn on flash\"",
+          "Merged redundant Find Vinyl / Lookup buttons in Search, fixed Recents tab navigation, and clarified Wantlist Spotted in Store empty state",
+          "Added 3D View support for Recent and Wantlist tabs (renamed from 3D Crate), softened emerald greens to muted sage, made Pressing Snapshot non-clickable, and moved interactive rating into Share dialog"
+        ]
+      },
       {
         version: "0.1.74",
         date: "2026-12-28",
@@ -3526,7 +3568,7 @@
 
     Object.assign(I18N, {"de": {"tabScan": "Scan", "tabStory": "Story", "tabCrate": "Regal", "tabSocial": "Social", "tabSettings": "Einstellungen", "pointVinyl": "Auf Platte richten", "photo": "Foto", "coverArt": "Cover", "labelDeadwax": "Label & Matrix", "barcodeMode": "Barcode", "searchMode": "Suche", "visionReady": "Vision bereit • Cover ausrichten", "testClassic": "Mit Klassiker testen", "resetPhoto": "Zurücksetzen", "tapShutter": "Auslöser tippen für die volle Vinyl-Story", "shelfBtn": "Regal", "onShelf": "Im Regal", "addToShelf": "Ins Regal", "storyArrow": "Story →", "customPhotoLoaded": "Eigenes Foto geladen", "matchesCatalog": "Abgleich mit Discogs-Katalog", "scanAnother": "Neu scannen", "streamVia": "Streamen via", "segStory": "Story", "segWhoPlays": "Besetzung", "segPressing": "Pressung", "segDiscogs": "Discogs", "howCameTogether": "Wie das Album entstand", "historicImportance": "Historische Bedeutung", "whyCalled": "Warum es so heißt", "genreInfluence": "Einfluss auf das Genre", "bestPressings": "Beste Pressungen zum Suchen", "opensDiscogs": "Öffnet auf Discogs", "lpTracklist": "LP-Tracklist", "spinNext": "Als Nächstes · Ähnliche Alben", "historicValue": "Histor. Wert", "audiophile": "Audiophil", "recordingCraft": "Aufnahme & Bandtechnik", "deadwaxRunout": "Auslaufrille / Matrix", "copy": "Kopieren", "pressingHallmarks": "Merkmale der Pressung", "discogsDb": "Discogs-Datenbank", "addDiscogsCol": "Zu meiner Discogs-Sammlung", "inDiscogsCol": "In deiner Discogs-Sammlung", "openPressing": "Passende Pressung auf Discogs", "masterRelease": "Master-Release (Alle Pressungen)", "browseMarket": "Vinyl-Marktplatz durchsuchen", "marketSnapshot": "Sammler-Marktüberblick", "myCrate": "Mein Regal", "scanLp": "LP scannen", "filterPlaceholder": "Nach Künstler, Album oder Kat.-Nr. filtern", "syncUsernameTitle": "Regal mit Benutzernamen synchronisieren", "connect": "Verbinden", "emptyShelfTitle": "Dein Vinyl-Regal ist leer", "openScanner": "Suche", "loadDemoLps": "3 Klassiker-LPs zum Testen laden", "addRemainingDemo": "Restliche Demo-LPs hinzufügen", "addToDiscogs": "Zu Discogs", "csv": "CSV", "settingsTitle": "Einstellungen", "settingsSub": "Design, Sprache & Streaming", "appearance": "Erscheinungsbild", "themeDay": "Tag", "themeNight": "Nacht", "themeAuto": "Auto", "themeAutoHint": "Passt sich automatisch dem iPhone-Systemdesign an.", "themeDayHint": "Helle, warme Tageslicht-Palette für draußen.", "themeNightHint": "Dunkle Studio-Palette für abendliches Hören.", "languageTitle": "Sprache", "defaultStreaming": "Standard-Streaming-App", "cloudProfile": "Cloud-Regalprofil", "notSignedIn": "Nicht angemeldet", "manageInCrate": "Im Regal verwalten", "signedInAs": "Angemeldet als"}, "it": {"tabScan": "Scansiona", "tabStory": "Storia", "tabCrate": "Scaffale", "tabSocial": "Social", "tabSettings": "Impostazioni", "pointVinyl": "Inquadra un vinile", "photo": "Foto", "coverArt": "Copertina", "labelDeadwax": "Etichetta e Matrice", "barcodeMode": "Codice", "searchMode": "Cerca", "visionReady": "Vision pronto • Centra la copertina", "testClassic": "Prova con un classico", "resetPhoto": "Reimposta", "tapShutter": "Tocca l'otturatore per scoprire la storia", "shelfBtn": "Salva", "onShelf": "Salvato", "addToShelf": "Aggiungi", "storyArrow": "Storia →", "customPhotoLoaded": "Foto caricata", "matchesCatalog": "Ricerca nel catalogo Discogs", "scanAnother": "Nuova scansione", "streamVia": "Ascolta su", "segStory": "Storia", "segWhoPlays": "Musicisti", "segPressing": "Stampa", "segDiscogs": "Discogs", "howCameTogether": "Come è nato l'album", "historicImportance": "Importanza storica", "whyCalled": "Origine del titolo", "genreInfluence": "Influenza sul genere", "bestPressings": "Migliori stampe da cercare", "opensDiscogs": "Apre su Discogs", "lpTracklist": "Tracce LP", "spinNext": "Da ascoltare dopo · Simili", "historicValue": "Valore storico", "audiophile": "Audiofilo", "recordingCraft": "Registrazione e nastro", "deadwaxRunout": "Matrice / Runout", "copy": "Copia", "pressingHallmarks": "Segni distintivi", "discogsDb": "Database Discogs", "addDiscogsCol": "Aggiungi alla collezione Discogs", "inDiscogsCol": "Nella tua collezione Discogs", "openPressing": "Apri questa stampa su Discogs", "masterRelease": "Master Release (Tutte le stampe)", "browseMarket": "Esplora il mercato vinili", "marketSnapshot": "Valutazione collezionisti", "myCrate": "Il mio scaffale", "scanLp": "Scansiona LP", "filterPlaceholder": "Filtra per artista, album o catalogo", "syncUsernameTitle": "Sincronizza con il tuo username", "connect": "Connetti", "emptyShelfTitle": "Il tuo scaffale è vuoto", "openScanner": "Cerca", "loadDemoLps": "Carica 3 LP classici", "addRemainingDemo": "Aggiungi gli altri LP demo", "addToDiscogs": "Su Discogs", "csv": "CSV", "settingsTitle": "Impostazioni", "settingsSub": "Aspetto, lingua e streaming", "appearance": "Aspetto", "themeDay": "Giorno", "themeNight": "Notte", "themeAuto": "Auto", "themeAutoHint": "Segue automaticamente l'aspetto di sistema del tuo iPhone.", "themeDayHint": "Palette chiara e calda per ambienti luminosi.", "themeNightHint": "Palette scura da studio per l'ascolto serale.", "languageTitle": "Lingua", "defaultStreaming": "App di streaming", "cloudProfile": "Profilo cloud", "notSignedIn": "Non connesso", "manageInCrate": "Gestisci in Scaffale", "signedInAs": "Connesso come"}, "pt": {"tabScan": "Escanear", "tabStory": "História", "tabCrate": "Estante", "tabSocial": "Social", "tabSettings": "Ajustes", "pointVinyl": "Aponte para um vinil", "photo": "Foto", "coverArt": "Capa", "labelDeadwax": "Selo e Matriz", "barcodeMode": "Código", "searchMode": "Buscar", "visionReady": "Vision pronto • Alinhe a capa", "testClassic": "Testar com um clássico", "resetPhoto": "Redefinir", "tapShutter": "Toque no obturador para ver a história do disco", "shelfBtn": "Estante", "onShelf": "Na Estante", "addToShelf": "Na Estante", "storyArrow": "História →", "customPhotoLoaded": "Foto carregada", "matchesCatalog": "Busca no catálogo Discogs", "scanAnother": "Escanear outro", "streamVia": "Ouvir no", "segStory": "História", "segWhoPlays": "Músicos", "segPressing": "Prensagem", "segDiscogs": "Discogs", "howCameTogether": "Como o álbum nasceu", "historicImportance": "Importância histórica", "whyCalled": "Por que tem esse nome", "genreInfluence": "Influência no gênero", "bestPressings": "Melhores prensagens", "opensDiscogs": "Abre no Discogs", "lpTracklist": "Faixas do LP", "spinNext": "Ouvir a seguir · Similares", "historicValue": "Valor histórico", "audiophile": "Audiófilo", "recordingCraft": "Gravação e fita", "deadwaxRunout": "Matriz / Runout", "copy": "Copiar", "pressingHallmarks": "Marcas da prensagem", "discogsDb": "Banco Discogs", "addDiscogsCol": "Adicionar à coleção Discogs", "inDiscogsCol": "Na sua coleção Discogs", "openPressing": "Abrir prensagem no Discogs", "masterRelease": "Master Release (Todas)", "browseMarket": "Explorar mercado de vinil", "marketSnapshot": "Valor de colecionador", "myCrate": "Minha Estante", "scanLp": "Escanear LP", "filterPlaceholder": "Filtrar por artista, álbum ou catálogo", "syncUsernameTitle": "Sincronizar com seu usuário", "connect": "Conectar", "emptyShelfTitle": "Sua estante está vazia", "openScanner": "Buscar", "loadDemoLps": "Carregar 3 LPs clássicos", "addRemainingDemo": "Adicionar LPs restantes", "addToDiscogs": "Para Discogs", "csv": "CSV", "settingsTitle": "Ajustes", "settingsSub": "Aparência, idioma e streaming", "appearance": "Aparência", "themeDay": "Dia", "themeNight": "Noite", "themeAuto": "Auto", "themeAutoHint": "Segue automaticamente o tema do sistema do iPhone.", "themeDayHint": "Paleta clara e quente para o dia.", "themeNightHint": "Paleta escura de estúdio para a noite.", "languageTitle": "Idioma", "defaultStreaming": "Streaming padrão", "cloudProfile": "Perfil na nuvem", "notSignedIn": "Não conectado", "manageInCrate": "Gerenciar na Estante", "signedInAs": "Conectado como"}, "ja": {"tabScan": "スキャン", "tabStory": "ストーリー", "tabCrate": "棚", "tabSocial": "交流", "tabSettings": "設定", "pointVinyl": "レコードを映す", "photo": "写真", "coverArt": "ジャケット", "labelDeadwax": "ラベル・刻印", "barcodeMode": "バーコード", "searchMode": "検索", "visionReady": "Vision準備完了 • ジャケットを合わせる", "testClassic": "名盤でテスト", "resetPhoto": "リセット", "tapShutter": "シャッターを押して盤のストーリーを表示", "shelfBtn": "棚へ", "onShelf": "棚に保存済", "addToShelf": "棚に追加", "storyArrow": "詳細 →", "customPhotoLoaded": "写真を読み込みました", "matchesCatalog": "Discogsカタログと照合", "scanAnother": "別をスキャン", "streamVia": "再生サービス", "segStory": "物語", "segWhoPlays": "参加メンバー", "segPressing": "プレス詳細", "segDiscogs": "Discogs", "howCameTogether": "制作の背景", "historicImportance": "歴史的重要性", "whyCalled": "タイトルの由来", "genreInfluence": "ジャンルへの影響", "bestPressings": "狙うべき名プレス", "opensDiscogs": "Discogsで開く", "lpTracklist": "LP収録曲", "spinNext": "次に聴きたい名盤", "historicValue": "歴史的価値", "audiophile": "高音質評価", "recordingCraft": "録音・テープ技法", "deadwaxRunout": "マトリクス刻印", "copy": "コピー", "pressingHallmarks": "初盤の見分け方", "discogsDb": "Discogsデータベース", "addDiscogsCol": "Discogsコレクションに追加", "inDiscogsCol": "Discogsコレクション登録済", "openPressing": "一致したプレスをDiscogsで開く", "masterRelease": "マスターリリース（全盤一覧）", "browseMarket": "マーケットプレイスを見る", "marketSnapshot": "コレクター相場", "myCrate": "マイ・シェルフ", "scanLp": "LPスキャン", "filterPlaceholder": "アーティスト・作品・型番で検索", "syncUsernameTitle": "ユーザー名で棚を同期", "connect": "接続", "emptyShelfTitle": "棚にレコードがありません", "openScanner": "検索", "loadDemoLps": "名盤3枚を棚に追加", "addRemainingDemo": "残りのデモ盤を追加", "addToDiscogs": "Discogsへ追加", "csv": "CSV", "settingsTitle": "設定", "settingsSub": "テーマ・言語・ストリーミング", "appearance": "外観", "themeDay": "昼", "themeNight": "夜", "themeAuto": "自動", "themeAutoHint": "iPhoneのシステム外観に自動で合わせます。", "themeDayHint": "明るい場所で見やすいウォームなライトテーマ。", "themeNightHint": "夜のリスニングに最適なダークスタジオテーマ。", "languageTitle": "言語", "defaultStreaming": "標準ストリーミング", "cloudProfile": "クラウド棚プロフィール", "notSignedIn": "未サインイン", "manageInCrate": "棚で管理", "signedInAs": "サインイン中:"}});
 
-    Object.assign(I18N.en, {"segTracks": "Tracks", "scanMode": "Scan", "uploadMode": "Upload", "listenMode": "Listen", "clearContext": "Clear", "lookupCleared": "Lookup context cleared", "clearFilters": "Clear filters", "findVinyl": "Find Vinyl", "searching": "Searching…", "lookupBtn": "Lookup", "retryScan": "Retry Scan", "tryPhotoAgain": "Try Photo Again", "searchManually": "Search Manually", "clearChat": "Clear chat", "clearKey": "Clear key", "setup": "Setup", "speakReplies": "Speak chat replies aloud", "nextTip": "Next tip", "listenBtn": "Listen", "stopBtn": "Stop", "matchingBtn": "Matching", "storyBtn": "Story", "identifiedLabel": "Identified", "listView": "List View", "crateView": "3D Crate", "allFilter": "All", "uncrated": "Uncrated", "autoAssign": "Auto-Assign", "deleteCrate": "Delete Crate", "importCsv": "Import Shelf from CSV", "openRecord": "Open Record", "addToMyShelf": "Add to My Shelf", "shareBtn": "Share", "linkBtn": "Link", "cardPng": "Card PNG", "moreIphone": "More / iPhone", "copyEmailText": "Copy Email Text", "latestBtn": "Latest", "clearFeed": "Clear feed", "inviteBtn": "Invite", "jumpToLatest": "Jump to latest", "cancel": "Cancel", "save": "Save", "close": "Close", "edit": "Edit", "reset": "Reset", "remove": "Remove", "create": "Create", "dismiss": "Dismiss", "signIn": "Sign In", "signOut": "Sign Out", "createAccount": "Create Account", "backToSignIn": "Back to Sign In", "forgotPassword": "Forgot password?", "uploadPhoto": "Upload Photo", "continueApple": "Continue with Apple", "continueFacebook": "Continue with Facebook", "connectOAuth": "Or Sign in with Discogs OAuth", "suggestion": "Suggestion", "reportBug": "Report a Bug", "sendSuggestion": "Send Suggestion", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Release Notes", "chatTitle": "Record Chat"});
+    Object.assign(I18N.en, {"segTracks": "Tracks", "scanMode": "Scan", "uploadMode": "Upload", "listenMode": "Listen", "clearContext": "Clear", "lookupCleared": "Lookup context cleared", "clearFilters": "Clear filters", "findVinyl": "Find Vinyl", "searching": "Searching…", "lookupBtn": "Lookup", "retryScan": "Retry Scan", "tryPhotoAgain": "Try Photo Again", "searchManually": "Search Manually", "clearChat": "Clear chat", "clearKey": "Clear key", "setup": "Setup", "speakReplies": "Speak chat replies aloud", "nextTip": "Next tip", "listenBtn": "Listen", "stopBtn": "Stop", "matchingBtn": "Matching", "storyBtn": "Story", "identifiedLabel": "Identified", "listView": "List View", "crateView": "3D View", "allFilter": "All", "uncrated": "Uncrated", "autoAssign": "Auto-Assign", "deleteCrate": "Delete Crate", "importCsv": "Import Shelf from CSV", "openRecord": "Open Record", "addToMyShelf": "Add to My Shelf", "shareBtn": "Share", "linkBtn": "Link", "cardPng": "Card PNG", "moreIphone": "More / iPhone", "copyEmailText": "Copy Email Text", "latestBtn": "Latest", "clearFeed": "Clear feed", "inviteBtn": "Invite", "jumpToLatest": "Jump to latest", "cancel": "Cancel", "save": "Save", "close": "Close", "edit": "Edit", "reset": "Reset", "remove": "Remove", "create": "Create", "dismiss": "Dismiss", "signIn": "Sign In", "signOut": "Sign Out", "createAccount": "Create Account", "backToSignIn": "Back to Sign In", "forgotPassword": "Forgot password?", "uploadPhoto": "Upload Photo", "continueApple": "Continue with Apple", "continueFacebook": "Continue with Facebook", "connectOAuth": "Or Sign in with Discogs OAuth", "suggestion": "Suggestion", "reportBug": "Report a Bug", "sendSuggestion": "Send Suggestion", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Release Notes", "chatTitle": "Record Chat"});
     Object.assign(I18N.ru, {"segTracks": "Треки", "scanMode": "Скан", "uploadMode": "Файл", "listenMode": "Звук", "clearContext": "Очистить", "lookupCleared": "Контекст поиска очищен", "clearFilters": "Сбросить фильтры", "findVinyl": "Найти винил", "searching": "Поиск…", "lookupBtn": "Найти", "retryScan": "Повторить скан", "tryPhotoAgain": "Повторить фото", "searchManually": "Искать вручную", "clearChat": "Очистить чат", "clearKey": "Удалить ключ", "setup": "Настроить", "speakReplies": "Озвучивать ответы чата", "nextTip": "Следующий совет", "listenBtn": "Слушать", "stopBtn": "Стоп", "matchingBtn": "Поиск", "storyBtn": "История", "identifiedLabel": "Найдено", "listView": "Список", "crateView": "3D Ящик", "allFilter": "Все", "uncrated": "Без ящика", "autoAssign": "Авто-ящики", "deleteCrate": "Удалить ящик", "importCsv": "Импорт полки из CSV", "openRecord": "Открыть альбом", "addToMyShelf": "Добавить на полку", "shareBtn": "Поделиться", "linkBtn": "Ссылка", "cardPng": "Карточка PNG", "moreIphone": "Ещё / iPhone", "copyEmailText": "Копировать текст письма", "latestBtn": "Новые", "clearFeed": "Очистить ленту", "inviteBtn": "Пригласить", "jumpToLatest": "К последним", "cancel": "Отмена", "save": "Сохранить", "close": "Закрыть", "edit": "Изменить", "reset": "Сбросить", "remove": "Удалить", "create": "Создать", "dismiss": "Закрыть", "signIn": "Войти", "signOut": "Выйти", "createAccount": "Создать аккаунт", "backToSignIn": "Назад ко входу", "forgotPassword": "Забыли пароль?", "uploadPhoto": "Загрузить фото", "continueApple": "Войти через Apple", "continueFacebook": "Войти через Facebook", "connectOAuth": "Или войти через Discogs OAuth", "suggestion": "Идея", "reportBug": "Сообщить об ошибке", "sendSuggestion": "Отправить идею", "githubBtn": "GitHub", "versionTitle": "Версия", "releaseNotes": "Список изменений", "chatTitle": "Чат по пластинкам"});
     Object.assign(I18N.es, {"segTracks": "Pistas", "scanMode": "Escanear", "uploadMode": "Subir", "listenMode": "Escuchar", "clearContext": "Limpiar", "lookupCleared": "Contexto de búsqueda limpiado", "clearFilters": "Limpiar filtros", "findVinyl": "Buscar vinilo", "searching": "Buscando…", "lookupBtn": "Buscar", "retryScan": "Reintentar", "tryPhotoAgain": "Probar foto de nuevo", "searchManually": "Buscar manualmente", "clearChat": "Limpiar chat", "clearKey": "Borrar clave", "setup": "Configurar", "speakReplies": "Leer respuestas en voz alta", "nextTip": "Siguiente consejo", "listenBtn": "Escuchar", "stopBtn": "Parar", "matchingBtn": "Buscando", "storyBtn": "Historia", "identifiedLabel": "Identificado", "listView": "Lista", "crateView": "Caja 3D", "allFilter": "Todos", "uncrated": "Sin caja", "autoAssign": "Auto-asignar", "deleteCrate": "Eliminar caja", "importCsv": "Importar estante desde CSV", "openRecord": "Abrir disco", "addToMyShelf": "Añadir a mi estante", "shareBtn": "Compartir", "linkBtn": "Enlace", "cardPng": "Tarjeta PNG", "moreIphone": "Más / iPhone", "copyEmailText": "Copiar texto del correo", "latestBtn": "Recientes", "clearFeed": "Limpiar feed", "inviteBtn": "Invitar", "jumpToLatest": "Ir al final", "cancel": "Cancelar", "save": "Guardar", "close": "Cerrar", "edit": "Editar", "reset": "Restablecer", "remove": "Quitar", "create": "Crear", "dismiss": "Cerrar", "signIn": "Iniciar sesión", "signOut": "Cerrar sesión", "createAccount": "Crear cuenta", "backToSignIn": "Volver a iniciar sesión", "forgotPassword": "¿Olvidaste tu contraseña?", "uploadPhoto": "Subir foto", "continueApple": "Continuar con Apple", "continueFacebook": "Continuar con Facebook", "connectOAuth": "O inicia sesión con Discogs OAuth", "suggestion": "Sugerencia", "reportBug": "Reportar error", "sendSuggestion": "Enviar sugerencia", "githubBtn": "GitHub", "versionTitle": "Versión", "releaseNotes": "Notas de versión", "chatTitle": "Chat de discos"});
     Object.assign(I18N.fr, {"segTracks": "Titres", "scanMode": "Scanner", "uploadMode": "Importer", "listenMode": "Écouter", "clearContext": "Effacer", "lookupCleared": "Contexte de recherche effacé", "clearFilters": "Effacer filtres", "findVinyl": "Trouver vinyle", "searching": "Recherche…", "lookupBtn": "Chercher", "retryScan": "Réessayer", "tryPhotoAgain": "Réessayer la photo", "searchManually": "Chercher manuellement", "clearChat": "Effacer le chat", "clearKey": "Effacer clé", "setup": "Configurer", "speakReplies": "Lire les réponses à voix haute", "nextTip": "Astuce suivante", "listenBtn": "Écouter", "stopBtn": "Stop", "matchingBtn": "Analyse", "storyBtn": "Histoire", "identifiedLabel": "Identifié", "listView": "Liste", "crateView": "Bac 3D", "allFilter": "Tous", "uncrated": "Non classés", "autoAssign": "Auto-classer", "deleteCrate": "Supprimer bac", "importCsv": "Importer depuis CSV", "openRecord": "Ouvrir disque", "addToMyShelf": "Ajouter à mon étagère", "shareBtn": "Partager", "linkBtn": "Lien", "cardPng": "Carte PNG", "moreIphone": "Plus / iPhone", "copyEmailText": "Copier le texte", "latestBtn": "Récents", "clearFeed": "Vider le flux", "inviteBtn": "Inviter", "jumpToLatest": "Voir les derniers", "cancel": "Annuler", "save": "Enregistrer", "close": "Fermer", "edit": "Modifier", "reset": "Réinitialiser", "remove": "Retirer", "create": "Créer", "dismiss": "Fermer", "signIn": "Connexion", "signOut": "Déconnexion", "createAccount": "Créer un compte", "backToSignIn": "Retour à la connexion", "forgotPassword": "Mot de passe oublié ?", "uploadPhoto": "Importer photo", "continueApple": "Continuer avec Apple", "continueFacebook": "Continuer avec Facebook", "connectOAuth": "Ou se connecter avec Discogs OAuth", "suggestion": "Suggestion", "reportBug": "Signaler un bug", "sendSuggestion": "Envoyer suggestion", "githubBtn": "GitHub", "versionTitle": "Version", "releaseNotes": "Notes de version", "chatTitle": "Chat vinyle"});
@@ -12829,6 +12871,7 @@
     }
 
     // ==================== iOS APNs PUSH NOTIFICATIONS BRIDGE ====================
+    const PUSH_NOTIFICATIONS_ENABLED = false;
     const _pendingNativePushCallbacks = new Map();
     const APNS_TOKEN_STORAGE_KEY = "endgroove_apns_token_v1";
 
@@ -13825,7 +13868,7 @@
         const lapMean = count ? lapSum / count : 0;
         const sharpness = count ? Math.max(0, (lapSqSum / count) - (lapMean * lapMean)) : 0;
 
-        if (motionDelta > 8.5) {
+        if (motionDelta > 16.0) {
           return { status: "moving", label: "Hold steady — camera moving", locked: false, score: sharpness, motionDelta, gray };
         }
 
@@ -13833,7 +13876,7 @@
         const minSharpness = mode === "barcode" ? 120 : (mode === "pressing" ? 100 : 95);
 
         if (meanLuma < minLuma) {
-          return { status: "dark", label: "Too dark — tap flash", locked: false, score: sharpness, motionDelta, gray };
+          return { status: "dark", label: "Too dark - tap to turn on flash", locked: false, score: sharpness, motionDelta, gray };
         }
         if (glareRatio > 0.22) {
           return { status: "glare", label: "Glare — tilt sleeve slightly", locked: false, score: sharpness, motionDelta, gray };
@@ -13912,7 +13955,7 @@
             return { status: "no_target", label: "Center round label & deadwax in circle", locked: false, score: sharpness, motionDelta, ringContrast, radialCoverage, gray };
           }
         } else {
-          if (lumaStdDev < 22 || motionDelta > 5.5) {
+          if (lumaStdDev < 18 || motionDelta > 13.0) {
             return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, gray };
           }
         }
@@ -15451,12 +15494,11 @@
                 </div>
               </form>
 
-              <!-- Direct UPC / EAN Barcode Lookup -->
+              <!-- Direct UPC / EAN Barcode Lookup (Press Enter or use Find Vinyl above) -->
               <div class="pt-2.5 border-t border-zinc-800/80 space-y-1.5">
-                <label for="barcode-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">UPC / EAN Barcode Lookup</label>
+                <label for="barcode-lookup-input" class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">UPC / EAN Barcode (optional)</label>
                 <form id="barcode-lookup-form" class="flex gap-2">
-                  <input id="barcode-lookup-input" type="text" inputmode="numeric" value="${(state.barcodeQuery || '').replace(/"/g, '&quot;')}" placeholder="Type UPC / EAN barcode (e.g. 074640816314)" class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <button type="submit" ${state.manualLookupBusy ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0">${state.manualLookupBusy ? '…' : t('lookupBtn')}</button>
+                  <input id="barcode-lookup-input" type="text" inputmode="numeric" value="${(state.barcodeQuery || '').replace(/"/g, '&quot;')}" placeholder="Type UPC / EAN barcode and press Enter (e.g. 074640816314)" class="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-zinc-700 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
                 </form>
               </div>
 
@@ -15484,7 +15526,7 @@
             ${renderLookupChatCard()}
           ` : `
             <!-- Live Camera Viewfinder -->
-            <div id="live-vf-stage" class="scan-empty-vf relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
+            <div id="live-vf-stage" class="scan-empty-vf vf-square-max relative w-full aspect-square rounded-3xl overflow-hidden bg-zinc-950 border ${state.cameraLive ? 'border-amber-400/50' : 'border-zinc-800'} shadow-2xl mb-3 group transition-all">
               ${state.cameraLive ? `
                 <video id="live-camera-video" autoplay playsinline muted class="w-full h-full object-cover pointer-events-none"></video>
                 <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/40 pointer-events-none"></div>
@@ -15505,18 +15547,18 @@
               `)}
 
               ${!hasPreview ? (isCoverMode ? `
-                <!-- Cover Art Corner Brackets (Clean — no background graphics) -->
-                <div id="vf-corner-brackets" class="absolute inset-x-5 top-11 bottom-12 pointer-events-none">
-                  <div class="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-amber-400 rounded-tl-xl"></div>
-                  <div class="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-amber-400 rounded-tr-xl"></div>
-                  <div class="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-amber-400 rounded-bl-xl"></div>
-                  <div class="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-amber-400 rounded-br-xl"></div>
+                <!-- Cover Art Corner Brackets (Equal square inset in dead & live modes; brighten when locked) -->
+                <div id="vf-corner-brackets" class="absolute inset-6 aspect-square m-auto pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
+                  <div class="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tl-xl"></div>
+                  <div class="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tr-xl"></div>
+                  <div class="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-bl-xl"></div>
+                  <div class="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-br-xl"></div>
                 </div>
                 ${!state.cameraLive ? `<div id="cover-vf-guide" class="sr-only" aria-hidden="true"></div>` : ''}
               ` : (isPressingMode ? `
-                <!-- Circular Center-Label & Deadwax Reticle (Empty/Live Viewfinder only) -->
-                <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none">
-                  <div class="w-44 h-44 rounded-full border-2 border-amber-400/90 flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.2)]">
+                <!-- Circular Center-Label & Deadwax Reticle (Identical square center in dead & live modes; brightens when locked) -->
+                <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center p-6 pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
+                  <div class="w-56 h-56 max-w-full max-h-full aspect-square rounded-full border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.18)]">
                     <div class="w-24 h-24 rounded-full border border-dashed border-amber-400/75 flex flex-col items-center justify-center px-2 text-center">
                       <span class="w-3 h-3 rounded-full border-2 border-amber-400/90"></span>
                       ${state.cameraLive ? `<span class="mt-1.5 text-[8.5px] font-mono uppercase tracking-wider text-amber-300">Label</span>` : ''}
@@ -15525,8 +15567,8 @@
                 </div>
               ` : `
                 <!-- Horizontal Barcode Target & Laser Scanline (Clean — no background SVG bars) -->
-                <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center ${state.cameraLive ? 'pb-4' : 'pb-10'} pointer-events-none px-7">
-                  <div class="relative w-full max-w-[256px] h-24 rounded-2xl border-2 border-amber-400/90 flex flex-col items-center justify-center overflow-hidden">
+                <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center p-6 pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
+                  <div class="relative w-full max-w-[280px] h-28 rounded-2xl border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex flex-col items-center justify-center overflow-hidden">
                     <div class="absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.95)]"></div>
                     <span class="absolute bottom-1.5 text-[9.5px] font-mono uppercase tracking-widest text-amber-300">UPC / EAN-13</span>
                   </div>
@@ -16280,7 +16322,7 @@
                   <i data-lucide="gem" class="w-4 h-4 text-amber-400 shrink-0"></i>
                   <p class="text-xs font-semibold uppercase tracking-wider text-amber-400">Issue Value &amp; Pressing</p>
                 </div>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${verified ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}">
+                <span class="eg-static-badge px-2 py-0.5 rounded-md text-[10px] font-medium border ${verified ? 'text-emerald-300 border-emerald-400/35' : 'text-zinc-400 border-zinc-700/70'}">
                   ${verified ? 'Verified Pressing' : 'Pressing Snapshot'}
                 </span>
               </div>
@@ -16761,17 +16803,8 @@
               ${album.tagline}
             </p>
 
-            <!-- Private Personal Rating (1–5 Black Vinyl Points) & Quick Share -->
-            <div id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-              <div class="flex items-center gap-2 shrink-0">
-                <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-                  <span class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Rating</span>
-                  <span class="text-[11px] font-mono font-semibold ${getAlbumRating(album.id) > 0 ? 'text-amber-400' : 'text-zinc-500'}">${getAlbumRating(album.id) > 0 ? `${getAlbumRating(album.id)}/5` : '—'}</span>
-                </div>
-                <div class="shrink-0">
-                  ${renderVinylRatingControl(album.id, false)}
-                </div>
-              </div>
+            <!-- Quick Share & Transfer -->
+            <div id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-end gap-1.5">
               <div class="flex items-center gap-1.5 ml-auto shrink-0">
                 <button type="button" id="story-share-social-btn" data-share-story-album="${album.id}" title="Share album to Social tab" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 text-[10.5px] font-semibold text-amber-400 transition shrink-0">
                   <i data-lucide="share-2" class="w-3 h-3"></i>
@@ -17189,6 +17222,17 @@
                 <p class="text-xs font-bold text-white truncate">${escapeHtml(alb.title)}</p>
                 <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(alb.artist)}${alb.year && alb.year !== "Unknown" ? ` · ${escapeHtml(alb.year)}` : ""}</p>
                 ${rating > 0 ? `<p class="text-[10px] font-mono font-semibold text-amber-400 mt-0.5">Rated ${rating}/5</p>` : ""}
+              </div>
+            </div>
+
+            <!-- Your Rating (1–5 Vinyl Points) -->
+            <div id="share-modal-rating" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+              <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                <span class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Your Rating</span>
+                <span class="text-[11px] font-mono font-semibold ${rating > 0 ? 'text-amber-400' : 'text-zinc-500'}">${rating > 0 ? `${rating}/5` : '—'}</span>
+              </div>
+              <div class="shrink-0">
+                ${renderVinylRatingControl(alb.id, false)}
               </div>
             </div>
 
@@ -17678,8 +17722,7 @@
           </div>
           <div class="flex items-center justify-between gap-2 pl-7 pt-1.5 border-t border-zinc-800/60 flex-wrap">
             <div class="flex items-center gap-1.5">
-              ${renderVinylRatingControl(album.id, true)}
-              ${getAlbumRating(album.id) > 0 ? `<span class="text-[10px] font-mono font-semibold text-amber-400">${getAlbumRating(album.id)}/5</span>` : ''}
+              ${getAlbumRating(album.id) > 0 ? `<span class="text-[10px] font-mono text-zinc-400">Rated ${getAlbumRating(album.id)}/5</span>` : ''}
             </div>
             <div class="flex items-center gap-1.5 flex-wrap justify-end">
               ${!inDiscogs ? `
@@ -18087,6 +18130,15 @@
                     <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">Every LP you scan, search, or open in Record View appears here so you can jump back in or save it to your Wantlist later.</p>
                   </div>
                 ` : `
+                  <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <button type="button" data-shelf-view="list" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <i data-lucide="list" class="w-3.5 h-3.5"></i><span>${t("listView")}</span>
+                    </button>
+                    <button type="button" data-shelf-view="crate" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i><span>${t("crateView")}</span>
+                    </button>
+                  </div>
+                  ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(recentItems.map(it => ALBUMS[it.id] || it)) : `
                   <div class="space-y-2">
                     ${recentItems.map(item => {
                       const inShelf = state.crateIds.includes(item.id);
@@ -18109,6 +18161,7 @@
                       `;
                     }).join('')}
                   </div>
+                  `}
                 `}
               </div>
             `;
@@ -18155,10 +18208,19 @@
                 ${filteredIds.length === 0 ? `
                   <div class="py-12 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800 text-center space-y-2">
                     <i data-lucide="bookmark" class="w-8 h-8 text-amber-400 mx-auto"></i>
-                    <p class="text-sm font-semibold text-white">Your Wantlist is empty</p>
-                    <p class="text-xs text-zinc-400 max-w-[250px] mx-auto">Bookmark records while browsing a store to track asking prices, condition, and move them to your Shelf or Discogs later.</p>
+                    <p class="text-sm font-semibold text-white">${wIds.length > 0 && state.wantlistStoreFilter === 'spotted' ? 'No records tagged as spotted in a store yet' : 'Your Wantlist is empty'}</p>
+                    <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${wIds.length > 0 && state.wantlistStoreFilter === 'spotted' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none saved while in Record Store Mode yet.` : 'Bookmark records while browsing a store to track asking prices, condition, and move them to your Shelf or Discogs later.'}</p>
                   </div>
                 ` : `
+                  <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <button type="button" data-shelf-view="list" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <i data-lucide="list" class="w-3.5 h-3.5"></i><span>${t("listView")}</span>
+                    </button>
+                    <button type="button" data-shelf-view="crate" class="shelf-view-mode-btn flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-semibold transition ${state.crateViewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5"></i><span>${t("crateView")}</span>
+                    </button>
+                  </div>
+                  ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(filteredIds.map(id => ALBUMS[id]).filter(Boolean)) : `
                   <div class="space-y-2.5">
                     ${filteredIds.map(id => {
                       const a = ALBUMS[id];
@@ -18185,6 +18247,7 @@
                       `;
                     }).join('')}
                   </div>
+                  `}
                 `}
               </div>
             `;
@@ -19816,6 +19879,7 @@
               </div>
             </div>
 
+            ${PUSH_NOTIFICATIONS_ENABLED ? `
             <!-- Push Notifications (iOS APNs) -->
             <div id="settings-notifications-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -19853,6 +19917,7 @@
                 `).join("")}
               </div>
             </div>
+            ` : ""}
 
             <!-- Recent Record History Depth (Default: 1 week / 100 records) -->
             <div id="settings-history-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
@@ -21848,7 +21913,7 @@
       // Shelf | Wantlist section switcher & Wantlist actions
       document.querySelectorAll(".shelf-section-btn").forEach(btn => {
         btn.addEventListener("click", () => {
-          state.shelfSection = btn.dataset.shelfSection === "wantlist" ? "wantlist" : "shelf";
+          state.shelfSection = (btn.dataset.shelfSection === "wantlist" || btn.dataset.shelfSection === "recent") ? btn.dataset.shelfSection : "shelf";
           render();
         });
       });

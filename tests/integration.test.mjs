@@ -886,18 +886,24 @@ test("Albums support private 1-5 black vinyl record ratings persisted per user w
   assert.equal(rated, 4);
   assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 4);
 
-  // Story view renders 4 filled black vinyl SVGs and 1 unfilled vinyl SVG
+  // Story view keeps #story-user-rating clean (Share/Transfer only; interactive rating moved to Share modal)
   const storyHtml = evalInApp(`state.selectedAlbumId = "kind-of-blue"; renderStoryView();`);
   assert.ok(storyHtml.includes('id="story-user-rating"'), "Story view must render #story-user-rating block");
-  assert.ok(storyHtml.includes("4/5"), "Story view must display 4/5 rating");
-  assert.equal((storyHtml.match(/vinyl-point-filled/g) || []).length, 4, "Story view must render 4 filled black vinyl icons");
-  assert.equal((storyHtml.match(/vinyl-point-empty/g) || []).length, 1, "Story view must render 1 unfilled black vinyl icon");
+  assert.equal((storyHtml.match(/vinyl-point-filled/g) || []).length, 0, "Story view must not render inline interactive vinyl rating icons");
 
-  // My Shelf renders interactive black vinyl points on album cards
+  // Share Album modal renders interactive 4 filled / 1 empty black vinyl SVGs
+  const shareHtml = evalInApp(`state.shareModal = { albumId: "kind-of-blue", url: "https://example.com/share", note: "" }; renderShareAlbumModalHtml();`);
+  assert.ok(shareHtml.includes('id="share-modal-rating"'), "Share modal must render #share-modal-rating block");
+  assert.ok(shareHtml.includes("4/5"), "Share modal must display 4/5 rating");
+  assert.equal((shareHtml.match(/vinyl-point-filled/g) || []).length, 4, "Share modal must render 4 filled black vinyl icons");
+  assert.equal((shareHtml.match(/vinyl-point-empty/g) || []).length, 1, "Share modal must render 1 unfilled black vinyl icon");
+  assert.ok(shareHtml.includes('data-rate-album="kind-of-blue"'), "Share modal must include interactive vinyl rating buttons");
+  assert.ok(shareHtml.includes('data-rate-value="5"'), "Share modal must offer 1-5 vinyl points");
+
+  // My Shelf displays quiet rating label without inline interactive rating buttons
   const shelfHtml = evalInApp(`state.activeCrateFilter = "all"; renderCrateView();`);
-  assert.ok(shelfHtml.includes('data-rate-album="kind-of-blue"'), "My Shelf cards must include interactive vinyl rating buttons");
-  assert.ok(shelfHtml.includes('data-rate-value="5"'), "My Shelf cards must offer 1-5 vinyl points");
-  assert.ok(shelfHtml.includes("4/5"), "My Shelf card must display 4/5 score");
+  assert.ok(!shelfHtml.includes('data-rate-album="kind-of-blue"'), "My Shelf cards must not clutter cards with interactive rating buttons");
+  assert.ok(shelfHtml.includes("4/5"), "My Shelf card must display quiet 4/5 score when rated");
 
   // Persists across local shelf save/reload for the current user
   evalInApp(`saveLocalShelfFor("local"); state.albumRatings = {}; loadLocalShelfFor("local");`);
@@ -7753,10 +7759,12 @@ test("116. Record view rating bar wraps cleanly and keeps Rating label non-shrin
     render();
     return document.getElementById("app-viewport").innerHTML;
   })()`);
-  assert.ok(html.includes('id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-between'), "Rating row must use flex-wrap so actions wrap instead of crushing Rating label into circles");
-  assert.ok(html.includes('shrink-0 whitespace-nowrap'), "Rating label group must not shrink or overlap rating circles");
+  assert.ok(html.includes('id="story-user-rating" class="mt-3.5 flex flex-wrap items-center justify-end'), "Story action bar must wrap cleanly and hold Share/Transfer actions");
   assert.ok(!html.includes('id="story-copy-link-btn"'), "Redundant Link button must be removed from Record view");
   assert.ok(html.includes('id="story-share-social-btn"'), "Share button must remain in Record view");
+  const shareHtml = evalInApp(`state.shareModal = { albumId: "rt1", url: "https://example.com/share", note: "" }; renderShareAlbumModalHtml();`);
+  assert.ok(shareHtml.includes('id="share-modal-rating"'), "Interactive rating bar must live inside Share modal");
+  assert.ok(shareHtml.includes('shrink-0 whitespace-nowrap'), "Rating label group in Share modal must not shrink or overlap rating circles");
 });
 
 // ============================================================================
@@ -8052,8 +8060,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.74", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.74-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.75", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.75-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8080,7 +8088,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.74"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.75"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8199,8 +8207,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.74"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "74"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.75"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "75"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
