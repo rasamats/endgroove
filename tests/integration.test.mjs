@@ -826,9 +826,9 @@ test("Tab and views use My Shelf; users can create/delete crates and move albums
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
   // Verify renamed to My Shelf
-  assert.equal(evalInApp(`I18N.en.tabCrate`), "My Shelf");
-  assert.equal(evalInApp(`I18N.en.myCrate`), "My Shelf");
-  assert.ok(INDEX_HTML.includes('>My Shelf</span>'), "Bottom tab bar must display My Shelf");
+  assert.equal(evalInApp(`I18N.en.tabCrate`), "Records");
+  assert.equal(evalInApp(`I18N.en.myCrate`), "Records");
+  assert.ok(INDEX_HTML.includes('>Records</span>'), "Bottom tab bar must display Records");
 
   // Starter genre crates exist (Bebop, Funk Jazz, Ska, etc.)
   const starterNames = Array.from(evalInApp(`state.crates.map(c => c.name)`));
@@ -6131,7 +6131,7 @@ test("84. identify.mjs uses fast low-latency thinkingBudget:0 config for scans a
 // ============================================================================
 test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays, and Crates hides empty candidates until +New Crate", () => {
   const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.ok(htmlSrc.includes('data-i18n="tabStory">Record</span>'), "Main bottom nav tab is labeled Record");
+  assert.ok(htmlSrc.includes('data-i18n="tabCrate">Records</span>'), "Main bottom nav tab is labeled Records");
 
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
@@ -6871,12 +6871,16 @@ test("101. Pressing is the default tab in the Record section", () => {
   );
 });
 
-test("102. Bottom navigation bar places Record before Lookup", () => {
-  const storyTabIdx = INDEX_HTML.indexOf('data-tab="story"');
-  const scanTabIdx = INDEX_HTML.indexOf('data-tab="scan"');
-  const crateTabIdx = INDEX_HTML.indexOf('data-tab="crate"');
-  assert.ok(storyTabIdx !== -1 && scanTabIdx !== -1 && crateTabIdx !== -1, "All main nav tabs should exist");
-  assert.ok(storyTabIdx < scanTabIdx && scanTabIdx < crateTabIdx, "Order should be Record -> Lookup -> My Shelf");
+test("102. Bottom navigation bar merges Record and My Shelf into Records before Lookup", () => {
+  const navStart = INDEX_HTML.indexOf("<!-- iOS Bottom Tab Bar -->");
+  const navEnd = INDEX_HTML.indexOf("</nav>", navStart);
+  const navHtml = INDEX_HTML.slice(navStart, navEnd);
+  assert.ok(!navHtml.includes('data-tab="story"'), "Standalone Record tab should be merged into Records");
+  const crateTabIdx = navHtml.indexOf('data-tab="crate"');
+  const scanTabIdx = navHtml.indexOf('data-tab="scan"');
+  const socialTabIdx = navHtml.indexOf('data-tab="social"');
+  assert.ok(crateTabIdx > 0 && scanTabIdx > 0 && socialTabIdx > 0, "Records, Lookup, and Community tabs should exist");
+  assert.ok(crateTabIdx < scanTabIdx && scanTabIdx < socialTabIdx, "Order should be Records -> Lookup -> Community");
 });
 
 test("103. Cleared Community feed stays empty across reloads and cloud syncs", () => {
@@ -8064,8 +8068,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.77", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.77-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.78", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.78-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8092,7 +8096,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.77"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.78"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8211,8 +8215,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.77"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "77"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.78"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "78"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9816,4 +9820,50 @@ test("162. Swipe-left Remove across Shelf/Wantlist/Recent, Shelf Media/Sleeve se
   assert.ok(uiChecks.wantlistHtml.includes('data-swipe-remove-list="wantlist"'), "Wantlist card should include swipe-left Remove action");
   assert.ok(uiChecks.recentHtml.includes('data-swipe-remove-list="recent"'), "Recent card should include swipe-left Remove action");
   assert.equal(uiChecks.recentCountAfterRemove, 0, "removeRecentRecordView should remove the swiped item from Recent history");
+});
+
+test("163. Records tab merges Record & My Shelf, Back button returns to originating Lookup/Records tab, Lookup button renamed, and Shelf summary only in Shelf subtab", () => {
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    const alb = { id: "alb_nav_1", title: "Time Out", artist: "Dave Brubeck", year: "1959", cover: "https://example.com/to.jpg", label: "Columbia", catalogNo: "CL 1397", genre: "Jazz", story: ["Classic."], tracks: [], personnel: [], sessionFacts: [], bestPressings: [], similarAlbums: [], ratings: { historic: { score: 9.5, note: "" }, audiophile: { score: 9.0, note: "" } }, pressing: { editionName: "1st", runoutSample: "", catalog: "CL 1397", country: "US", plants: "", hallmarks: [], marketRange: "", versionsCount: "1" }, discogs: { releaseId: "999" } };
+    ALBUMS[alb.id] = alb;
+    state.crateIds = [alb.id];
+
+    // 1. Open from Lookup (scan) -> Back button shows Lookup
+    state.activeTab = "scan";
+    openAlbumStory(alb.id);
+    const fromScanHtml = document.getElementById("app-viewport").innerHTML;
+    const originFromScan = state.storyOriginTab;
+
+    // 2. Open from Records (crate) -> Back button shows Records
+    state.activeTab = "crate";
+    openAlbumStory(alb.id);
+    const fromCrateHtml = document.getElementById("app-viewport").innerHTML;
+    const originFromCrate = state.storyOriginTab;
+
+    // 3. Check Records view subtabs: Shelf summary appears ONLY on Shelf subtab, and CTA says Lookup
+    state.activeTab = "crate";
+    state.shelfSection = "shelf";
+    render();
+    const shelfSubtabHtml = document.getElementById("app-viewport").innerHTML;
+
+    state.shelfSection = "wantlist";
+    render();
+    const wantlistSubtabHtml = document.getElementById("app-viewport").innerHTML;
+
+    state.shelfSection = "recent";
+    render();
+    const recentSubtabHtml = document.getElementById("app-viewport").innerHTML;
+
+    return { originFromScan, fromScanHtml, originFromCrate, fromCrateHtml, shelfSubtabHtml, wantlistSubtabHtml, recentSubtabHtml };
+  })()`);
+
+  assert.equal(res.originFromScan, "scan");
+  assert.ok(res.fromScanHtml.includes('id="back-to-scan"') && res.fromScanHtml.includes("<span>Lookup</span>"), "Record opened from Lookup should show Lookup back button");
+  assert.equal(res.originFromCrate, "crate");
+  assert.ok(res.fromCrateHtml.includes('id="back-to-scan"') && res.fromCrateHtml.includes("<span>Records</span>"), "Record opened from Records should show Records back button");
+  assert.ok(res.shelfSubtabHtml.includes('id="crate-go-scan"') && res.shelfSubtabHtml.includes("<span>Lookup</span>"), "Records header button should be renamed to Lookup");
+  assert.ok(res.shelfSubtabHtml.includes('id="shelf-summary-line"'), "Shelf subtab should show My Shelf summary line");
+  assert.ok(!res.wantlistSubtabHtml.includes('id="shelf-summary-line"'), "Wantlist subtab must not show My Shelf summary line");
+  assert.ok(!res.recentSubtabHtml.includes('id="shelf-summary-line"'), "Recent subtab must not show My Shelf summary line");
 });

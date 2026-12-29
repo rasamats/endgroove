@@ -2346,20 +2346,16 @@
 
     <!-- iOS Bottom Tab Bar -->
     <nav class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
-      <button type="button" data-tab="story" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <i data-lucide="disc-3" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabStory">Record</span>
+      <button type="button" data-tab="crate" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
+        <div class="relative">
+          <i data-lucide="disc-3" class="w-5 h-5"></i>
+          <span id="crate-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-bold flex items-center justify-center">0</span>
+        </div>
+        <span class="text-[10.5px] font-medium truncate" data-i18n="tabCrate">Records</span>
       </button>
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="scan-search" class="w-5 h-5"></i>
         <span class="text-[10.5px] font-medium truncate" data-i18n="tabScan">Lookup</span>
-      </button>
-      <button type="button" data-tab="crate" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
-        <div class="relative">
-          <i data-lucide="library" class="w-5 h-5"></i>
-          <span id="crate-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-bold flex items-center justify-center">0</span>
-        </div>
-        <span class="text-[10.5px] font-medium truncate" data-i18n="tabCrate">My Shelf</span>
       </button>
       <button type="button" data-tab="social" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <span class="relative inline-flex items-center justify-center">
@@ -2376,7 +2372,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.77";
+    const APP_VERSION = "0.1.78";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2425,6 +2421,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.78",
+        date: "2026-12-29",
+        notes: [
+          "Merged Record and My Shelf tabs into a single Records tab in the navigation bar",
+          "Record detail view Back button now returns directly to Lookup or Records depending on where you opened it from",
+          "Renamed the Scan LP button in Records view to Lookup",
+          "Moved the My Shelf summary line so it appears only inside the Shelf subtab (not on Wantlist or Recent)"
+        ]
+      },
       {
         version: "0.1.77",
         date: "2026-12-29",
@@ -3450,7 +3456,7 @@
 
     const I18N = {
       en: {
-        tabScan: "Lookup", tabStory: "Record", tabCrate: "My Shelf", tabSocial: "Community", tabSettings: "Settings",
+        tabScan: "Lookup", tabStory: "Record", tabCrate: "Records", tabSocial: "Community", tabSettings: "Settings",
         pointVinyl: "Point at a Vinyl", photo: "Photo", coverArt: "Cover Art", labelDeadwax: "Label & Deadwax", barcodeMode: "Barcode", searchMode: "Search",
         visionReady: "Vision Ready • Align Jacket", testClassic: "Test with a Classic LP", resetPhoto: "Reset photo",
         tapShutter: "Tap shutter to scan & uncover the vinyl story", shelfBtn: "Shelf", onShelf: "On Shelf",
@@ -3469,7 +3475,7 @@
         inDiscogsCol: "In Your Discogs Collection", openPressing: "Open Matched Pressing on Discogs",
         masterRelease: "Master Release (All Pressings)", browseMarket: "Browse Vinyl Marketplace",
         marketSnapshot: "Collector Market Snapshot",
-        myCrate: "My Shelf", scanLp: "Scan LP", filterPlaceholder: "Filter by artist, album, or catalog #",
+        myCrate: "Records", scanLp: "Lookup", filterPlaceholder: "Filter by artist, album, or catalog #",
         syncUsernameTitle: "Sync Shelf to Your Username", connect: "Connect",
         emptyShelfTitle: "Your vinyl shelf is empty", openScanner: "Lookup",
         loadDemoLps: "Load 3 Classic LPs to Test", addRemainingDemo: "Add Remaining Demo LPs to Shelf",
@@ -3739,7 +3745,8 @@
       sharedAlbumBanner: null, // { albumId, sharedBy, note, rating, crateName }
       sharedAlbumLoading: false,
       shareModal: null, // { albumId, note, url, shareId, loading, copied, igGenerating, igNotice, postingToFeed }
-      storySection: "pressing", // 'pressing' | 'story' | 'personnel' | 'tracks' | 'discogs'
+      storySection: "pressing",
+      storyOriginTab: "crate", // 'pressing' | 'story' | 'personnel' | 'tracks' | 'discogs'
       streamingService: "apple", // 'apple' | 'spotify' | 'tidal' | 'youtube'
       resolvingTrackKey: null, // `${albumId}::${normKey(title)}` while resolving direct play URL
       trackNotFoundNotice: null, // { albumId, trackTitle, service }
@@ -9005,6 +9012,11 @@
 
     function openAlbumStory(albumId) {
       if (!albumId || !ALBUMS[albumId]) return;
+      if (state.activeTab === "scan") {
+        state.storyOriginTab = "scan";
+      } else if (state.activeTab !== "story") {
+        state.storyOriginTab = "crate";
+      }
       state.selectedAlbumId = albumId;
       state.activeTab = "story";
       state.storySection = "pressing";
@@ -13811,8 +13823,11 @@
     }
 
     function updateTabBar() {
+      const highlightedTab = state.activeTab === "story"
+        ? (state.storyOriginTab === "scan" ? "scan" : "crate")
+        : state.activeTab;
       document.querySelectorAll(".tab-btn").forEach(btn => {
-        const isActive = btn.dataset.tab === state.activeTab;
+        const isActive = btn.dataset.tab === highlightedTab;
         btn.classList.toggle("text-amber-400", isActive);
         btn.classList.toggle("text-zinc-500", !isActive);
       });
@@ -16724,7 +16739,7 @@
             <div class="eg-action-row flex flex-wrap items-center justify-between gap-2 mb-4">
               <button type="button" id="back-to-scan" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300 shrink-0">
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
-                <span>${t("scanAnother")}</span>
+                <span>${state.storyOriginTab === "scan" ? (t("tabScan") || "Lookup") : (t("tabCrate") || "Records")}</span>
               </button>
               <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
                 <button type="button" id="refresh-album-context-btn" title="Refresh Context (reload live metadata, story &amp; prices)" aria-label="Refresh Context" ${state.contextRefreshBusyId === album.id ? 'disabled' : ''} class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-amber-300 transition ${state.contextRefreshBusyId === album.id ? 'opacity-60' : ''}">
@@ -18366,7 +18381,6 @@
           <div class="flex items-center justify-between mb-4">
             <div>
               <h1 class="text-xl font-bold text-white tracking-tight">${t("myCrate")}</h1>
-              <p class="text-xs text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'} on shelf · ${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${totalSyncedCount} in Discogs</p>
             </div>
             <div class="flex items-center gap-1.5">
               <button type="button" id="crate-import-discogs-btn" ${(!isDiscogsConnected() || state.discogsImportBusy) ? 'disabled' : ''} title="${isDiscogsConnected() ? 'Sync your Discogs collection' : 'Connect Discogs in Settings or the Interactive Guide first'}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-100 text-xs font-semibold transition ${!isDiscogsConnected() ? 'opacity-45 cursor-not-allowed' : (state.discogsImportBusy ? 'opacity-70 cursor-wait' : 'hover:bg-zinc-700')}">
@@ -18374,7 +18388,7 @@
                 <span>${state.discogsImportBusy ? 'Syncing…' : (state.discogsUsername ? 'Reload Discogs' : 'Import')}</span>
               </button>
               <button type="button" id="crate-go-scan" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-400 text-zinc-950 text-xs font-semibold hover:bg-amber-300 transition">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
                 <span>${t("scanLp")}</span>
               </button>
             </div>
@@ -18606,6 +18620,7 @@
               </div>
             `;
           })() : `
+          <p id="shelf-summary-line" class="text-xs text-zinc-400 mb-2.5 px-0.5">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'} on shelf · ${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'} · ${totalSyncedCount} in Discogs</p>
 
           ${state.crateIds.length > 0 ? `
             <!-- Prominent List | 3D Crate View Switcher -->
@@ -22154,7 +22169,7 @@
       const backBtn = document.getElementById("back-to-scan");
       if (backBtn) {
         backBtn.addEventListener("click", () => {
-          state.activeTab = "scan";
+          state.activeTab = state.storyOriginTab === "scan" ? "scan" : "crate";
           render();
         });
       }
