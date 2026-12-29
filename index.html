@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.81";
+    const APP_VERSION = "0.1.82";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.82",
+        date: "2026-12-29",
+        notes: [
+          "Removed the Recent Digging Sessions card from the Wantlist view"
+        ]
+      },
       {
         version: "0.1.81",
         date: "2026-12-29",
@@ -18964,18 +18971,6 @@
                         <button type="button" data-wantlist-filter="${escapeHtml(sn)}" class="wantlist-filter-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${state.wantlistStoreFilter === sn ? 'bg-emerald-700/90 text-emerald-50 border border-emerald-500/40' : 'bg-zinc-950/60 border border-zinc-800 text-zinc-300'}">${escapeStoryText(sn)}</button>
                       `).join('')}
                     </div>
-                  </div>
-                ` : ''}
-
-                ${sessions.length > 0 ? `
-                  <div id="digging-sessions-card" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-1.5">
-                    <p class="text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">Recent Digging Sessions</p>
-                    ${sessions.map(s => `
-                      <div class="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-zinc-800/60 last:border-0">
-                        <span class="font-semibold text-zinc-200 truncate">${escapeStoryText(s.storeName || 'Record Store')} <span class="text-zinc-500 font-normal">· ${escapeStoryText(s.dateKey || '')}</span></span>
-                        <span class="text-zinc-400 shrink-0">${(s.scannedIds || []).length} scanned · ${(s.savedIds || []).length} saved · ${(s.boughtIds || []).length} bought</span>
-                      </div>
-                    `).join('')}
                   </div>
                 ` : ''}
 
