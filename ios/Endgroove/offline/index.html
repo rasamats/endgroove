@@ -2428,7 +2428,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.88";
+    const APP_VERSION = "0.1.89";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2477,6 +2477,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.89",
+        date: "2026-12-29",
+        notes: [
+          "Fixed Wantlist Discogs sync so local want items are always reconciled against your live Discogs Wantlist and pushed back to Discogs—including scanned/searched records without a Discogs release ID (auto-matched via Discogs search).",
+          "Prevented duplicate local Wantlist entries when syncing non-Discogs album IDs, hydrated missing Discogs usernames automatically, and surfaced push errors instead of silently showing a green sync dot.",
+          "Removed the Settings button from the Recent view."
+        ]
+      },
       {
         version: "0.1.88",
         date: "2026-12-29",
@@ -11478,57 +11487,147 @@
     function resolveDiscogsReleaseIdForAlbum(albumId, metaOverride = null) {
       const alb = ALBUMS[albumId] || {};
       const meta = metaOverride || (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
-      const direct = (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || meta.discogsReleaseId || "";
-      if (direct) return String(direct).trim();
+      const direct = (alb.discogs && alb.discogs.releaseId) || alb.discogsReleaseId || alb.discogsId || meta.discogsReleaseId || "";
+      if (direct && /^\d+$/.test(String(direct).trim())) return String(direct).trim();
+      const relUrl = String((alb.discogs && alb.discogs.releaseUrl) || "");
+      const urlMatch = /\/release\/(\d+)/.exec(relUrl);
+      if (urlMatch) return urlMatch[1];
       const m = /^discogs-(\d+)$/.exec(String(albumId || ""));
       return m ? m[1] : "";
     }
 
+    async function ensureDiscogsUsernameHydrated() {
+      if (state.discogsUsername) return state.discogsUsername;
+      if (!isDiscogsConnected() || !canCallCloudApi()) return "";
+      try {
+        const res = await fetch("/.netlify/functions/discogs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "identity",
+            ...getDiscogsAuthPayload()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.username) {
+          state.discogsUsername = String(data.username).trim();
+          persistCrate();
+          return state.discogsUsername;
+        }
+      } catch (_) {}
+      return "";
+    }
+
+    async function lookupDiscogsReleaseIdForAlbum(albumId) {
+      const existing = resolveDiscogsReleaseIdForAlbum(albumId);
+      if (existing) return existing;
+      const alb = ALBUMS[albumId];
+      if (!alb || !canCallCloudApi()) return "";
+      const title = String(alb.title || "").trim();
+      const artist = String(alb.artist || "").replace(/^Unknown Artist$/i, "").trim();
+      const query = [artist, title].filter(Boolean).join(" ").trim();
+      if (!query) return "";
+      const catno = String((alb.pressing && alb.pressing.catalog) || alb.catalogNo || "").trim();
+      const attempts = [];
+      if (catno && catno !== "—" && catno !== "-") {
+        attempts.push({ action: "search", query, catno, ...getDiscogsAuthPayload() });
+      }
+      attempts.push({ action: "search", query, ...getDiscogsAuthPayload() });
+      for (const payload of attempts) {
+        try {
+          const res = await fetch("/.netlify/functions/discogs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+          const results = (res.ok && data && Array.isArray(data.results)) ? data.results : [];
+          const hit = results.find(r => r && r.releaseId && /^\d+$/.test(String(r.releaseId).trim()));
+          if (hit) {
+            const rid = String(hit.releaseId).trim();
+            if (!alb.discogs || typeof alb.discogs !== "object") alb.discogs = {};
+            alb.discogs.releaseId = rid;
+            alb.discogs.releaseUrl = alb.discogs.releaseUrl || `https://www.discogs.com/release/${rid}`;
+            alb.discogs.marketplaceUrl = alb.discogs.marketplaceUrl || `https://www.discogs.com/sell/release/${rid}?ev=rb`;
+            alb.discogsReleaseId = rid;
+            if (state.importedAlbums && state.importedAlbums[albumId]) {
+              state.importedAlbums[albumId].discogs = { ...(state.importedAlbums[albumId].discogs || {}), ...alb.discogs };
+              state.importedAlbums[albumId].discogsReleaseId = rid;
+            }
+            if (state.wantlistMeta && state.wantlistMeta[albumId]) {
+              state.wantlistMeta[albumId].discogsReleaseId = rid;
+            }
+            persistCrate();
+            return rid;
+          }
+        } catch (_) {}
+      }
+      return "";
+    }
+
     async function syncWantlistItemToDiscogs(albumId, actionType, opts = {}) {
-      if (!isDiscogsConnected() || !canCallCloudApi()) return false;
+      const fail = (error, status = 0) => (opts.returnDetail ? { ok: false, error: error || "Discogs wantlist sync failed", status } : false);
+      const succeed = () => (opts.returnDetail ? { ok: true } : true);
+      if (!isDiscogsConnected() || !canCallCloudApi()) return fail("Discogs not connected");
+      const username = state.discogsUsername || (await ensureDiscogsUsernameHydrated());
       const releaseId = String(opts.releaseId || resolveDiscogsReleaseIdForAlbum(albumId, opts.meta)).trim();
-      if (!releaseId || !state.discogsUsername) return false;
+      if (!username) return fail("Missing Discogs username");
+      if (!releaseId) return fail("Missing Discogs release ID");
       const meta = opts.meta || (state.wantlistMeta && state.wantlistMeta[albumId]) || {};
       const noteParts = [];
       if (meta.storeName) noteParts.push(`Spotted at ${meta.storeName}`);
       if (meta.storePrice) noteParts.push(`$${meta.storePrice}`);
       if (meta.notes) noteParts.push(meta.notes);
       const isRemove = actionType === "remove";
-      try {
-        const res = await fetch("/.netlify/functions/discogs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: isRemove ? "wantlist_remove" : "wantlist_add",
-            username: state.discogsUsername,
-            releaseId,
-            notes: noteParts.join(" · "),
-            ...getDiscogsAuthPayload()
-          })
-        });
-        if (res.ok) {
-          if (isRemove) {
-            savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
-            if (typeof state.discogsWantlistCount === "number" && state.discogsWantlistCount > 0) {
-              setDiscogsListCount("wantlist", state.discogsWantlistCount - 1);
+      const fastTimers = typeof window !== "undefined" && window.__ENDGROOVE_TEST_FAST_TIMERS__;
+      let lastError = "";
+      let lastStatus = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch("/.netlify/functions/discogs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: isRemove ? "wantlist_remove" : "wantlist_add",
+              username,
+              releaseId,
+              notes: noteParts.join(" · "),
+              ...getDiscogsAuthPayload()
+            })
+          });
+          lastStatus = res.status || 0;
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) {
+            if (isRemove) {
+              savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
+              if (!opts.skipCountUpdate && typeof state.discogsWantlistCount === "number" && state.discogsWantlistCount > 0) {
+                setDiscogsListCount("wantlist", state.discogsWantlistCount - 1);
+              }
+            } else {
+              const wasSynced = Boolean(state.wantlistMeta && state.wantlistMeta[albumId] && state.wantlistMeta[albumId].discogsSynced);
+              if (!state.wantlistMeta[albumId]) state.wantlistMeta[albumId] = {};
+              state.wantlistMeta[albumId].discogsSynced = true;
+              state.wantlistMeta[albumId].discogsReleaseId = releaseId;
+              savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
+              if (!opts.skipCountUpdate && !wasSynced && typeof state.discogsWantlistCount === "number") {
+                setDiscogsListCount("wantlist", state.discogsWantlistCount + 1);
+              }
+              persistCrate();
             }
-          } else {
-            const wasSynced = Boolean(state.wantlistMeta && state.wantlistMeta[albumId] && state.wantlistMeta[albumId].discogsSynced);
-            if (!state.wantlistMeta[albumId]) state.wantlistMeta[albumId] = {};
-            state.wantlistMeta[albumId].discogsSynced = true;
-            state.wantlistMeta[albumId].discogsReleaseId = releaseId;
-            savePendingWantlistRemovals((state.pendingWantlistDiscogsRemovals || []).filter(r => r !== releaseId));
-            if (!wasSynced && typeof state.discogsWantlistCount === "number") {
-              setDiscogsListCount("wantlist", state.discogsWantlistCount + 1);
-            }
-            persistCrate();
+            return succeed();
           }
-          return true;
+          lastError = (data && data.error) || `HTTP ${res.status}`;
+          if (res.status === 429 && attempt === 0) {
+            if (!fastTimers) await new Promise(r => setTimeout(r, 1500));
+            continue;
+          }
+          return fail(lastError, lastStatus);
+        } catch (e) {
+          lastError = (e && e.message) || "Network error";
+          return fail(lastError, lastStatus);
         }
-        return false;
-      } catch (e) {
-        return false;
       }
+      return fail(lastError || "Discogs wantlist sync failed", lastStatus);
     }
 
     function toggleWantlist(albumId, opts = {}) {
@@ -11652,32 +11751,43 @@
       state.wantlistImportBusy = true;
       render();
       try {
+        const username = state.discogsUsername || (await ensureDiscogsUsernameHydrated());
+        if (!username) {
+          throw new Error("Could not resolve Discogs username — reconnect Discogs in Settings");
+        }
+        const fastTimers = typeof window !== "undefined" && window.__ENDGROOVE_TEST_FAST_TIMERS__;
         let pushedAdded = 0;
         let pushedRemoved = 0;
+        let pushFailed = 0;
+        let unresolvedCount = 0;
+        let firstPushError = "";
 
-        // 1. Push queued local Wantlist removals back to Discogs
+        // 1. Push queued local Wantlist removals back to Discogs first
         const pendingRemovals = [...(state.pendingWantlistDiscogsRemovals || [])];
         for (const relId of pendingRemovals) {
-          const ok = await syncWantlistItemToDiscogs(`discogs-${relId}`, "remove", { releaseId: relId });
-          if (ok) pushedRemoved++;
+          const res = await syncWantlistItemToDiscogs(`discogs-${relId}`, "remove", { releaseId: relId, returnDetail: true, skipCountUpdate: true });
+          if (res && res.ok) {
+            pushedRemoved++;
+          } else {
+            pushFailed++;
+            if (!firstPushError) firstPushError = (res && res.error) || "Remove failed";
+          }
         }
 
-        // 2. Push local unsynced Wantlist items back to Discogs
-        const localIds = [...(state.wantlistIds || [])];
-        for (const aid of localIds) {
-          const meta = (state.wantlistMeta && state.wantlistMeta[aid]) || {};
-          const relId = resolveDiscogsReleaseIdForAlbum(aid, meta);
-          if (!relId || meta.discogsSynced) continue;
-          const ok = await syncWantlistItemToDiscogs(aid, "add", { releaseId: relId, meta });
-          if (ok) pushedAdded++;
-        }
-
-        // 3. Pull all pages of the user's Discogs Wantlist
+        // 2. Pull all pages of the user's live Discogs Wantlist so we can diff accurately
         let page = 1;
         let totalPages = 1;
         let totalWantItems = null;
         let importedCount = 0;
         const stillPendingRemovals = new Set(state.pendingWantlistDiscogsRemovals || []);
+        const remoteReleaseIds = new Set();
+
+        // Map existing local Wantlist entries by Discogs releaseId to avoid duplicates
+        const localByReleaseId = new Map();
+        for (const existingId of (state.wantlistIds || [])) {
+          const existingRel = resolveDiscogsReleaseIdForAlbum(existingId);
+          if (existingRel) localByReleaseId.set(existingRel, existingId);
+        }
 
         while (page <= totalPages && page <= 10) {
           const res = await fetch("/.netlify/functions/discogs", {
@@ -11685,7 +11795,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "wantlist_import",
-              username: state.discogsUsername,
+              username,
               page,
               perPage: 100,
               ...getDiscogsAuthPayload()
@@ -11701,8 +11811,11 @@
             if (Number(data.pagination.items) >= 0) totalWantItems = Number(data.pagination.items);
           }
           for (const item of items) {
-            if (stillPendingRemovals.has(String(item.releaseId || ""))) continue;
-            const aid = item.id;
+            const relStr = String(item.releaseId || "").trim();
+            if (!relStr || stillPendingRemovals.has(relStr)) continue;
+            remoteReleaseIds.add(relStr);
+            const matchedLocalId = localByReleaseId.get(relStr);
+            const aid = matchedLocalId || item.id;
             if (!ALBUMS[aid]) {
               const stub = {
                 id: aid,
@@ -11731,31 +11844,69 @@
             }
             if (!state.wantlistIds.includes(aid)) {
               state.wantlistIds.push(aid);
+              localByReleaseId.set(relStr, aid);
               importedCount++;
             }
             state.wantlistMeta[aid] = {
               ...(state.wantlistMeta[aid] || {}),
-              addedAt: item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now(),
+              addedAt: (state.wantlistMeta[aid] && state.wantlistMeta[aid].addedAt) || (item.dateAdded ? (Date.parse(item.dateAdded) || Date.now()) : Date.now()),
               notes: item.notes || (state.wantlistMeta[aid] && state.wantlistMeta[aid].notes) || "",
               fromDiscogs: true,
               discogsSynced: true,
-              discogsReleaseId: item.releaseId
+              discogsReleaseId: relStr
             };
           }
           page++;
         }
 
-        if (totalWantItems !== null) {
-          setDiscogsListCount("wantlist", totalWantItems);
+        // 3. Reconcile EVERY local Wantlist item against live Discogs Wantlist and push any missing items
+        const localIds = [...(state.wantlistIds || [])];
+        for (let i = 0; i < localIds.length; i++) {
+          const aid = localIds[i];
+          const meta = (state.wantlistMeta && state.wantlistMeta[aid]) || {};
+          let relId = resolveDiscogsReleaseIdForAlbum(aid, meta);
+          if (!relId) {
+            relId = await lookupDiscogsReleaseIdForAlbum(aid);
+          }
+          if (!relId) {
+            unresolvedCount++;
+            continue;
+          }
+          if (remoteReleaseIds.has(relId)) {
+            if (!state.wantlistMeta[aid]) state.wantlistMeta[aid] = {};
+            state.wantlistMeta[aid].discogsSynced = true;
+            state.wantlistMeta[aid].discogsReleaseId = relId;
+            continue;
+          }
+          const pushRes = await syncWantlistItemToDiscogs(aid, "add", { releaseId: relId, meta, returnDetail: true, skipCountUpdate: true });
+          if (pushRes && pushRes.ok) {
+            pushedAdded++;
+            remoteReleaseIds.add(relId);
+          } else {
+            pushFailed++;
+            if (!firstPushError) firstPushError = (pushRes && pushRes.error) || "Add failed";
+          }
+          if (i < localIds.length - 1 && !fastTimers) {
+            await new Promise(r => setTimeout(r, 400));
+          }
         }
-        setDiscogsSyncStatus("wantlist", "just_synced");
+
+        const finalCount = totalWantItems !== null
+          ? Math.max(remoteReleaseIds.size, totalWantItems + pushedAdded)
+          : remoteReleaseIds.size;
+        setDiscogsListCount("wantlist", finalCount);
+        setDiscogsSyncStatus("wantlist", pushFailed > 0 ? "out_of_sync" : "just_synced");
         persistCrate();
+
         const summaryParts = [];
         if (pushedAdded > 0) summaryParts.push(`pushed ${pushedAdded}`);
         if (pushedRemoved > 0) summaryParts.push(`removed ${pushedRemoved}`);
         if (importedCount > 0) summaryParts.push(`imported ${importedCount}`);
+        if (unresolvedCount > 0) summaryParts.push(`${unresolvedCount} unmatched on Discogs`);
+        if (pushFailed > 0) summaryParts.push(`${pushFailed} failed${firstPushError ? `: ${firstPushError}` : ""}`);
         showToast(summaryParts.length > 0 ? `Synced Discogs Wantlist (${summaryParts.join(", ")})` : "Discogs Wantlist is up to date");
       } catch (e) {
+        setDiscogsSyncStatus("wantlist", "out_of_sync");
         showToast(`Could not sync Discogs Wantlist: ${e.message || "error"}`);
       } finally {
         state.wantlistImportBusy = false;
@@ -19442,9 +19593,6 @@
                 })}
                 <div class="flex items-center justify-between gap-2 px-1">
                   <span class="text-[11px] text-zinc-400">${depthLabel}</span>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" id="recent-configure-depth-btn" class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[10.5px] font-semibold text-amber-300 transition">Settings</button>
-                  </div>
                 </div>
                 ${state.showShelfFilters ? `
                   <div id="recent-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">

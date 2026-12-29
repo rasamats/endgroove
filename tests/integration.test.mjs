@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.88", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.88-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.89", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.89-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.88"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.89"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.88"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "88"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.89"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "89"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10615,6 +10615,17 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
       if (body.action === "wantlist_add") {
         return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ ok: true, id: body.releaseId }) };
       }
+      if (body.action === "search") {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/json" },
+          json: async () => ({
+            ok: true,
+            results: [{ id: "discogs-88888", releaseId: "88888", artist: "Bill Evans", title: "Waltz for Debby" }]
+          })
+        };
+      }
       if (body.action === "wantlist_import") {
         return {
           ok: true,
@@ -10622,7 +10633,7 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
           headers: { get: () => "application/json" },
           json: async () => ({
             ok: true,
-            pagination: { page: 1, pages: 1, items: 2 },
+            pagination: { page: 1, pages: 1, items: 1 },
             items: [
               { id: "discogs-55555", releaseId: 55555, title: "Blue Train", artist: "John Coltrane", year: "1958", label: "Blue Note", catalogNo: "BLP 1577", genre: "Jazz", coverUrl: "", notes: "", dateAdded: "2026-12-29T00:00:00Z" }
             ]
@@ -10634,11 +10645,16 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   });
 
   const res = await evalInApp(`(async () => {
+    window.__ENDGROOVE_TEST_FAST_TIMERS__ = true;
     state.discogsUsername = "emilvinyl";
     state.discogsToken = "pat_test_123";
     ALBUMS["discogs-99999"] = { id: "discogs-99999", title: "Local Want", artist: "Miles Davis", discogs: { releaseId: 99999 } };
-    state.wantlistIds = ["discogs-99999"];
-    state.wantlistMeta = { "discogs-99999": { addedAt: Date.now(), discogsSynced: false, discogsReleaseId: "99999" } };
+    ALBUMS["ai-scan-debby"] = { id: "ai-scan-debby", title: "Waltz for Debby", artist: "Bill Evans", discogs: {} };
+    state.wantlistIds = ["discogs-99999", "ai-scan-debby"];
+    state.wantlistMeta = {
+      "discogs-99999": { addedAt: Date.now(), discogsSynced: true, discogsReleaseId: "99999" },
+      "ai-scan-debby": { addedAt: Date.now(), fromScan: true, discogsSynced: false }
+    };
     state.pendingWantlistDiscogsRemovals = ["77777"];
 
     await importDiscogsWantlist();
@@ -10654,6 +10670,8 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
     return {
       wantlistIds: [...state.wantlistIds],
       localSynced: Boolean(state.wantlistMeta["discogs-99999"] && state.wantlistMeta["discogs-99999"].discogsSynced),
+      scannedSynced: Boolean(state.wantlistMeta["ai-scan-debby"] && state.wantlistMeta["ai-scan-debby"].discogsSynced),
+      scannedRelId: state.wantlistMeta["ai-scan-debby"] && state.wantlistMeta["ai-scan-debby"].discogsReleaseId,
       pendingRemovals: [...state.pendingWantlistDiscogsRemovals],
       wantCount: state.discogsWantlistCount,
       wantStatus: state.discogsWantlistSyncStatus,
@@ -10662,13 +10680,17 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   })()`);
 
   const removeCall = calls.find(c => c.body.action === "wantlist_remove");
-  const addCall = calls.find(c => c.body.action === "wantlist_add");
+  const addCalls = calls.filter(c => c.body.action === "wantlist_add");
   assert.ok(removeCall && removeCall.body.username === "emilvinyl" && String(removeCall.body.releaseId) === "77777", "Wantlist two-way sync pushes pending removals with username");
-  assert.ok(addCall && addCall.body.username === "emilvinyl" && String(addCall.body.releaseId) === "99999", "Wantlist two-way sync pushes unsynced local items with username");
+  assert.ok(addCalls.some(c => c.body.username === "emilvinyl" && String(c.body.releaseId) === "99999"), "Wantlist sync reconciles and pushes local item even if stale discogsSynced flag was true");
+  assert.ok(addCalls.some(c => c.body.username === "emilvinyl" && String(c.body.releaseId) === "88888"), "Wantlist sync auto-resolves scanned item without releaseId via Discogs search and pushes wantlist_add");
   assert.strictEqual(res.localSynced, true, "Local wantlist item marked discogsSynced after push");
+  assert.strictEqual(res.scannedSynced, true, "Scanned wantlist item marked discogsSynced after lookup + push");
+  assert.strictEqual(String(res.scannedRelId), "88888", "Scanned wantlist item persists resolved Discogs releaseId");
   assert.strictEqual(res.pendingRemovals.length, 0, "Pending removals cleared after push");
   assert.ok(res.wantlistIds.includes("discogs-55555"), "Remote Discogs wantlist item imported during two-way sync");
-  assert.strictEqual(res.wantCount, 2, "Discogs wantlist count updated from pagination");
+  assert.strictEqual(res.wantCount, 3, "Discogs wantlist count reflects 1 remote + 2 pushed items");
   assert.strictEqual(res.wantStatus, "just_synced", "Wantlist status transitions to just_synced (green dot)");
   assert.strictEqual(res.condErr, "Record is not in your Discogs collection", "callDiscogsApi surfaces real JSON 404 error message instead of Unsupported Discogs action");
+  assert.ok(!html.includes('id="recent-configure-depth-btn"'), "Settings button removed from Recent view");
 });
