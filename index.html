@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.84";
+    const APP_VERSION = "0.1.85";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.85",
+        date: "2026-12-29",
+        notes: [
+          "Added unified Sync Discogs buttons on both Shelf and Wantlist showing current Discogs library and wantlist item counts with a live sync status dot (yellow when in sync, red after any local change, green right after syncing).",
+          "Fixed Discogs condition syncing by wiring the missing client API helper, generating fresh OAuth 1.0a nonces per request, and resolving collection folder IDs automatically.",
+          "Moved Recent view origin/status badges (On Shelf, Wantlist) onto a separate line below the Seen timestamp.",
+          "Added live Transfer status badges (Pending, Incoming, Accepted, Completed) directly on each Shelf record card."
+        ]
+      },
       {
         version: "0.1.84",
         date: "2026-12-29",
@@ -3898,6 +3908,11 @@
       selectedCrateIds: [],
       discogsCollectionIds: [],
       discogsInstanceMap: {},
+      discogsFolderMap: {},
+      discogsLibraryCount: null,
+      discogsWantlistCount: null,
+      discogsShelfSyncStatus: "in_sync", // 'in_sync' | 'out_of_sync' | 'just_synced'
+      discogsWantlistSyncStatus: "in_sync", // 'in_sync' | 'out_of_sync' | 'just_synced' 
       discogsToken: "",
       discogsOAuthToken: "",
       discogsOAuthSecret: "",
@@ -3971,6 +3986,23 @@
           const parsedMap = JSON.parse(rawMap);
           if (parsedMap && typeof parsedMap === "object") state.discogsInstanceMap = parsedMap;
         }
+        const rawFolders = localStorage.getItem("endgroove_discogs_folders_v1");
+        if (rawFolders) {
+          const parsedFolders = JSON.parse(rawFolders);
+          if (parsedFolders && typeof parsedFolders === "object") state.discogsFolderMap = parsedFolders;
+        }
+        const rawLibCount = localStorage.getItem("endgroove_discogs_library_count_v1");
+        if (rawLibCount !== null && rawLibCount !== "" && Number.isFinite(Number(rawLibCount))) {
+          state.discogsLibraryCount = Math.max(0, Number(rawLibCount));
+        }
+        const rawWantCount = localStorage.getItem("endgroove_discogs_wantlist_count_v1");
+        if (rawWantCount !== null && rawWantCount !== "" && Number.isFinite(Number(rawWantCount))) {
+          state.discogsWantlistCount = Math.max(0, Number(rawWantCount));
+        }
+        const rawShelfStatus = localStorage.getItem("endgroove_discogs_shelf_sync_status_v1");
+        state.discogsShelfSyncStatus = rawShelfStatus === "out_of_sync" ? "out_of_sync" : "in_sync";
+        const rawWantStatus = localStorage.getItem("endgroove_discogs_wantlist_sync_status_v1");
+        state.discogsWantlistSyncStatus = rawWantStatus === "out_of_sync" ? "out_of_sync" : "in_sync";
         const rawImp = localStorage.getItem("endgroove_imported_albums_v1");
         if (rawImp) {
           registerImportedAlbums(JSON.parse(rawImp));
@@ -4037,6 +4069,7 @@
         if (state.discogsUsername) localStorage.setItem("endgroove_discogs_user_v1", state.discogsUsername);
         else localStorage.removeItem("endgroove_discogs_user_v1");
         localStorage.setItem("endgroove_discogs_instances_v1", JSON.stringify(state.discogsInstanceMap || {}));
+        localStorage.setItem("endgroove_discogs_folders_v1", JSON.stringify(state.discogsFolderMap || {}));
         if (typeof saveSecretToNative === "function") {
           const kcVal = hasAnyDiscogsCredential()
             ? JSON.stringify({
@@ -5593,6 +5626,33 @@
         transfer: tr,
         canAccept: expectedResponder === me,
         canCancel: tr.initiator === me
+      };
+    }
+
+    function getLatestTransferStatusForAlbum(albumId) {
+      if (!albumId) return null;
+      const me = typeof getMyTransferHandle === "function" ? getMyTransferHandle() : "";
+      const list = Array.isArray(state.transfers) ? state.transfers : [];
+      if (!list.length) return null;
+      const alb = ALBUMS[albumId];
+      const relId = alb && alb.discogsReleaseId ? String(alb.discogsReleaseId) : "";
+      const matches = list.filter(t => {
+        if (!t || !t.status || t.status === "cancelled" || t.status === "declined") return false;
+        const matchId = t.albumId === albumId || (relId && t.albumSnapshot && String(t.albumSnapshot.discogsReleaseId || "") === relId);
+        if (!matchId) return false;
+        return !me || t.fromUser === me || t.toUser === me || t.initiator === me;
+      });
+      if (!matches.length) return null;
+      const rank = { pending: 3, accepted: 2, completed: 1 };
+      matches.sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0) || (Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)));
+      const tr = matches[0];
+      const isIncoming = me ? (tr.toUser === me && tr.fromUser !== me) : (tr.type === "request");
+      const otherUser = me ? (tr.fromUser === me ? tr.toUser : tr.fromUser) : (tr.toUser || tr.fromUser || "");
+      return {
+        transfer: tr,
+        status: tr.status,
+        isIncoming,
+        otherUser
       };
     }
 
@@ -10035,6 +10095,77 @@
       return {};
     }
 
+    async function discogsApiFetch(payload = {}) {
+      try {
+        return await callDiscogsApi({
+          ...getDiscogsAuthPayload(),
+          ...payload
+        });
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || "Discogs API request failed", status: (err && err.status) || 0 };
+      }
+    }
+
+    function setDiscogsSyncStatus(listType, status) {
+      const norm = (status === "out_of_sync" || status === "just_synced" || status === "in_sync") ? status : "in_sync";
+      const persisted = norm === "just_synced" ? "in_sync" : norm;
+      if (listType === "wantlist") {
+        state.discogsWantlistSyncStatus = norm;
+        try { localStorage.setItem("endgroove_discogs_wantlist_sync_status_v1", persisted); } catch (e) {}
+      } else {
+        state.discogsShelfSyncStatus = norm;
+        try { localStorage.setItem("endgroove_discogs_shelf_sync_status_v1", persisted); } catch (e) {}
+      }
+    }
+
+    function setDiscogsListCount(listType, count) {
+      if (!Number.isFinite(Number(count)) || Number(count) < 0) return;
+      const val = Math.round(Number(count));
+      if (listType === "wantlist") {
+        state.discogsWantlistCount = val;
+        try { localStorage.setItem("endgroove_discogs_wantlist_count_v1", String(val)); } catch (e) {}
+      } else {
+        state.discogsLibraryCount = val;
+        try { localStorage.setItem("endgroove_discogs_library_count_v1", String(val)); } catch (e) {}
+      }
+    }
+
+    function markShelfDiscogsOutOfSync() {
+      setDiscogsSyncStatus("shelf", "out_of_sync");
+    }
+
+    function markWantlistDiscogsOutOfSync() {
+      setDiscogsSyncStatus("wantlist", "out_of_sync");
+    }
+
+    function getDiscogsSyncDotMeta(status) {
+      if (status === "just_synced") {
+        return { status: "just_synced", colorClass: "bg-emerald-400", label: "Just synced with Discogs" };
+      }
+      if (status === "out_of_sync") {
+        return { status: "out_of_sync", colorClass: "bg-rose-500", label: "Out of sync with Discogs" };
+      }
+      return { status: "in_sync", colorClass: "bg-amber-400", label: "In sync with Discogs" };
+    }
+
+    function renderDiscogsSyncButtonHtml({ id, listType, busy, count, status, connected }) {
+      const dot = getDiscogsSyncDotMeta(status);
+      const disabledAttr = (!connected || busy) ? "disabled" : "";
+      const titleText = !connected
+        ? "Connect Discogs in Settings first"
+        : `${dot.label} · Tap to sync with Discogs`;
+      const btnStateClass = !connected
+        ? "opacity-45 cursor-not-allowed"
+        : (busy ? "opacity-70 cursor-wait" : "hover:bg-zinc-700");
+      return `
+        <button type="button" id="${id}" data-discogs-sync-list="${listType}" ${disabledAttr} title="${titleText}" aria-label="Sync Discogs (${count}) · ${dot.label}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition ${btnStateClass}">
+          <span data-discogs-sync-dot="${listType}" data-sync-state="${dot.status}" title="${dot.label}" class="w-2 h-2 rounded-full shrink-0 ${dot.colorClass}"></span>
+          <i data-lucide="${busy ? 'loader-2' : 'refresh-cw'}" class="w-3 h-3 text-amber-300 ${busy ? 'animate-spin' : ''}"></i>
+          <span>${busy ? 'Syncing…' : `Sync Discogs (${count})`}</span>
+        </button>
+      `;
+    }
+
     function startDiscogsOAuth() {
       if (!canCallCloudApi()) {
         showToast("Sign in with Discogs runs on your deployed Netlify site—use a token or public username in preview.");
@@ -10438,6 +10569,10 @@
             if (item.instance_id) {
               state.discogsInstanceMap[albumId] = String(item.instance_id);
             }
+            if (item.folder_id != null && Number(item.folder_id) > 0) {
+              state.discogsFolderMap = state.discogsFolderMap || {};
+              state.discogsFolderMap[albumId] = Number(item.folder_id);
+            }
             {
               const notesArr = Array.isArray(item.notes) ? item.notes : [];
               const mediaNote = notesArr.find(n => Number(n.field_id) === 1 && n.value);
@@ -10500,6 +10635,8 @@
           }
         }
         state.showDiscogsConnect = false;
+        setDiscogsListCount("shelf", totalItems > 0 ? totalItems : state.discogsCollectionIds.length);
+        setDiscogsSyncStatus("shelf", "just_synced");
         persistCrate();
         if (typeof Image !== "undefined" && state.crateIds.length > 0) {
           scheduleMissingBackCoversBackfill(newlyAddedIds);
@@ -11275,6 +11412,7 @@
         state.wantlistIds = state.wantlistIds.filter(id => id !== albumId);
         const removedMeta = state.wantlistMeta[albumId];
         delete state.wantlistMeta[albumId];
+        markWantlistDiscogsOutOfSync();
         persistCrate();
         if (removedMeta && removedMeta.discogsSynced) {
           syncWantlistItemToDiscogs(albumId, "remove");
@@ -11311,6 +11449,7 @@
       if (state.storeMode) {
         recordStoreSessionEvent("saved", albumId);
       }
+      markWantlistDiscogsOutOfSync();
       persistCrate();
       triggerNativeHaptic("success");
       if (isDiscogsConnected()) {
@@ -11329,6 +11468,7 @@
         ...(state.wantlistMeta[albumId] || { addedAt: Date.now() }),
         ...patch
       };
+      markWantlistDiscogsOutOfSync();
       persistCrate();
     }
 
@@ -11343,6 +11483,8 @@
       if (state.storeMode) {
         recordStoreSessionEvent("bought", albumId);
       }
+      markWantlistDiscogsOutOfSync();
+      markShelfDiscogsOutOfSync();
       persistCrate();
       if (meta && meta.discogsSynced) {
         syncWantlistItemToDiscogs(albumId, "remove");
@@ -11366,6 +11508,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "wantlist_import",
+            username: state.discogsUsername,
             page: 1,
             perPage: 100,
             ...getDiscogsAuthPayload()
@@ -11418,6 +11561,9 @@
             discogsReleaseId: item.releaseId
           };
         }
+        const totalWantItems = data.pagination && Number(data.pagination.items) >= 0 ? Number(data.pagination.items) : items.length;
+        setDiscogsListCount("wantlist", totalWantItems);
+        setDiscogsSyncStatus("wantlist", "just_synced");
         persistCrate();
         showToast(added > 0 ? `Imported ${added} Discogs wantlist ${added === 1 ? 'record' : 'records'}` : "Discogs Wantlist is up to date");
       } catch (e) {
@@ -11654,6 +11800,7 @@
         delete state.albumCrateMap[albumId];
         showToast("Removed from your Shelf");
       }
+      markShelfDiscogsOutOfSync();
       persistCrate();
       render();
     }
@@ -11710,6 +11857,7 @@
       });
 
       if (assignedCount > 0 || createdCrates.length > 0) {
+        markShelfDiscogsOutOfSync();
         persistCrate();
       }
       if (!silent) {
@@ -11803,6 +11951,7 @@
       state.bulkEditLabel = "";
       state.bulkEditYear = "";
       state.bulkEditCountry = "";
+      if (updatedCount > 0) markShelfDiscogsOutOfSync();
       persistCrate();
       showToast(`Updated ${updatedCount} ${updatedCount === 1 ? 'record' : 'records'} on your shelf`);
       render();
@@ -11817,6 +11966,7 @@
       state.selectedCrateIds = state.selectedCrateIds.filter(id => !rmSet.has(id));
       ids.forEach(id => { delete state.albumCrateMap[id]; });
       state.showBulkEditPanel = false;
+      markShelfDiscogsOutOfSync();
       persistCrate();
       showToast(`Removed ${ids.length} ${ids.length === 1 ? 'record' : 'records'} from your shelf`);
       render();
@@ -11903,6 +12053,7 @@
       const cleanId = crateId ? String(crateId) : "";
       if (!cleanId) {
         delete state.albumCrateMap[albumId];
+        markShelfDiscogsOutOfSync();
         persistCrate();
         showToast(`Removed "${album.title}" from crate`);
         render();
@@ -11911,6 +12062,7 @@
       const crate = getCrateById(cleanId);
       if (!crate) return false;
       state.albumCrateMap[albumId] = crate.id;
+      markShelfDiscogsOutOfSync();
       persistCrate();
       showToast(`Moved "${album.title}" to ${crate.name}`);
       render();
@@ -14122,12 +14274,14 @@
       const current = getAlbumRating(albumId);
       if (current === n) {
         delete state.albumRatings[albumId];
+        if (state.crateIds.includes(albumId)) markShelfDiscogsOutOfSync();
         persistCrate();
         showToast(`Cleared rating for "${album.title}"`);
         render();
         return 0;
       }
       state.albumRatings[albumId] = n;
+      if (state.crateIds.includes(albumId)) markShelfDiscogsOutOfSync();
       persistCrate();
       showToast(`Rated "${album.title}" ${n}/5`);
       render();
@@ -17941,6 +18095,7 @@
       if (sleeve !== undefined) next.sleeveGrade = normalizeConditionShort(sleeve);
       store[albumId] = next;
       saveVinylGradesStore(store);
+      if (state.crateIds.includes(albumId)) markShelfDiscogsOutOfSync();
       render();
       if (autoSync && isDiscogsConnected() && isAlbumInDiscogs(albumId) && (next.playGrade || next.sleeveGrade)) {
         syncConditionToDiscogs(albumId, { silent: false });
@@ -17964,7 +18119,8 @@
         action: "update_condition",
         username: state.discogsUsername,
         releaseId: rid,
-        instanceId: (state.discogsInstanceMap && state.discogsInstanceMap[albumId]) || ""
+        instanceId: (state.discogsInstanceMap && state.discogsInstanceMap[albumId]) || "",
+        folderId: (state.discogsFolderMap && state.discogsFolderMap[albumId]) || ""
       };
       if (rec.playGrade) payload.mediaCondition = toDiscogsConditionLabel(rec.playGrade);
       if (rec.sleeveGrade) payload.sleeveCondition = toDiscogsConditionLabel(rec.sleeveGrade);
@@ -17980,6 +18136,11 @@
             state.discogsInstanceMap = state.discogsInstanceMap || {};
             state.discogsInstanceMap[albumId] = String(res.instanceId);
           }
+          if (res.folderId) {
+            state.discogsFolderMap = state.discogsFolderMap || {};
+            state.discogsFolderMap[albumId] = Number(res.folderId);
+          }
+          saveDiscogsAuthLocal();
           const latestStore = loadVinylGradesStore();
           const cur = latestStore[albumId] || {};
           latestStore[albumId] = {
@@ -17995,7 +18156,7 @@
         if (!silent) showToast((res && res.error) || "Could not sync condition to Discogs");
         return false;
       } catch (err) {
-        if (!silent) showToast("Could not sync condition to Discogs");
+        if (!silent) showToast((err && err.message) || "Could not sync condition to Discogs");
         return false;
       }
     }
@@ -18541,6 +18702,30 @@
       const mediaCond = normalizeConditionShort(gradeRec.playGrade || "");
       const sleeveCond = normalizeConditionShort(gradeRec.sleeveGrade || "");
       const condOpts = ["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"];
+      const shelfTransferInfo = getLatestTransferStatusForAlbum(album.id);
+      const shelfTransferBadgeHtml = (() => {
+        if (!shelfTransferInfo) return "";
+        const st = shelfTransferInfo.status;
+        const other = shelfTransferInfo.otherUser ? `@${escapeStoryText(shelfTransferInfo.otherUser)}` : "";
+        let cls = "bg-amber-500/15 text-amber-300 border-amber-400/35";
+        let label = "Transfer Pending";
+        if (st === "pending") {
+          if (shelfTransferInfo.isIncoming) {
+            cls = "bg-sky-500/15 text-sky-300 border-sky-400/35";
+            label = other ? `Incoming Transfer · ${other}` : "Incoming Transfer";
+          } else {
+            cls = "bg-amber-500/15 text-amber-300 border-amber-400/35";
+            label = other ? `Transfer Pending · ${other}` : "Transfer Pending";
+          }
+        } else if (st === "accepted") {
+          cls = "bg-teal-500/15 text-teal-300 border-teal-400/35";
+          label = other ? `Transfer Accepted · ${other}` : "Transfer Accepted";
+        } else if (st === "completed") {
+          cls = "bg-emerald-500/15 text-emerald-300 border-emerald-400/35";
+          label = other ? `Transferred · ${other}` : "Transfer Completed";
+        }
+        return `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${cls}"><i data-lucide="arrow-left-right" class="w-2.5 h-2.5 shrink-0"></i><span>${label}</span></span>`;
+      })();
       return `
         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}">
           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
@@ -18567,6 +18752,7 @@
                     <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
                       ${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}
                     </span>
+                    ${shelfTransferBadgeHtml}
                   </div>
                 </div>
                 <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
@@ -19162,11 +19348,13 @@
                               <div class="min-w-0 flex-1">
                                 <p class="text-xs font-bold text-white truncate">${escapeStoryText(item.title || 'Untitled')}</p>
                                 <p class="text-[11px] text-amber-400 truncate">${escapeStoryText(item.artist || 'Unknown Artist')}${item.year ? ' · ' + escapeStoryText(item.year) : ''}</p>
-                                <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                  ${seenStr ? `<span class="text-[10px] text-zinc-500">Seen ${escapeStoryText(seenStr)}</span>` : ''}
-                                  ${inShelf ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[9.5px] font-semibold text-emerald-300">On Shelf</span>` : ''}
-                                  ${!inShelf && inWant ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9.5px] font-semibold text-amber-300">Wantlist</span>` : ''}
-                                </div>
+                                ${seenStr ? `<p class="recent-seen-line text-[10px] text-zinc-500 mt-0.5">Seen ${escapeStoryText(seenStr)}</p>` : ''}
+                                ${(inShelf || inWant) ? `
+                                  <div class="recent-origin-row flex items-center gap-1.5 mt-1 flex-wrap">
+                                    ${inShelf ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[9.5px] font-semibold text-emerald-300">On Shelf</span>` : ''}
+                                    ${!inShelf && inWant ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9.5px] font-semibold text-amber-300">Wantlist</span>` : ''}
+                                  </div>
+                                ` : ''}
                               </div>
                               <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 shrink-0"></i>
                             </button>
@@ -19240,15 +19428,23 @@
                   selectOpen: state.showShelfSelect,
                   selectCount: filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id)).length
                 })}
-                ${isDiscogsConnected() ? `
+                ${(() => {
+                  const wantDiscogsCount = state.discogsWantlistCount != null
+                    ? state.discogsWantlistCount
+                    : wIds.filter(id => { const o = getWantlistOrigin(id); return Boolean(o.fromDiscogs || o.discogsSynced); }).length;
+                  return `
                   <div class="flex items-center justify-between gap-2 px-1">
                     <span class="text-[10.5px] text-zinc-500">${filteredIds.length} of ${wIds.length} shown</span>
-                    <button type="button" id="import-discogs-wantlist-btn" ${state.wantlistImportBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
-                      <i data-lucide="${state.wantlistImportBusy ? 'loader-2' : 'download'}" class="w-3 h-3 ${state.wantlistImportBusy ? 'animate-spin' : ''}"></i>
-                      <span>${state.wantlistImportBusy ? 'Importing…' : 'Sync Discogs'}</span>
-                    </button>
-                  </div>
-                ` : ''}
+                    ${renderDiscogsSyncButtonHtml({
+                      id: "import-discogs-wantlist-btn",
+                      listType: "wantlist",
+                      busy: state.wantlistImportBusy,
+                      count: wantDiscogsCount,
+                      status: state.discogsWantlistSyncStatus,
+                      connected: isDiscogsConnected()
+                    })}
+                  </div>`;
+                })()}
                 ${state.showShelfFilters ? `
                   <div id="wantlist-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
                     <div class="relative">
@@ -19398,7 +19594,7 @@
             `;
           })() : `
           ${state.crateIds.length > 0 ? `
-            <div class="mb-3">
+            <div class="mb-2">
               ${renderListToolbarHtml({
                 id: "shelf-view-mode-toggle",
                 filterBtnId: "toggle-shelf-filters-btn",
@@ -19416,6 +19612,17 @@
               })}
             </div>
           ` : ''}
+          <div class="flex items-center justify-between gap-2 px-1 mb-3">
+            <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.length} shown</span>
+            ${renderDiscogsSyncButtonHtml({
+              id: "shelf-sync-discogs-btn",
+              listType: "shelf",
+              busy: state.discogsImportBusy,
+              count: state.discogsLibraryCount != null ? state.discogsLibraryCount : totalSyncedCount,
+              status: state.discogsShelfSyncStatus,
+              connected: isDiscogsConnected()
+            })}
+          </div>
 
 
           ${state.showDiscogsConnect && !isDiscogsConnected() ? `
@@ -24378,6 +24585,10 @@
             if (!state.crateIds.includes(id)) state.crateIds.unshift(id);
             toggleWantlist(id, { silent: true });
           });
+          if (targets.length > 0) {
+            markShelfDiscogsOutOfSync();
+            markWantlistDiscogsOutOfSync();
+          }
           saveCrate();
           state.selectedWantlistIds = [];
           showToast(`Moved ${targets.length} record${targets.length === 1 ? '' : 's'} to Shelf`);
@@ -24930,6 +25141,13 @@
       const crateImportBtn = document.getElementById("crate-import-discogs-btn");
       if (crateImportBtn) {
         crateImportBtn.addEventListener("click", () => {
+          if (!isDiscogsConnected()) return;
+          importDiscogsCollection();
+        });
+      }
+      const shelfSyncDiscogsBtn = document.getElementById("shelf-sync-discogs-btn");
+      if (shelfSyncDiscogsBtn) {
+        shelfSyncDiscogsBtn.addEventListener("click", () => {
           if (!isDiscogsConnected()) return;
           importDiscogsCollection();
         });

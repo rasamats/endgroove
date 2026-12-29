@@ -204,6 +204,16 @@ export async function handleDiscogsRequest(req, options = {}) {
   if (authHeader) {
     headers["Authorization"] = authHeader;
   }
+  const makeFreshHeaders = (extra = {}) => {
+    const h = {
+      "User-Agent": USER_AGENT,
+      "Accept": "application/vnd.discogs.v2.discogs+json",
+      ...extra
+    };
+    const freshAuth = buildAuthHeader({ token, oauthToken, oauthTokenSecret });
+    if (freshAuth) h["Authorization"] = freshAuth;
+    return h;
+  };
 
   try {
     if (action === "identity") {
@@ -306,7 +316,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const iid = encodeURIComponent(resolvedInstanceId);
       const res = await fetch(
         `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}`,
-        { method: "DELETE", headers }
+        { method: "DELETE", headers: makeFreshHeaders() }
       );
       if (!res.ok && res.status !== 204) {
         const data = await res.json().catch(() => ({}));
@@ -319,54 +329,102 @@ export async function handleDiscogsRequest(req, options = {}) {
       if (!username || !releaseId) {
         return Response.json({ error: "Missing username or releaseId" }, { status: 400 });
       }
-      if (!headers["Authorization"]) {
+      if (!authHeader) {
         return Response.json({ error: "Discogs sign-in required to update condition" }, { status: 401 });
       }
       const u = encodeURIComponent(username);
       const rid = encodeURIComponent(releaseId);
-      let resolvedFolderId = Number(folderId) || 1;
+      const explicitFolderId = (body && body.folderId !== undefined && body.folderId !== null && body.folderId !== "" && Number(body.folderId) > 0) ? Number(body.folderId) : 0;
+      let resolvedFolderId = explicitFolderId || 1;
       let resolvedInstanceId = instanceId ? String(instanceId).trim() : "";
 
-      if (!resolvedInstanceId) {
+      const lookupInstanceAndFolder = async () => {
         const lookupRes = await fetch(
           `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-          { headers }
+          { headers: makeFreshHeaders() }
         );
         if (!lookupRes.ok) {
           const ld = await lookupRes.json().catch(() => ({}));
-          return Response.json({ error: ld.message || `Could not locate release in Discogs collection (${lookupRes.status})` }, { status: lookupRes.status });
+          return { error: ld.message || `Could not locate release in Discogs collection (${lookupRes.status})`, status: lookupRes.status };
         }
         const lookupData = await lookupRes.json().catch(() => ({}));
         const copies = Array.isArray(lookupData.releases) ? lookupData.releases : [];
-        const firstCopy = copies[0];
-        if (!firstCopy || !firstCopy.instance_id) {
-          return Response.json({ error: "Record is not in your Discogs collection" }, { status: 404 });
+        const matchedCopy = (resolvedInstanceId && copies.find(c => c && String(c.instance_id) === resolvedInstanceId)) || copies[0];
+        if (!matchedCopy || !matchedCopy.instance_id) {
+          return { error: "Record is not in your Discogs collection", status: 404 };
         }
-        resolvedInstanceId = String(firstCopy.instance_id);
-        if (firstCopy.folder_id != null) resolvedFolderId = Number(firstCopy.folder_id) || 1;
+        resolvedInstanceId = String(matchedCopy.instance_id);
+        if (matchedCopy.folder_id != null) resolvedFolderId = Number(matchedCopy.folder_id) || 1;
+        return { ok: true };
+      };
+
+      // Resolve folder_id & instance_id whenever either is missing so non-Uncategorized folders work
+      if (!resolvedInstanceId || !explicitFolderId) {
+        const looked = await lookupInstanceAndFolder();
+        if (!looked.ok) {
+          return Response.json({ error: looked.error }, { status: looked.status });
+        }
       }
 
-      const iid = encodeURIComponent(resolvedInstanceId);
       const updates = [];
-      if (typeof mediaCondition === "string") updates.push({ fieldId: 1, value: mediaCondition.trim() });
-      if (typeof sleeveCondition === "string") updates.push({ fieldId: 2, value: sleeveCondition.trim() });
+      if (typeof mediaCondition === "string" && mediaCondition.trim()) updates.push({ kind: "media", fieldId: 1, value: mediaCondition.trim() });
+      if (typeof sleeveCondition === "string" && sleeveCondition.trim()) updates.push({ kind: "sleeve", fieldId: 2, value: sleeveCondition.trim() });
       if (!updates.length) {
         return Response.json({ error: "Provide mediaCondition or sleeveCondition" }, { status: 400 });
       }
 
+      const resolveCustomFieldIds = async () => {
+        try {
+          const fieldsRes = await fetch(`https://api.discogs.com/users/${u}/collection/fields`, { headers: makeFreshHeaders() });
+          if (!fieldsRes.ok) return null;
+          const fieldsData = await fieldsRes.json().catch(() => ({}));
+          const fields = Array.isArray(fieldsData.fields) ? fieldsData.fields : [];
+          const out = {};
+          for (const f of fields) {
+            const name = String((f && f.name) || "").toLowerCase();
+            if (name.includes("media") && f.id) out.media = Number(f.id);
+            if (name.includes("sleeve") && f.id) out.sleeve = Number(f.id);
+          }
+          return out;
+        } catch {
+          return null;
+        }
+      };
+
+      let retriedLookup = false;
+      let customFields = null;
       const results = [];
       for (const upd of updates) {
-        const fieldUrl = `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}/fields/${upd.fieldId}`;
-        const fRes = await fetch(fieldUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ value: upd.value })
-        });
+        let targetFieldId = (customFields && customFields[upd.kind]) || upd.fieldId;
+        const postField = (fid) => fetch(
+          `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${encodeURIComponent(resolvedInstanceId)}/fields/${fid}`,
+          {
+            method: "POST",
+            headers: makeFreshHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ value: upd.value })
+          }
+        );
+
+        let fRes = await postField(targetFieldId);
+        if (fRes.status === 404 && !retriedLookup) {
+          retriedLookup = true;
+          const looked = await lookupInstanceAndFolder();
+          if (looked.ok) {
+            fRes = await postField(targetFieldId);
+          }
+        }
+        if ((fRes.status === 404 || fRes.status === 422) && !customFields) {
+          customFields = await resolveCustomFieldIds();
+          if (customFields && customFields[upd.kind] && customFields[upd.kind] !== targetFieldId) {
+            targetFieldId = customFields[upd.kind];
+            fRes = await postField(targetFieldId);
+          }
+        }
         if (!fRes.ok) {
           const fd = await fRes.json().catch(() => ({}));
           return Response.json({ error: fd.message || `Discogs condition update failed (${fRes.status})` }, { status: fRes.status });
         }
-        results.push({ fieldId: upd.fieldId, value: upd.value });
+        results.push({ fieldId: targetFieldId, value: upd.value });
       }
       return Response.json({
         ok: true,

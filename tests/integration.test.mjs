@@ -2562,7 +2562,7 @@ test("auth.mjs supports Netlify Identity JWT verification/refresh, user_metadata
 
     if (u === `${origin}/.netlify/identity/logout`) {
       logoutCalled = true;
-      return new Response("", { status: 204 });
+      return new Response(null, { status: 204 });
     }
 
     return new Response("{}", { status: 404 });
@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.84", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.84-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.85", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.85-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.84"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.85"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.84"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "84"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.85"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "85"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10427,4 +10427,153 @@ test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfe
   assert.ok(res.storyShelfHtml.includes('id="story-remove-shelf-btn"') && res.storyShelfHtml.includes("Remove from Shelf"), "Record View has Remove from Shelf pill");
   assert.strictEqual(res.stillInShelf, false, "Remove from Shelf removes album from crateIds");
   assert.ok(res.storyWantHtml.includes('id="story-remove-wantlist-btn"') && res.storyWantHtml.includes("Remove from Wantlist"), "Record View has Remove from Wantlist pill");
+});
+
+test("170. v0.1.85: Recent two-line origin, Shelf & Wantlist Sync Discogs counts/dots, Discogs condition sync OAuth+folder fix, and Shelf transfer status badge", async () => {
+  // Part A: Backend discogs.mjs update_condition generates fresh OAuth nonces per request & resolves non-1 folder_id
+  const { default: discogsHandler } = await import("../netlify/functions/discogs.mjs");
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.DISCOGS_CONSUMER_KEY;
+  const origSecret = process.env.DISCOGS_CONSUMER_SECRET;
+  process.env.DISCOGS_CONSUMER_KEY = "test_ck";
+  process.env.DISCOGS_CONSUMER_SECRET = "test_cs";
+
+  const capturedCalls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    capturedCalls.push({ url: u, method: opts.method || "GET", auth: opts.headers && opts.headers.Authorization });
+    if (u.includes("/collection/releases/12345") && (!opts.method || opts.method === "GET")) {
+      return new Response(JSON.stringify({
+        releases: [{ instance_id: 998877, folder_id: 42 }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("/collection/folders/42/releases/12345/instances/998877/fields/")) {
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ message: "Unexpected URL " + u }), { status: 404 });
+  };
+
+  try {
+    const req = new Request("http://localhost/.netlify/functions/discogs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_condition",
+        username: "emilvinyl",
+        releaseId: "12345",
+        instanceId: "998877",
+        oauthToken: "tok_abc",
+        oauthTokenSecret: "sec_xyz",
+        mediaCondition: "Near Mint (NM or M-)",
+        sleeveCondition: "Very Good Plus (VG+)"
+      })
+    });
+    const resp = await discogsHandler(req);
+    const body = await resp.json();
+    assert.strictEqual(resp.status, 200, "update_condition returns 200 even when instanceId is cached in folder 42");
+    assert.strictEqual(body.ok, true, "update_condition returns ok: true");
+    assert.strictEqual(body.folderId, 42, "update_condition resolves folder_id 42");
+    assert.strictEqual(capturedCalls.length, 3, "Makes 1 lookup + 2 field POST calls");
+    const nonces = capturedCalls.map(c => {
+      const m = String(c.auth || "").match(/oauth_nonce="([^"]+)"/);
+      return m ? m[1] : "";
+    });
+    assert.strictEqual(new Set(nonces.filter(Boolean)).size, 3, "Every outbound Discogs OAuth request uses a unique oauth_nonce");
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.DISCOGS_CONSUMER_KEY; else process.env.DISCOGS_CONSUMER_KEY = origKey;
+    if (origSecret === undefined) delete process.env.DISCOGS_CONSUMER_SECRET; else process.env.DISCOGS_CONSUMER_SECRET = origSecret;
+  }
+
+  // Part B: Frontend Recent layout, Sync Discogs counts/dots, client discogsApiFetch, and Shelf Transfer badge
+  const { evalInApp } = createClientHarness();
+  const res = evalInApp(`(() => {
+    state.username = "emil";
+    state.discogsUsername = "emilvinyl";
+    state.discogsToken = "pat_test_123";
+    state.crateIds = ["kind-of-blue", "abbey-road"];
+    state.discogsCollectionIds = ["kind-of-blue"];
+    ALBUMS["kind-of-blue"] = { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", year: "1959", label: "Columbia", genre: "Jazz", cover: "", discogs: { releaseId: "12345" } };
+    ALBUMS["abbey-road"] = { id: "abbey-road", title: "Abbey Road", artist: "The Beatles", year: "1969", label: "Apple", genre: "Rock", cover: "" };
+    ALBUMS["rumours"] = { id: "rumours", title: "Rumours", artist: "Fleetwood Mac", year: "1977", label: "Warner", genre: "Rock", cover: "" };
+    state.discogsLibraryCount = 128;
+    state.discogsWantlistCount = 19;
+    state.discogsShelfSyncStatus = "in_sync";
+    state.discogsWantlistSyncStatus = "in_sync";
+    state.wantlistIds = ["rumours"];
+    state.wantlistMeta = { rumours: { addedAt: Date.now(), fromDiscogs: true } };
+    state.recentHistory = [
+      { id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", year: "1959", viewedAt: Date.now() }
+    ];
+    state.transfers = [
+      {
+        id: "tr_shelf_1",
+        albumId: "kind-of-blue",
+        fromUser: "emil",
+        toUser: "alexvinyl",
+        initiator: "emil",
+        type: "offer",
+        status: "pending",
+        createdAt: Date.now()
+      }
+    ];
+
+    // 1. Shelf in_sync -> yellow dot + count (128) + Transfer Pending badge
+    state.shelfSection = "shelf";
+    const shelfInSyncHtml = renderCrateView();
+
+    // 2. Local change marks Shelf out_of_sync -> red dot
+    setAlbumRating("kind-of-blue", 5);
+    const shelfOutOfSyncHtml = renderCrateView();
+
+    // 3. Right after sync -> green dot
+    setDiscogsSyncStatus("shelf", "just_synced");
+    const shelfJustSyncedHtml = renderCrateView();
+
+    // 4. Wantlist in_sync (yellow, count 19) -> local change (red) -> post-sync (green)
+    state.shelfSection = "wantlist";
+    const wantInSyncHtml = renderCrateView();
+    toggleWantlist("abbey-road");
+    const wantOutOfSyncHtml = renderCrateView();
+    setDiscogsSyncStatus("wantlist", "just_synced");
+    const wantJustSyncedHtml = renderCrateView();
+
+    // 5. Recent view: Seen on its own line above origin badge row
+    state.shelfSection = "recent";
+    const recentHtml = renderCrateView();
+
+    const hasDiscogsApiFetch = typeof discogsApiFetch === "function";
+
+    return {
+      shelfInSyncHtml,
+      shelfOutOfSyncHtml,
+      shelfJustSyncedHtml,
+      wantInSyncHtml,
+      wantOutOfSyncHtml,
+      wantJustSyncedHtml,
+      recentHtml,
+      hasDiscogsApiFetch
+    };
+  })()`);
+
+  assert.strictEqual(res.hasDiscogsApiFetch, true, "discogsApiFetch helper is defined for syncConditionToDiscogs");
+
+  // Shelf Sync Discogs button + counts + 3 dot states
+  assert.ok(res.shelfInSyncHtml.includes('id="shelf-sync-discogs-btn"') && res.shelfInSyncHtml.includes("Sync Discogs (128)"), "Shelf shows Sync Discogs button with Discogs library count");
+  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="in_sync"[^>]*bg-amber-400/.test(res.shelfInSyncHtml), "Shelf shows yellow dot when in sync");
+  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="out_of_sync"[^>]*bg-rose-500/.test(res.shelfOutOfSyncHtml), "Shelf switches to red dot after local change");
+  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="just_synced"[^>]*bg-emerald-400/.test(res.shelfJustSyncedHtml), "Shelf shows green dot right after sync");
+
+  // Shelf card Transfer status badge
+  assert.ok(res.shelfInSyncHtml.includes('data-shelf-transfer-status="pending"') && res.shelfInSyncHtml.includes("Transfer Pending · @alexvinyl"), "Shelf record card displays active Transfer status badge");
+
+  // Wantlist Sync Discogs button + counts + 3 dot states
+  assert.ok(res.wantInSyncHtml.includes('id="import-discogs-wantlist-btn"') && res.wantInSyncHtml.includes("Sync Discogs (19)"), "Wantlist shows Sync Discogs button with Discogs wantlist count");
+  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="in_sync"[^>]*bg-amber-400/.test(res.wantInSyncHtml), "Wantlist shows yellow dot when in sync");
+  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="out_of_sync"[^>]*bg-rose-500/.test(res.wantOutOfSyncHtml), "Wantlist switches to red dot after local change");
+  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="just_synced"[^>]*bg-emerald-400/.test(res.wantJustSyncedHtml), "Wantlist shows green dot right after sync");
+
+  // Recent view: Seen line is separate from origin badges row
+  assert.ok(res.recentHtml.includes('class="recent-seen-line') && res.recentHtml.includes('class="recent-origin-row'), "Recent view places Seen timestamp and origin badges on separate lines");
+  assert.ok(res.recentHtml.indexOf('recent-seen-line') < res.recentHtml.indexOf('recent-origin-row'), "Origin badges appear on the line below Seen");
 });
