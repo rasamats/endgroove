@@ -2428,7 +2428,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.89";
+    const APP_VERSION = "0.1.90";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2477,6 +2477,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.90",
+        date: "2026-12-29",
+        notes: [
+          "Stopped local Shelf and Wantlist removals from modifying Discogs immediately; removals are queued locally and only pushed to Discogs when you explicitly tap Sync Discogs.",
+          "Aligned Shelf and Wantlist header layouts (#shelf-panel and #wantlist-panel) so the toolbar, 'X of Y shown' count, and Sync Discogs button sit in the exact same position with identical spacing.",
+          "Upgraded swipe-left cards with wider 96px travel, rubber-band over-travel, flick velocity detection, and a springy overshoot settle animation."
+        ]
+      },
       {
         version: "0.1.89",
         date: "2026-12-29",
@@ -11645,11 +11654,6 @@
         }
         markWantlistDiscogsOutOfSync();
         persistCrate();
-        if (relId && (removedMeta.discogsSynced || removedMeta.fromDiscogs) && isDiscogsConnected()) {
-          syncWantlistItemToDiscogs(albumId, "remove", { releaseId: relId, meta: removedMeta }).then((ok) => {
-            if (ok) render();
-          });
-        }
         if (!opts.silent) {
           showToast("Removed from Wantlist");
           triggerNativeHaptic("light");
@@ -11729,11 +11733,6 @@
       markWantlistDiscogsOutOfSync();
       markShelfDiscogsOutOfSync();
       persistCrate();
-      if (relId && (meta.discogsSynced || meta.fromDiscogs) && isDiscogsConnected()) {
-        syncWantlistItemToDiscogs(albumId, "remove", { releaseId: relId, meta }).then((ok) => {
-          if (ok) render();
-        });
-      }
       triggerNativeHaptic("success");
       showToast(`Moved "${ALBUMS[albumId].title}" to My Shelf`);
       render();
@@ -19073,7 +19072,7 @@
       return `
         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}">
           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-            <button type="button" data-swipe-remove-list="shelf" data-swipe-remove-id="${album.id}" aria-label="Remove ${escapeHtml(album.title)} from shelf" class="eg-swipe-remove-btn w-20 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+            <button type="button" data-swipe-remove-list="shelf" data-swipe-remove-id="${album.id}" aria-label="Remove ${escapeHtml(album.title)} from shelf" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
               <span>Remove</span>
             </button>
@@ -19672,7 +19671,7 @@
                       return `
                         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="recent" data-swipe-id="${escapeHtml(item.id)}">
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-                            <button type="button" data-swipe-remove-list="recent" data-swipe-remove-id="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="eg-swipe-remove-btn w-20 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                            <button type="button" data-swipe-remove-list="recent" data-swipe-remove-id="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                               <i data-lucide="trash-2" class="w-4 h-4"></i>
                               <span>Remove</span>
                             </button>
@@ -19871,7 +19870,7 @@
                       return `
                         <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="wantlist" data-swipe-id="${a.id}">
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-                            <button type="button" data-swipe-remove-list="wantlist" data-swipe-remove-id="${a.id}" aria-label="Remove from Wantlist" class="eg-swipe-remove-btn w-20 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                            <button type="button" data-swipe-remove-list="wantlist" data-swipe-remove-id="${a.id}" aria-label="Remove from Wantlist" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                               <i data-lucide="trash-2" class="w-4 h-4"></i>
                               <span>Remove</span>
                             </button>
@@ -19935,36 +19934,33 @@
               </div>
             `;
           })() : `
-          ${state.crateIds.length > 0 ? `
-            <div class="mb-2">
-              ${renderListToolbarHtml({
-                id: "shelf-view-mode-toggle",
-                filterBtnId: "toggle-shelf-filters-btn",
-                sortBtnId: "toggle-shelf-sort-btn",
-                selectBtnId: "toggle-shelf-select-btn",
-                viewAttr: "data-shelf-view",
-                viewBtnClass: "shelf-view-mode-btn",
-                viewMode: state.crateViewMode,
-                filterOpen: state.showShelfFilters,
-                filterActive: hasActiveFilters,
-                sortOpen: state.showShelfSort,
-                sortActive: Boolean(state.crateSortBy !== 'added' || state.crateSortDir !== 'asc' || (state.crateGroupBy && state.crateGroupBy !== 'none')),
-                selectOpen: state.showShelfSelect,
-                selectCount: selectedVisible.length
+          <div id="shelf-panel" class="space-y-3">
+            ${renderListToolbarHtml({
+              id: "shelf-view-mode-toggle",
+              filterBtnId: "toggle-shelf-filters-btn",
+              sortBtnId: "toggle-shelf-sort-btn",
+              selectBtnId: "toggle-shelf-select-btn",
+              viewAttr: "data-shelf-view",
+              viewBtnClass: "shelf-view-mode-btn",
+              viewMode: state.crateViewMode,
+              filterOpen: state.showShelfFilters,
+              filterActive: hasActiveFilters,
+              sortOpen: state.showShelfSort,
+              sortActive: Boolean(state.crateSortBy !== 'added' || state.crateSortDir !== 'asc' || (state.crateGroupBy && state.crateGroupBy !== 'none')),
+              selectOpen: state.showShelfSelect,
+              selectCount: selectedVisible.length
+            })}
+            <div class="flex items-center justify-between gap-2 px-1">
+              <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.filter(id => Boolean(ALBUMS[id])).length} shown</span>
+              ${renderDiscogsSyncButtonHtml({
+                id: "shelf-sync-discogs-btn",
+                listType: "shelf",
+                busy: state.discogsImportBusy,
+                count: state.discogsLibraryCount != null ? state.discogsLibraryCount : totalSyncedCount,
+                status: state.discogsShelfSyncStatus,
+                connected: isDiscogsConnected()
               })}
             </div>
-          ` : ''}
-          <div class="flex items-center justify-between gap-2 px-1 mb-3">
-            <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.length} shown</span>
-            ${renderDiscogsSyncButtonHtml({
-              id: "shelf-sync-discogs-btn",
-              listType: "shelf",
-              busy: state.discogsImportBusy,
-              count: state.discogsLibraryCount != null ? state.discogsLibraryCount : totalSyncedCount,
-              status: state.discogsShelfSyncStatus,
-              connected: isDiscogsConnected()
-            })}
-          </div>
 
 
           ${state.showDiscogsConnect && !isDiscogsConnected() ? `
@@ -20318,6 +20314,7 @@
             ${state.crateViewMode === 'crate' ? '' : renderShelfListHtml()}
 
           `}
+          </div>
           `}
         </div>
       `;
@@ -21158,7 +21155,7 @@
                     return `
                       <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="transfers" data-swipe-id="${escapeHtml(tr.id)}">
                         <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-                          <button type="button" data-swipe-remove-list="transfers" data-swipe-remove-id="${escapeHtml(tr.id)}" aria-label="Remove transfer" class="eg-swipe-remove-btn w-20 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                          <button type="button" data-swipe-remove-list="transfers" data-swipe-remove-id="${escapeHtml(tr.id)}" aria-label="Remove transfer" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                             <i data-lucide="trash-2" class="w-4 h-4"></i>
                             <span>Remove</span>
                           </button>
@@ -25156,45 +25153,70 @@
       document.querySelectorAll(".eg-swipe-row").forEach(row => {
         const card = row.querySelector(".eg-swipe-card");
         if (!card) return;
-        let sx = 0, sy = 0, baseX = 0, lastX = 0, locked = null;
+        const OPEN_TRAVEL = 96;
+        const MAX_OVER_TRAVEL = 48;
+        const SPRING_TRANSITION = "transform 340ms cubic-bezier(0.22, 1.32, 0.36, 1)";
+        let sx = 0, sy = 0, baseX = 0, lastX = 0, prevClientX = 0, prevTs = 0, vx = 0, locked = null;
         row.addEventListener("touchstart", (e) => {
           if (!e.touches || e.touches.length !== 1) return;
           sx = e.touches[0].clientX;
           sy = e.touches[0].clientY;
-          baseX = row.dataset.swipeOpen === "1" ? -80 : 0;
+          prevClientX = sx;
+          prevTs = Date.now();
+          vx = 0;
+          baseX = row.dataset.swipeOpen === "1" ? -OPEN_TRAVEL : 0;
           lastX = baseX;
           locked = null;
         }, { passive: true });
         row.addEventListener("touchmove", (e) => {
           if (!e.touches || e.touches.length !== 1) return;
-          const dx = e.touches[0].clientX - sx;
-          const dy = e.touches[0].clientY - sy;
-          if (!locked && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
-            locked = Math.abs(dx) > Math.abs(dy) * 1.25 ? "h" : "v";
+          const cx = e.touches[0].clientX;
+          const cy = e.touches[0].clientY;
+          const dx = cx - sx;
+          const dy = cy - sy;
+          const now = Date.now();
+          const dt = Math.max(1, now - prevTs);
+          vx = (cx - prevClientX) / dt;
+          prevClientX = cx;
+          prevTs = now;
+          if (!locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+            locked = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "v";
           }
           if (locked === "h") {
             e.stopPropagation();
-            const tx = Math.max(-88, Math.min(0, baseX + dx));
+            const raw = baseX + dx;
+            let tx = raw;
+            if (raw < -OPEN_TRAVEL) {
+              const excess = -OPEN_TRAVEL - raw;
+              tx = -OPEN_TRAVEL - Math.min(MAX_OVER_TRAVEL, excess * 0.42);
+            } else if (raw > 0) {
+              tx = Math.min(18, raw * 0.25);
+            }
             lastX = tx;
             card.style.transition = "none";
-            card.style.transform = `translateX(${tx}px)`;
+            card.style.transform = `translateX(${tx.toFixed(1)}px)`;
           }
         }, { passive: true });
         const finishSwipe = () => {
           if (locked !== "h") return;
-          card.style.transition = "";
-          const open = lastX < -36;
+          const flickOpen = vx < -0.35 && lastX < -16;
+          const flickClose = vx > 0.35 && lastX > -OPEN_TRAVEL + 12;
+          const open = flickOpen || (!flickClose && lastX < -(OPEN_TRAVEL * 0.42));
           if (open) {
             document.querySelectorAll('.eg-swipe-row[data-swipe-open="1"]').forEach(other => {
               if (other !== row) {
                 other.dataset.swipeOpen = "0";
                 const oc = other.querySelector(".eg-swipe-card");
-                if (oc) oc.style.transform = "translateX(0px)";
+                if (oc) {
+                  oc.style.transition = SPRING_TRANSITION;
+                  oc.style.transform = "translateX(0px)";
+                }
               }
             });
           }
           row.dataset.swipeOpen = open ? "1" : "0";
-          card.style.transform = open ? "translateX(-80px)" : "translateX(0px)";
+          card.style.transition = SPRING_TRANSITION;
+          card.style.transform = open ? `translateX(-${OPEN_TRAVEL}px)` : "translateX(0px)";
           locked = null;
         };
         row.addEventListener("touchend", finishSwipe, { passive: true });

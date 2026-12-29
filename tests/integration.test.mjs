@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.89", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.89-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.90", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.90-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.89"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.90"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.89"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "89"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.90"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "90"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10693,4 +10693,22 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   assert.strictEqual(res.wantStatus, "just_synced", "Wantlist status transitions to just_synced (green dot)");
   assert.strictEqual(res.condErr, "Record is not in your Discogs collection", "callDiscogsApi surfaces real JSON 404 error message instead of Unsupported Discogs action");
   assert.ok(!html.includes('id="recent-configure-depth-btn"'), "Settings button removed from Recent view");
+  assert.ok(html.includes('id="shelf-panel" class="space-y-3"') && html.includes('id="wantlist-panel" class="space-y-3"'), "Shelf and Wantlist share identical space-y-3 panel structure");
+  assert.ok(html.includes("const OPEN_TRAVEL = 96") && html.includes("cubic-bezier(0.22, 1.32, 0.36, 1)"), "Swipe-left uses wider 96px travel and spring overshoot physics");
+
+  // Verify removing a local Wantlist or Shelf item does NOT call Discogs until explicit sync
+  const callsBeforeRemove = calls.length;
+  const rmRes = await evalInApp(`(() => {
+    toggleWantlist("discogs-55555", { silent: true });
+    toggleCrate("discogs-99999");
+    return {
+      wantStatus: state.discogsWantlistSyncStatus,
+      shelfStatus: state.discogsShelfSyncStatus,
+      pendingWantRemovals: [...state.pendingWantlistDiscogsRemovals]
+    };
+  })()`);
+  assert.strictEqual(calls.length, callsBeforeRemove, "Local Shelf and Wantlist removals make zero Discogs API calls before explicit Sync");
+  assert.strictEqual(rmRes.wantStatus, "out_of_sync", "Local Wantlist removal marks Wantlist out of sync");
+  assert.strictEqual(rmRes.shelfStatus, "out_of_sync", "Local Shelf removal marks Shelf out of sync");
+  assert.ok(rmRes.pendingWantRemovals.includes("55555"), "Local Wantlist removal queues releaseId for next explicit Sync");
 });
