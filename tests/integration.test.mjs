@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.90", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.90-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.91", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.91-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.90"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.91"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.90"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "90"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.91"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "91"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10711,4 +10711,10 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   assert.strictEqual(rmRes.wantStatus, "out_of_sync", "Local Wantlist removal marks Wantlist out of sync");
   assert.strictEqual(rmRes.shelfStatus, "out_of_sync", "Local Shelf removal marks Shelf out of sync");
   assert.ok(rmRes.pendingWantRemovals.includes("55555"), "Local Wantlist removal queues releaseId for next explicit Sync");
+
+  // Verify state-aware swipe-right actions omit already-present states across all 4 lists
+  assert.ok(html.includes('data-swipe-right-action="move-to-shelf"') && html.includes('!state.crateIds.includes(a.id)'), "Wantlist swipe-right omits To Shelf when already on Shelf");
+  assert.ok(html.includes('data-swipe-right-action="add-shelf"') && html.includes('data-swipe-right-action="add-wantlist"'), "Recent swipe-right offers + Shelf / + Wantlist only for missing lists");
+  assert.ok(html.includes('data-swipe-right-action="transfer"') && html.includes('!getActiveTransferForAlbum(album.id)'), "Shelf swipe-right omits Transfer when an active transfer already exists");
+  assert.ok(html.includes('data-swipe-right-action="accept-transfer"') && html.includes('data-swipe-right-travel="${canRespond ? 96 : 0}"'), "Transfers swipe-right offers Accept only when canRespond is true");
 });

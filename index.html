@@ -2428,7 +2428,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.90";
+    const APP_VERSION = "0.1.91";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2477,6 +2477,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.91",
+        date: "2026-12-29",
+        notes: [
+          "Added springy state-aware swipe-right actions across Shelf, Wantlist, Recent, and Transfers.",
+          "Swipe-right only offers applicable actions: Wantlist -> To Shelf (hidden if already on Shelf), Recent -> + Shelf / + Wantlist (omits whichever list already has it), Shelf -> Share & Transfer (omits Transfer if an active transfer exists), and Transfers -> Accept (only for pending incoming offers/requests)."
+        ]
+      },
       {
         version: "0.1.90",
         date: "2026-12-29",
@@ -19070,7 +19078,19 @@
         return `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold ${cls}"><i data-lucide="arrow-left-right" class="w-2.5 h-2.5 shrink-0"></i><span>${label}</span></span>`;
       })();
       return `
-        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}">
+        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}" data-swipe-right-travel="${!getActiveTransferForAlbum(album.id) ? 160 : 96}">
+          <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
+            <button type="button" data-swipe-right-action="share" data-swipe-right-id="${album.id}" aria-label="Share ${escapeHtml(album.title)}" class="eg-swipe-right-btn ${!getActiveTransferForAlbum(album.id) ? 'w-20' : 'w-24'} bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+              <i data-lucide="share-2" class="w-4 h-4"></i>
+              <span>Share</span>
+            </button>
+            ${!getActiveTransferForAlbum(album.id) ? `
+            <button type="button" data-swipe-right-action="transfer" data-swipe-right-id="${album.id}" aria-label="Transfer ${escapeHtml(album.title)}" class="eg-swipe-right-btn w-20 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-zinc-950 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+              <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+              <span>Transfer</span>
+            </button>
+            ` : ''}
+          </div>
           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
             <button type="button" data-swipe-remove-list="shelf" data-swipe-remove-id="${album.id}" aria-label="Remove ${escapeHtml(album.title)} from shelf" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -19669,7 +19689,23 @@
                       const isSelR = (state.selectedRecentIds || []).includes(item.id);
                       const seenStr = item.viewedAt ? new Date(item.viewedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
                       return `
-                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="recent" data-swipe-id="${escapeHtml(item.id)}">
+                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="recent" data-swipe-id="${escapeHtml(item.id)}" data-swipe-right-travel="${(!inShelf && !inWant) ? 160 : ((!inShelf || !inWant) ? 96 : 0)}">
+                          ${(!inShelf || !inWant) ? `
+                          <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
+                            ${!inShelf ? `
+                            <button type="button" data-swipe-right-action="add-shelf" data-swipe-right-id="${escapeHtml(item.id)}" aria-label="Add ${escapeHtml(item.title || '')} to Shelf" class="eg-swipe-right-btn ${!inWant ? 'w-20' : 'w-24'} bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                              <i data-lucide="library" class="w-4 h-4"></i>
+                              <span>+ Shelf</span>
+                            </button>
+                            ` : ''}
+                            ${!inWant ? `
+                            <button type="button" data-swipe-right-action="add-wantlist" data-swipe-right-id="${escapeHtml(item.id)}" aria-label="Add ${escapeHtml(item.title || '')} to Wantlist" class="eg-swipe-right-btn ${!inShelf ? 'w-20' : 'w-24'} bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-zinc-950 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                              <i data-lucide="bookmark" class="w-4 h-4"></i>
+                              <span>+ Wantlist</span>
+                            </button>
+                            ` : ''}
+                          </div>
+                          ` : ''}
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
                             <button type="button" data-swipe-remove-list="recent" data-swipe-remove-id="${escapeHtml(item.id)}" aria-label="Remove from Recent" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                               <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -19868,7 +19904,15 @@
                       const spottedDate = m.addedAt ? new Date(m.addedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
                       const metaBitsW = [a.label, a.year].filter(Boolean).join(" · ");
                       return `
-                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="wantlist" data-swipe-id="${a.id}">
+                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="wantlist" data-swipe-id="${a.id}" data-swipe-right-travel="${!state.crateIds.includes(a.id) ? 96 : 0}">
+                          ${!state.crateIds.includes(a.id) ? `
+                          <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
+                            <button type="button" data-swipe-right-action="move-to-shelf" data-swipe-right-id="${a.id}" aria-label="Move ${escapeHtml(a.title || '')} to Shelf" class="eg-swipe-right-btn w-24 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                              <i data-lucide="library" class="w-4 h-4"></i>
+                              <span>To Shelf</span>
+                            </button>
+                          </div>
+                          ` : ''}
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
                             <button type="button" data-swipe-remove-list="wantlist" data-swipe-remove-id="${a.id}" aria-label="Remove from Wantlist" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                               <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -21153,7 +21197,15 @@
                           ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
                           : (tr.status === "pending" ? "bg-zinc-800 text-zinc-200 border-zinc-700" : "bg-rose-500/15 text-rose-300 border-rose-500/30"));
                     return `
-                      <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="transfers" data-swipe-id="${escapeHtml(tr.id)}">
+                      <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="transfers" data-swipe-id="${escapeHtml(tr.id)}" data-swipe-right-travel="${canRespond ? 96 : 0}">
+                        ${canRespond ? `
+                        <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
+                          <button type="button" data-swipe-right-action="accept-transfer" data-swipe-right-id="${escapeHtml(tr.id)}" aria-label="Accept transfer" class="eg-swipe-right-btn w-24 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                            <i data-lucide="check" class="w-4 h-4"></i>
+                            <span>Accept</span>
+                          </button>
+                        </div>
+                        ` : ''}
                         <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
                           <button type="button" data-swipe-remove-list="transfers" data-swipe-remove-id="${escapeHtml(tr.id)}" aria-label="Remove transfer" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
                             <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -25150,10 +25202,70 @@
         });
       }
 
+      document.querySelectorAll(".eg-swipe-right-btn").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const action = btn.dataset.swipeRightAction;
+          const id = btn.dataset.swipeRightId;
+          const row = btn.closest(".eg-swipe-row");
+          if (row) {
+            row.dataset.swipeOpen = "";
+            const card = row.querySelector(".eg-swipe-card");
+            if (card) card.style.transform = "translateX(0px)";
+          }
+          if (!action || !id) return;
+          const ensureRecentHydrated = (rid) => {
+            if (ALBUMS[rid]) return true;
+            const entry = (state.recentHistory || []).find(h => h && h.id === rid);
+            if (!entry) return false;
+            const stub = {
+              id: entry.id,
+              title: entry.title || "Untitled",
+              artist: entry.artist || "Unknown Artist",
+              year: entry.year || "",
+              label: entry.label || "",
+              catalogNo: entry.catalogNo || "—",
+              genre: entry.genre || "Vinyl",
+              cover: entry.cover || VINYL_FALLBACK_SVG,
+              tagline: "Viewed Record",
+              story: [],
+              sessionFacts: [],
+              personnel: [],
+              tracks: [],
+              bestPressings: [],
+              ratings: { historic: { score: 8.5, note: "" }, audiophile: { score: 8.5, note: "" } },
+              pressing: { editionName: entry.label || "Vinyl LP", runoutSample: entry.catalogNo || "—", catalog: entry.catalogNo || "—", country: "—", plants: entry.label || "—", hallmarks: [], marketRange: "Tap Marketplace for live pricing", versionsCount: "" },
+              discogs: entry.discogsReleaseId ? { releaseId: entry.discogsReleaseId, releaseUrl: `https://www.discogs.com/release/${entry.discogsReleaseId}` } : {},
+              discogsReleaseId: entry.discogsReleaseId || "",
+              storyLoaded: false
+            };
+            ALBUMS[rid] = stub;
+            state.importedAlbums[rid] = stub;
+            return true;
+          };
+          if (action === "move-to-shelf") {
+            if (!state.crateIds.includes(id)) moveWantlistToShelf(id);
+          } else if (action === "add-shelf") {
+            if (!state.crateIds.includes(id) && ensureRecentHydrated(id)) toggleCrate(id);
+          } else if (action === "add-wantlist") {
+            if (!isInWantlist(id) && ensureRecentHydrated(id)) toggleWantlist(id, { forceAdd: true });
+          } else if (action === "share") {
+            if (typeof openShareAlbumModal === "function") openShareAlbumModal(id);
+          } else if (action === "transfer") {
+            if (!getActiveTransferForAlbum(id) && typeof openTransferModal === "function") {
+              openTransferModal({ type: "offer", albumId: id });
+            }
+          } else if (action === "accept-transfer") {
+            if (typeof respondToTransfer === "function") respondToTransfer(id, "accept");
+          }
+        });
+      });
+
       document.querySelectorAll(".eg-swipe-row").forEach(row => {
         const card = row.querySelector(".eg-swipe-card");
         if (!card) return;
         const OPEN_TRAVEL = 96;
+        const RIGHT_TRAVEL = Math.max(0, Number(row.dataset.swipeRightTravel) || 0);
         const MAX_OVER_TRAVEL = 48;
         const SPRING_TRANSITION = "transform 340ms cubic-bezier(0.22, 1.32, 0.36, 1)";
         let sx = 0, sy = 0, baseX = 0, lastX = 0, prevClientX = 0, prevTs = 0, vx = 0, locked = null;
@@ -25164,7 +25276,8 @@
           prevClientX = sx;
           prevTs = Date.now();
           vx = 0;
-          baseX = row.dataset.swipeOpen === "1" ? -OPEN_TRAVEL : 0;
+          const openDir = row.dataset.swipeOpen || "";
+          baseX = openDir === "left" ? -OPEN_TRAVEL : (openDir === "right" ? RIGHT_TRAVEL : 0);
           lastX = baseX;
           locked = null;
         }, { passive: true });
@@ -25189,8 +25302,9 @@
             if (raw < -OPEN_TRAVEL) {
               const excess = -OPEN_TRAVEL - raw;
               tx = -OPEN_TRAVEL - Math.min(MAX_OVER_TRAVEL, excess * 0.42);
-            } else if (raw > 0) {
-              tx = Math.min(18, raw * 0.25);
+            } else if (raw > RIGHT_TRAVEL) {
+              const excess = raw - RIGHT_TRAVEL;
+              tx = RIGHT_TRAVEL + Math.min(RIGHT_TRAVEL > 0 ? MAX_OVER_TRAVEL : 18, excess * (RIGHT_TRAVEL > 0 ? 0.42 : 0.25));
             }
             lastX = tx;
             card.style.transition = "none";
@@ -25199,13 +25313,20 @@
         }, { passive: true });
         const finishSwipe = () => {
           if (locked !== "h") return;
-          const flickOpen = vx < -0.35 && lastX < -16;
-          const flickClose = vx > 0.35 && lastX > -OPEN_TRAVEL + 12;
-          const open = flickOpen || (!flickClose && lastX < -(OPEN_TRAVEL * 0.42));
-          if (open) {
-            document.querySelectorAll('.eg-swipe-row[data-swipe-open="1"]').forEach(other => {
+          let targetDir = "";
+          if (lastX < 0) {
+            const flickLeft = vx < -0.35 && lastX < -16;
+            const flickCloseLeft = vx > 0.35 && lastX > -OPEN_TRAVEL + 12;
+            if (flickLeft || (!flickCloseLeft && lastX < -(OPEN_TRAVEL * 0.42))) targetDir = "left";
+          } else if (RIGHT_TRAVEL > 0 && lastX > 0) {
+            const flickRight = vx > 0.35 && lastX > 16;
+            const flickCloseRight = vx < -0.35 && lastX < RIGHT_TRAVEL - 12;
+            if (flickRight || (!flickCloseRight && lastX > (RIGHT_TRAVEL * 0.42))) targetDir = "right";
+          }
+          if (targetDir) {
+            document.querySelectorAll('.eg-swipe-row[data-swipe-open="left"], .eg-swipe-row[data-swipe-open="right"]').forEach(other => {
               if (other !== row) {
-                other.dataset.swipeOpen = "0";
+                other.dataset.swipeOpen = "";
                 const oc = other.querySelector(".eg-swipe-card");
                 if (oc) {
                   oc.style.transition = SPRING_TRANSITION;
@@ -25214,9 +25335,11 @@
               }
             });
           }
-          row.dataset.swipeOpen = open ? "1" : "0";
+          row.dataset.swipeOpen = targetDir;
           card.style.transition = SPRING_TRANSITION;
-          card.style.transform = open ? `translateX(-${OPEN_TRAVEL}px)` : "translateX(0px)";
+          card.style.transform = targetDir === "left"
+            ? `translateX(-${OPEN_TRAVEL}px)`
+            : (targetDir === "right" ? `translateX(${RIGHT_TRAVEL}px)` : "translateX(0px)");
           locked = null;
         };
         row.addEventListener("touchend", finishSwipe, { passive: true });
