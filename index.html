@@ -2371,7 +2371,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.83";
+    const APP_VERSION = "0.1.84";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2420,6 +2420,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.84",
+        date: "2026-12-29",
+        notes: [
+          "Visually separated the List / 3D View toggle from Filter and Sort across Shelf, Wantlist, Recent, and Transfers.",
+          "Removed the toolbar Select button: selection checkboxes and a compact Select All are always available in each list, and the Bulk Actions button appears only when 1 or more records are selected.",
+          "Fixed Shelf Filter and Sort buttons appearing highlighted by default when a sort order was saved."
+        ]
+      },
       {
         version: "0.1.83",
         date: "2026-12-29",
@@ -18542,11 +18551,9 @@
           </div>
           <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
             <div class="flex items-center gap-2.5">
-              ${(state.showShelfSelect || state.selectedCrateIds.length > 0) ? `
               <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                 <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
               </button>
-              ` : ''}
               <button type="button" data-open-crate-album="${album.id}" class="open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                 <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                 <div class="min-w-0 flex-1">
@@ -18851,42 +18858,38 @@
       id = "",
       filterBtnId = "toggle-shelf-filters-btn",
       sortBtnId = "toggle-shelf-sort-btn",
-      selectBtnId = "toggle-shelf-select-btn",
       viewAttr = "data-shelf-view",
       viewBtnClass = "shelf-view-mode-btn",
       viewMode = "list",
       filterOpen = false,
       filterActive = false,
       sortOpen = false,
-      sortActive = false,
-      selectOpen = false,
-      selectCount = 0
+      sortActive = false
     } = {}) {
-      const filterLit = Boolean(filterOpen || filterActive);
-      const sortLit = Boolean(sortOpen || sortActive);
-      const selectLit = Boolean(selectOpen || selectCount > 0);
       return `
-        <div ${id ? `id="${id}"` : ''} class="list-action-toolbar grid grid-cols-5 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
-          <button type="button" id="${filterBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${filterLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
-            <i data-lucide="sliders-horizontal" class="w-3 h-3 shrink-0"></i>
-            <span class="truncate">Filter${filterActive && !filterOpen ? ' •' : ''}</span>
-          </button>
-          <button type="button" id="${sortBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${sortLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
-            <i data-lucide="arrow-up-down" class="w-3 h-3 shrink-0"></i>
-            <span class="truncate">Sort${sortActive && !sortOpen ? ' •' : ''}</span>
-          </button>
-          <button type="button" id="${selectBtnId}" class="flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${selectLit ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
-            <i data-lucide="check-square" class="w-3 h-3 shrink-0"></i>
-            <span class="truncate">Select${selectCount > 0 ? ` (${selectCount})` : ''}</span>
-          </button>
-          <button type="button" ${viewAttr}="list" aria-label="List view" class="${viewBtnClass} flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${viewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-            <i data-lucide="list" class="w-3 h-3 shrink-0"></i>
-            <span class="truncate">${t("listView")}</span>
-          </button>
-          <button type="button" ${viewAttr}="crate" aria-label="Crate view" class="${viewBtnClass} flex items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${viewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
-            <i data-lucide="gallery-horizontal" class="w-3 h-3 shrink-0"></i>
-            <span class="truncate">${t("crateView")}</span>
-          </button>
+        <div ${id ? `id="${id}"` : ''} class="list-action-toolbar flex items-center justify-between gap-2">
+          <div class="list-filter-sort-group inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800">
+            <button type="button" id="${filterBtnId}" aria-expanded="${filterOpen ? 'true' : 'false'}" class="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition ${filterOpen ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Filter</span>
+              ${filterActive && !filterOpen ? '<span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-label="Filter active"></span>' : ''}
+            </button>
+            <button type="button" id="${sortBtnId}" aria-expanded="${sortOpen ? 'true' : 'false'}" class="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition ${sortOpen ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:text-white hover:bg-zinc-800/70'}">
+              <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Sort</span>
+              ${sortActive && !sortOpen ? '<span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-label="Sort active"></span>' : ''}
+            </button>
+          </div>
+          <div role="group" aria-label="View mode toggle" class="list-view-toggle-group inline-flex items-center gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 shrink-0">
+            <button type="button" ${viewAttr}="list" aria-label="List view" aria-pressed="${viewMode !== 'crate' ? 'true' : 'false'}" class="${viewBtnClass} inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${viewMode !== 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="list" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${t("listView")}</span>
+            </button>
+            <button type="button" ${viewAttr}="crate" aria-label="3D view" aria-pressed="${viewMode === 'crate' ? 'true' : 'false'}" class="${viewBtnClass} inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${viewMode === 'crate' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+              <i data-lucide="gallery-horizontal" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${t("crateView")}</span>
+            </button>
+          </div>
         </div>
       `;
     }
@@ -18939,10 +18942,7 @@
         state.activeCrateFilter !== "all" ||
         state.crateGenreFilter !== "all" ||
         state.crateLabelFilter !== "all" ||
-        state.crateDiscogsFilter !== "all" ||
-        state.crateGroupBy !== "none" ||
-        state.crateSortBy !== "added" ||
-        state.crateSortDir !== "asc"
+        state.crateDiscogsFilter !== "all"
       );
 
       const renderShelfListHtml = () => {
@@ -19116,23 +19116,26 @@
                     const selRecent = recentVisIds.filter(id => (state.selectedRecentIds || []).includes(id));
                     const allRecentSel = recentVisIds.length > 0 && selRecent.length === recentVisIds.length;
                     const recentTargets = selRecent.length > 0 ? selRecent : recentVisIds;
-                    const recentSelectOpen = Boolean(state.showShelfSelect || state.showRecentBulkEdit || selRecent.length > 0);
-                    if (!recentSelectOpen) return '';
                     return `
-                  <div id="recent-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <button type="button" id="recent-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
-                        <i data-lucide="${allRecentSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allRecentSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                        <span>${allRecentSel ? 'Clear Selection' : `Select All (${recentVisIds.length})`}</span>
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                      <button type="button" id="recent-select-all-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white transition">
+                        <i data-lucide="${allRecentSel ? 'check-square' : 'square'}" class="w-3.5 h-3.5 ${allRecentSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
+                        <span>${allRecentSel ? 'Clear' : 'Select All'}</span>
                       </button>
-                      <span class="text-[11px] font-semibold text-amber-300">${selRecent.length > 0 ? `${selRecent.length} selected` : 'Pick records'}</span>
+                      ${selRecent.length > 0 ? `
+                        <button type="button" id="toggle-recent-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.showRecentBulkEdit ? 'bg-amber-400 border-amber-400 text-zinc-950' : 'bg-amber-400/15 border-amber-400/50 text-amber-300 hover:bg-amber-400/25'}">
+                          <i data-lucide="layers" class="w-3 h-3"></i>
+                          <span>Bulk (${selRecent.length})</span>
+                        </button>
+                      ` : ''}
                     </div>
-                    ${(selRecent.length > 0 || state.showRecentBulkEdit) ? `
-                      <div id="recent-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex flex-wrap items-center gap-1.5">
+                    ${selRecent.length > 0 && state.showRecentBulkEdit ? `
+                      <div id="recent-bulk-edit-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-wrap items-center gap-1.5">
                         <button type="button" id="bulk-recent-to-wantlist-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add to Wantlist (${recentTargets.length})</button>
                         <button type="button" id="bulk-remove-recent-btn" class="ml-auto px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${recentTargets.length})</button>
                       </div>
-                    ` : `<p class="text-[11px] text-zinc-400">Select one or more records to add to Wantlist or remove.</p>`}
+                    ` : ''}
                   </div>`;
                   })()}
                   ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(recentItems.map(it => ALBUMS[it.id] || it)) : `
@@ -19151,11 +19154,9 @@
                             </button>
                           </div>
                           <div class="eg-swipe-card recent-history-card relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
-                            ${(state.showShelfSelect || (state.selectedRecentIds || []).length > 0) ? `
                             <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelR ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelR ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
-                            ` : ''}
                             <button type="button" data-open-recent-album="${escapeHtml(item.id)}" class="open-recent-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                               <img src="${item.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(item.title || '')}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10" />
                               <div class="min-w-0 flex-1">
@@ -19300,23 +19301,26 @@
                     const selWant = filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id));
                     const allWantSel = filteredIds.length > 0 && selWant.length === filteredIds.length;
                     const wantTargets = selWant.length > 0 ? selWant : filteredIds;
-                    const wantSelectOpen = Boolean(state.showShelfSelect || state.showWantlistBulkEdit || selWant.length > 0);
-                    if (!wantSelectOpen) return '';
                     return `
-                  <div id="wantlist-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <button type="button" id="wantlist-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
-                        <i data-lucide="${allWantSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allWantSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                        <span>${allWantSel ? 'Clear Selection' : `Select All (${filteredIds.length})`}</span>
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                      <button type="button" id="wantlist-select-all-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white transition">
+                        <i data-lucide="${allWantSel ? 'check-square' : 'square'}" class="w-3.5 h-3.5 ${allWantSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
+                        <span>${allWantSel ? 'Clear' : 'Select All'}</span>
                       </button>
-                      <span class="text-[11px] font-semibold text-amber-300">${selWant.length > 0 ? `${selWant.length} selected` : 'Pick records'}</span>
+                      ${selWant.length > 0 ? `
+                        <button type="button" id="toggle-wantlist-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.showWantlistBulkEdit ? 'bg-amber-400 border-amber-400 text-zinc-950' : 'bg-amber-400/15 border-amber-400/50 text-amber-300 hover:bg-amber-400/25'}">
+                          <i data-lucide="layers" class="w-3 h-3"></i>
+                          <span>Bulk (${selWant.length})</span>
+                        </button>
+                      ` : ''}
                     </div>
-                    ${(selWant.length > 0 || state.showWantlistBulkEdit) ? `
-                      <div id="wantlist-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex flex-wrap items-center gap-1.5">
+                    ${selWant.length > 0 && state.showWantlistBulkEdit ? `
+                      <div id="wantlist-bulk-edit-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-wrap items-center gap-1.5">
                         <button type="button" id="bulk-wantlist-to-shelf-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add to Shelf (${wantTargets.length})</button>
                         <button type="button" id="bulk-remove-wantlist-btn" class="ml-auto px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${wantTargets.length})</button>
                       </div>
-                    ` : `<p class="text-[11px] text-zinc-400">Select one or more records to add to Shelf or remove.</p>`}
+                    ` : ''}
                   </div>`;
                   })()}
                   ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(filteredIds.map(id => ALBUMS[id]).filter(Boolean)) : `
@@ -19338,11 +19342,9 @@
                           </div>
                           <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${isSelW ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
                             <div class="flex items-center gap-2.5">
-                              ${(state.showShelfSelect || (state.selectedWantlistIds || []).length > 0) ? `
                               <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                                 <i data-lucide="${isSelW ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelW ? 'text-amber-400' : 'text-zinc-500'}"></i>
                               </button>
-                              ` : ''}
                               <button type="button" data-open-wantlist-album="${a.id}" class="open-wantlist-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                                 <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(a.title || '')}" class="w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                                 <div class="min-w-0 flex-1">
@@ -19688,88 +19690,90 @@
               </button>
             </div>
           ` : `
-            <!-- Shelf Utility Row & Select/Bulk Actions Panel -->
-            <div class="mb-3 flex items-center justify-between gap-2 px-1">
-              <button type="button" id="shelf-crates-count-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 transition">
-                <i data-lucide="folder" class="w-3 h-3 text-amber-400"></i>
-                <span>${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'}</span>
-              </button>
+            <!-- Shelf Utility Row (Small Select All, Crates, CSV & Conditional Bulk Actions) -->
+            <div class="mb-3 flex items-center justify-between gap-1.5 px-1 flex-wrap">
               <div class="flex items-center gap-1.5">
-                <button type="button" id="export-discogs-csv-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
+                <button type="button" id="crate-select-all-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white transition">
+                  <i data-lucide="${allSelected ? 'check-square' : 'square'}" class="w-3.5 h-3.5 ${allSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
+                  <span>${allSelected ? 'Clear' : 'Select All'}</span>
+                </button>
+                ${selectedVisible.length > 0 ? `
+                  <button type="button" id="toggle-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.showBulkEditPanel ? 'bg-amber-400 border-amber-400 text-zinc-950' : 'bg-amber-400/15 border-amber-400/50 text-amber-300 hover:bg-amber-400/25'}">
+                    <i data-lucide="layers" class="w-3 h-3"></i>
+                    <span>Bulk (${selectedVisible.length})</span>
+                  </button>
+                ` : `
+                  <button type="button" id="shelf-crates-count-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 transition">
+                    <i data-lucide="folder" class="w-3 h-3 text-amber-400"></i>
+                    <span>${state.crates.length} ${state.crates.length === 1 ? 'crate' : 'crates'}</span>
+                  </button>
+                `}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="export-discogs-csv-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
                   <i data-lucide="download" class="w-3 h-3 text-amber-400 shrink-0"></i>
                   <span>${selectedVisible.length > 0 ? `CSV (${selectedVisible.length})` : 'Export CSV'}</span>
                 </button>
-                <button type="button" id="import-shelf-csv-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
+                <button type="button" id="import-shelf-csv-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-[10.5px] font-medium transition">
                   <i data-lucide="upload" class="w-3 h-3 text-amber-400 shrink-0"></i>
                   <span>Import CSV</span>
                 </button>
               </div>
             </div>
-            ${(state.showShelfSelect || state.showBulkEditPanel || selectedVisible.length > 0) ? `
-            <div id="shelf-select-panel" class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <button type="button" id="crate-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
-                  <i data-lucide="${allSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${allSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                  <span>${allSelected ? t("clearSelection") : `${t("selectAll")} (${visibleIds.length})`}</span>
-                </button>
-                <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length > 0 ? `${selectedVisible.length} selected` : 'Pick records'}</span>
-              </div>
-              ${(selectedVisible.length > 0 || state.showBulkEditPanel) ? `
-                <div id="shelf-bulk-edit-panel" class="pt-2.5 border-t border-zinc-800 space-y-2.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length > 1 ? 'Bulk Actions' : 'Actions'} (${bulkTargetIds.length} ${selectedVisible.length > 0 ? 'selected' : 'visible'})</span>
-                    <span class="text-[10px] text-zinc-400">Blank fields stay unchanged</span>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
-                      <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
-                      <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (unsyncedCount === 0 ? 'All Already in Discogs ✓' : (selectedVisible.length > 0 ? `Add ${unsyncedCount} Unsynced to Discogs` : `Add ${unsyncedCount} New to Discogs`))}</span>
-                    </button>
-                    <button type="button" id="bulk-shelf-transfer-btn" class="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
-                      <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-amber-400"></i>
-                      <span>Transfer (${bulkTargetIds.length})</span>
-                    </button>
-                  </div>
-                  <div class="grid grid-cols-2 gap-1.5">
-                    <select id="bulk-edit-crate-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
-                      <option value="__keep__" ${state.bulkEditCrate === '__keep__' ? 'selected' : ''}>Crate: Unchanged</option>
-                      <option value="__auto__" ${state.bulkEditCrate === '__auto__' ? 'selected' : ''}>Auto-Assign by Genre</option>
-                      <option value="" ${state.bulkEditCrate === '' ? 'selected' : ''}>Uncrated</option>
-                      ${state.crates.map(c => `<option value="${c.id}" ${state.bulkEditCrate === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
-                    </select>
-                    <select id="bulk-edit-rating-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
-                      <option value="__keep__" ${state.bulkEditRating === '__keep__' ? 'selected' : ''}>Rating: Unchanged</option>
-                      <option value="0" ${state.bulkEditRating === '0' ? 'selected' : ''}>Clear Rating</option>
-                      <option value="5" ${state.bulkEditRating === '5' ? 'selected' : ''}>5 / 5</option>
-                      <option value="4" ${state.bulkEditRating === '4' ? 'selected' : ''}>4 / 5</option>
-                      <option value="3" ${state.bulkEditRating === '3' ? 'selected' : ''}>3 / 5</option>
-                      <option value="2" ${state.bulkEditRating === '2' ? 'selected' : ''}>2 / 5</option>
-                      <option value="1" ${state.bulkEditRating === '1' ? 'selected' : ''}>1 / 5</option>
-                    </select>
-                    <select id="bulk-edit-media-cond-select" aria-label="Bulk media condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
-                      <option value="__keep__" ${state.bulkEditMediaCond === '__keep__' ? 'selected' : ''}>Media: Unchanged</option>
-                      ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: Clear'}</option>`).join('')}
-                    </select>
-                    <select id="bulk-edit-sleeve-cond-select" aria-label="Bulk sleeve condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
-                      <option value="__keep__" ${state.bulkEditSleeveCond === '__keep__' ? 'selected' : ''}>Sleeve: Unchanged</option>
-                      ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditSleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: Clear'}</option>`).join('')}
-                    </select>
-                    <input id="bulk-edit-genre-input" type="text" value="${(state.bulkEditGenre || '').replace(/"/g, '&quot;')}" placeholder="Set Genre…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                    <input id="bulk-edit-label-input" type="text" value="${(state.bulkEditLabel || '').replace(/"/g, '&quot;')}" placeholder="Set Label…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                    <input id="bulk-edit-year-input" type="text" value="${(state.bulkEditYear || '').replace(/"/g, '&quot;')}" placeholder="Set Year…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                    <input id="bulk-edit-country-input" type="text" value="${(state.bulkEditCountry || '').replace(/"/g, '&quot;')}" placeholder="Set Country…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  </div>
-                  <div class="flex items-center gap-1.5 pt-1">
-                    <button type="button" id="apply-bulk-edit-btn" class="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
-                      Apply to ${bulkTargetIds.length}
-                    </button>
-                    <button type="button" id="bulk-remove-shelf-btn" class="py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-xs font-semibold transition">
-                      Remove (${bulkTargetIds.length})
-                    </button>
-                  </div>
+            ${selectedVisible.length > 0 && state.showBulkEditPanel ? `
+              <div id="shelf-bulk-edit-panel" class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-amber-300">${selectedVisible.length > 1 ? 'Bulk Actions' : 'Actions'} (${bulkTargetIds.length} selected)</span>
+                  <span class="text-[10px] text-zinc-400">Blank fields stay unchanged</span>
                 </div>
-              ` : `<p class="text-[11px] text-zinc-400">Select one or more records to sync to Discogs, transfer, edit crate/condition, or remove.</p>`}
-            </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="bulk-add-discogs-btn" ${state.discogsBusy || unsyncedCount === 0 ? 'disabled' : ''} class="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${unsyncedCount === 0 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-not-allowed opacity-85' : 'bg-amber-400 hover:bg-amber-300 text-zinc-950'} ${state.discogsBusy ? 'opacity-70 cursor-wait' : ''}">
+                    <i data-lucide="${state.discogsBusy ? 'loader-2' : (unsyncedCount === 0 ? 'check-circle-2' : 'layers')}" class="w-3.5 h-3.5 shrink-0 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                    <span class="truncate">${state.discogsBusy ? (state.discogsBusyText || 'Syncing…') : (unsyncedCount === 0 ? 'All Already in Discogs ✓' : `Add ${unsyncedCount} Unsynced to Discogs`)}</span>
+                  </button>
+                  <button type="button" id="bulk-shelf-transfer-btn" class="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
+                    <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>Transfer (${bulkTargetIds.length})</span>
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <select id="bulk-edit-crate-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="__keep__" ${state.bulkEditCrate === '__keep__' ? 'selected' : ''}>Crate: Unchanged</option>
+                    <option value="__auto__" ${state.bulkEditCrate === '__auto__' ? 'selected' : ''}>Auto-Assign by Genre</option>
+                    <option value="" ${state.bulkEditCrate === '' ? 'selected' : ''}>Uncrated</option>
+                    ${state.crates.map(c => `<option value="${c.id}" ${state.bulkEditCrate === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+                  </select>
+                  <select id="bulk-edit-rating-select" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="__keep__" ${state.bulkEditRating === '__keep__' ? 'selected' : ''}>Rating: Unchanged</option>
+                    <option value="0" ${state.bulkEditRating === '0' ? 'selected' : ''}>Clear Rating</option>
+                    <option value="5" ${state.bulkEditRating === '5' ? 'selected' : ''}>5 / 5</option>
+                    <option value="4" ${state.bulkEditRating === '4' ? 'selected' : ''}>4 / 5</option>
+                    <option value="3" ${state.bulkEditRating === '3' ? 'selected' : ''}>3 / 5</option>
+                    <option value="2" ${state.bulkEditRating === '2' ? 'selected' : ''}>2 / 5</option>
+                    <option value="1" ${state.bulkEditRating === '1' ? 'selected' : ''}>1 / 5</option>
+                  </select>
+                  <select id="bulk-edit-media-cond-select" aria-label="Bulk media condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="__keep__" ${state.bulkEditMediaCond === '__keep__' ? 'selected' : ''}>Media: Unchanged</option>
+                    ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: Clear'}</option>`).join('')}
+                  </select>
+                  <select id="bulk-edit-sleeve-cond-select" aria-label="Bulk sleeve condition" class="crate-select px-2 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-zinc-100 focus:outline-none focus:border-amber-400">
+                    <option value="__keep__" ${state.bulkEditSleeveCond === '__keep__' ? 'selected' : ''}>Sleeve: Unchanged</option>
+                    ${["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"].map(opt => `<option value="${opt}" ${state.bulkEditSleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: Clear'}</option>`).join('')}
+                  </select>
+                  <input id="bulk-edit-genre-input" type="text" value="${(state.bulkEditGenre || '').replace(/"/g, '&quot;')}" placeholder="Set Genre…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <input id="bulk-edit-label-input" type="text" value="${(state.bulkEditLabel || '').replace(/"/g, '&quot;')}" placeholder="Set Label…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <input id="bulk-edit-year-input" type="text" value="${(state.bulkEditYear || '').replace(/"/g, '&quot;')}" placeholder="Set Year…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                  <input id="bulk-edit-country-input" type="text" value="${(state.bulkEditCountry || '').replace(/"/g, '&quot;')}" placeholder="Set Country…" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-700 text-[11px] text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                </div>
+                <div class="flex items-center gap-1.5 pt-1">
+                  <button type="button" id="apply-bulk-edit-btn" class="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                    Apply to ${bulkTargetIds.length}
+                  </button>
+                  <button type="button" id="bulk-remove-shelf-btn" class="py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-xs font-semibold transition">
+                    Remove (${bulkTargetIds.length})
+                  </button>
+                </div>
+              </div>
             ` : ''}
 
             ${state.crateViewMode === 'crate' ? '' : renderShelfListHtml()}
@@ -20579,22 +20583,25 @@
                       </div>
                     </div>
                   ` : ''}
-                  ${(state.showTransferSelect || state.showTransferBulkEdit || selTr.length > 0) ? `
-                  <div id="transfer-select-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <button type="button" id="transfer-select-all-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition">
-                        <i data-lucide="${allTrSel ? 'check-square' : 'square'}" class="w-4 h-4 ${allTrSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                        <span>${allTrSel ? 'Clear Selection' : `Select All (${visTrIds.length})`}</span>
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                      <button type="button" id="transfer-select-all-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white transition">
+                        <i data-lucide="${allTrSel ? 'check-square' : 'square'}" class="w-3.5 h-3.5 ${allTrSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
+                        <span>${allTrSel ? 'Clear' : 'Select All'}</span>
                       </button>
-                      <span class="text-[11px] font-semibold text-amber-300">${selTr.length > 0 ? `${selTr.length} selected` : 'Pick transfers'}</span>
+                      ${selTr.length > 0 ? `
+                        <button type="button" id="toggle-transfer-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.showTransferBulkEdit ? 'bg-amber-400 border-amber-400 text-zinc-950' : 'bg-amber-400/15 border-amber-400/50 text-amber-300 hover:bg-amber-400/25'}">
+                          <i data-lucide="layers" class="w-3 h-3"></i>
+                          <span>Bulk (${selTr.length})</span>
+                        </button>
+                      ` : ''}
                     </div>
-                    ${(selTr.length > 0 || state.showTransferBulkEdit) ? `
-                      <div id="transfer-bulk-edit-panel" class="pt-2 border-t border-zinc-800 flex items-center justify-end gap-1.5">
+                    ${selTr.length > 0 && state.showTransferBulkEdit ? `
+                      <div id="transfer-bulk-edit-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center justify-end gap-1.5">
                         <button type="button" id="bulk-remove-transfers-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove Selected (${trTargets.length})</button>
                       </div>
-                    ` : `<p class="text-[11px] text-zinc-400">Select one or more transfers to remove.</p>`}
+                    ` : ''}
                   </div>
-                  ` : ''}
                   ${state.transferViewMode === 'crate' ? renderCrateFlowHtml(trAlbumsFor3d) : filteredTransfers.map(tr => {
                     const snap = tr.albumSnapshot || {};
                     const isSelT = (state.selectedTransferIds || []).includes(tr.id);
@@ -20619,11 +20626,9 @@
                         </div>
                         <div data-transfer-card="${escapeHtml(tr.id)}" class="eg-swipe-card relative z-10 p-3.5 rounded-2xl border space-y-2.5 transition-transform duration-150 ease-out ${isSelT ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
                           <div class="flex items-center justify-between gap-2">
-                            ${(state.showTransferSelect || (state.selectedTransferIds || []).length > 0) ? `
                             <button type="button" data-toggle-transfer-select="${escapeHtml(tr.id)}" aria-label="Select transfer" class="select-transfer-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelT ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelT ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
-                            ` : ''}
                             <button type="button" data-open-transfer-album="${escapeHtml(tr.id)}" class="open-transfer-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
                               <img src="${snap.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(snap.title || 'Record')}" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-zinc-800" />
                               <div class="min-w-0 flex-1">

@@ -5990,9 +5990,9 @@ test("81. Add to Discogs button disables when all items are synced and strictly 
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   evalInApp(`
     state.activeTab = "crate";
-    state.showShelfSelect = true;
     state.showBulkEditPanel = true;
     state.crateIds = ["kind-of-blue", "rumours"];
+    state.selectedCrateIds = ["kind-of-blue", "rumours"];
     state.discogsCollectionIds = ["kind-of-blue", "rumours"];
     render();
   `);
@@ -6006,7 +6006,7 @@ test("81. Add to Discogs button disables when all items are synced and strictly 
     render();
   `);
   const mixedHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(mixedHtml.includes("Add 1 New to Discogs"), "Counts only unsynced items on #bulk-add-discogs-btn");
+  assert.ok(mixedHtml.includes("Add 1 Unsynced to Discogs"), "Counts only unsynced items on #bulk-add-discogs-btn");
   assert.ok(!/id="bulk-add-discogs-btn"\s+disabled/.test(mixedHtml), "Enables #bulk-add-discogs-btn when unsynced items exist");
 });
 
@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.83", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.83-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.84", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.84-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.83"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.84"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.83"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "83"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.84"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "84"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9955,35 +9955,35 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
 
   const wantHtml = evalInApp(`(() => {
     state.shelfSection = "wantlist";
-    state.showShelfSelect = true;
     state.wantlistIds = ["kind-of-blue"];
+    state.selectedWantlistIds = ["kind-of-blue"];
     return renderCrateView();
   })()`);
-  assert.ok(wantHtml.includes('id="toggle-shelf-select-btn"'), "Wantlist has Select toolbar button");
   assert.ok(wantHtml.includes('id="wantlist-select-all-btn"'), "Wantlist has Select All");
+  assert.ok(wantHtml.includes('id="toggle-wantlist-bulk-edit-btn"'), "Wantlist shows Bulk button when selected");
   assert.ok(!wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist omits Media condition selector");
   assert.ok(wantHtml.includes('data-share-crate-album="kind-of-blue"'), "Wantlist has Share button");
   assert.ok(wantHtml.includes('data-remove-wantlist="kind-of-blue"') && wantHtml.includes("trash-2"), "Wantlist uses trash icon delete");
 
   const recentHtml = evalInApp(`(() => {
     state.shelfSection = "recent";
-    state.showShelfSelect = true;
     state.recentHistory = [{ id: "kind-of-blue", title: "Kind of Blue", artist: "Miles Davis", viewedAt: Date.now() }];
+    state.selectedRecentIds = ["kind-of-blue"];
     return renderCrateView();
   })()`);
-  assert.ok(recentHtml.includes('id="toggle-shelf-select-btn"'), "Recent has Select toolbar button");
   assert.ok(recentHtml.includes('id="recent-select-all-btn"'), "Recent has Select All");
+  assert.ok(recentHtml.includes('id="toggle-recent-bulk-edit-btn"'), "Recent shows Bulk button when selected");
   assert.ok(recentHtml.includes('data-remove-recent="kind-of-blue"'), "Recent has trash icon delete");
   assert.ok(!recentHtml.includes(">Open</button>"), "Recent removes verbal Open button");
 
   const transfersHtml = evalInApp(`(() => {
     state.socialSection = "transfers";
-    state.showTransferSelect = true;
+    state.selectedTransferIds = ["tr_out_1"];
     return renderSocialView();
   })()`);
   assert.ok(transfersHtml.includes('id="toggle-transfer-filters-btn"'), "Transfers has Filter button");
-  assert.ok(transfersHtml.includes('id="toggle-transfer-select-btn"'), "Transfers has Select toolbar button");
   assert.ok(transfersHtml.includes('id="transfer-select-all-btn"'), "Transfers has Select All");
+  assert.ok(transfersHtml.includes('id="toggle-transfer-bulk-edit-btn"'), "Transfers shows Bulk button when selected");
   assert.ok(transfersHtml.includes('data-transfer-view="crate"'), "Transfers has 3D View toggle");
   assert.ok(transfersHtml.includes('data-swipe-list="transfers"'), "Transfers has swipe-left Remove");
   assert.ok(transfersHtml.includes('data-remove-transfer="tr_out_1"'), "Transfers has trash icon delete");
@@ -10111,7 +10111,7 @@ test("166. v0.1.82 nav bar icons hotfix (#crate-badge null guard) and combined D
   assert.ok(!INDEX_HTML.includes('id="digging-sessions-card"'), "Recent Digging Sessions section is removed");
 });
 
-test("167. v0.1.83 Wantlist origin badges & filters (Scanned, Scanned in Store, From Discogs), no condition/genre in Wantlist, and Shelf library icon", () => {
+test("167. v0.1.84 Wantlist origin badges & filters (Scanned, Scanned in Store, From Discogs), no condition/genre in Wantlist, and Shelf library icon", () => {
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   const res = evalInApp(`(() => {
     state.wantlistIds = [];
@@ -10194,7 +10194,7 @@ test("167. v0.1.83 Wantlist origin badges & filters (Scanned, Scanned in Store, 
   assert.ok(/data-shelf-section="shelf"[^>]*>[\s\S]*?data-lucide="library"/.test(res.allHtml), "Shelf tab uses standing-records library icon");
 });
 
-test("168. v0.1.83 Split Filter and Sort with unified Filter | Sort | List View | 3D View toolbar across Shelf, Wantlist, Recent, and Transfers", () => {
+test("168. v0.1.84 Split Filter and Sort with unified Filter | Sort | List View | 3D View toolbar across Shelf, Wantlist, Recent, and Transfers", () => {
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
   const res = evalInApp(`(() => {
     state.authAccount = { id: "acc-emil", username: "emil", email: "emil@example.com" };
@@ -10258,9 +10258,11 @@ test("168. v0.1.83 Split Filter and Sort with unified Filter | Sort | List View 
     ["Recent", res.recentSortHtml],
     ["Transfers", res.transferSortHtml]
   ]) {
-    assert.ok(html.includes(">Filter"), `${label} has Filter button`);
-    assert.ok(html.includes(">Sort"), `${label} has Sort button`);
-    assert.ok(html.includes(">Select"), `${label} has Select button`);
+    assert.ok(html.includes("list-filter-sort-group"), `${label} groups Filter & Sort separately`);
+    assert.ok(html.includes("list-view-toggle-group"), `${label} visually separates List/3D toggle`);
+    assert.ok(html.includes(">Filter<"), `${label} has Filter button`);
+    assert.ok(html.includes(">Sort<"), `${label} has Sort button`);
+    assert.ok(!html.includes('id="toggle-shelf-select-btn"') && !html.includes('id="toggle-transfer-select-btn"'), `${label} omits toolbar Select button`);
     assert.ok(html.includes(">List View<"), `${label} has List View button`);
     assert.ok(html.includes(">3D View<"), `${label} has 3D View button`);
   }
@@ -10279,7 +10281,7 @@ test("168. v0.1.83 Split Filter and Sort with unified Filter | Sort | List View 
   assert.ok(!res.recentSortHtml.includes('id="recent-clear-history-btn"'), "Recent omits standalone Clear button in favor of Bulk Edit");
 });
 
-test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfer, bulk Condition, and Record View Condition/Crate/Remove controls", async () => {
+test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfer, bulk Condition, and Record View Condition/Crate/Remove controls", async () => {
   const mockTransfers = [];
   const { evalInApp } = createClientHarness({
     seedTestFixtures: true,
@@ -10312,10 +10314,17 @@ test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfe
       { id: "rumours", title: "Rumours", artist: "Fleetwood Mac", year: "1977", viewedAt: nowTs - 1000 }
     ];
 
-    // 1. Shelf Select mode with 2 selected -> Discogs, Transfer, Crate, Condition, Rating, Remove
+    // 0. Default Shelf (0 selected, saved non-default sort, panels closed) -> Filter/Sort NOT solid amber & Bulk button hidden
     state.shelfSection = "shelf";
-    state.showShelfSelect = true;
+    state.showShelfFilters = false;
+    state.showShelfSort = false;
+    state.crateSortBy = "artist";
+    state.selectedCrateIds = [];
+    const shelfDefaultHtml = renderCrateView();
+
+    // 1. Shelf with 2 selected + Bulk panel open -> Discogs, Transfer, Crate, Condition, Rating, Remove
     state.selectedCrateIds = ["kind-of-blue", "abbey-road"];
+    state.showBulkEditPanel = true;
     const shelfSelHtml = renderCrateView();
 
     // Apply bulk condition edit on selected Shelf items
@@ -10328,16 +10337,20 @@ test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfe
     await submitTransferRequest();
     const createdTransfersCount = (state.transfers || []).filter(tr => tr.toUser === "jazzcat").length;
 
-    // 2. Wantlist Select mode -> Add to Shelf & Remove
+    // 2. Wantlist: 0 selected hides Bulk button; 2 selected shows Add to Shelf & Remove
     state.shelfSection = "wantlist";
-    state.showShelfSelect = true;
+    state.selectedWantlistIds = [];
+    const wantEmptySelHtml = renderCrateView();
     state.selectedWantlistIds = ["rumours", "abbey-road"];
+    state.showWantlistBulkEdit = true;
     const wantSelHtml = renderCrateView();
 
-    // 3. Recent Select mode -> Add to Wantlist & Remove
+    // 3. Recent: 0 selected hides Bulk button; 2 selected shows Add to Wantlist & Remove
     state.shelfSection = "recent";
-    state.showShelfSelect = true;
+    state.selectedRecentIds = [];
+    const recentEmptySelHtml = renderCrateView();
     state.selectedRecentIds = ["kind-of-blue", "rumours"];
+    state.showRecentBulkEdit = true;
     const recentSelHtml = renderCrateView();
 
     // 4. Record View for a Shelf record -> Condition, Crate, Transfer, Remove from Shelf
@@ -10359,11 +10372,14 @@ test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfe
     const storyWantHtml = renderStoryView();
 
     return {
+      shelfDefaultHtml,
       shelfSelHtml,
       gradesAfterBulk,
       bulkModalHtml,
       createdTransfersCount,
+      wantEmptySelHtml,
       wantSelHtml,
+      recentEmptySelHtml,
       recentSelHtml,
       storyShelfHtml,
       stillInShelf,
@@ -10371,8 +10387,15 @@ test("169. v0.1.83 Select mode with list-specific actions, bulk & single Transfe
     };
   })()`);
 
-  // Shelf Select mode
-  assert.ok(res.shelfSelHtml.includes('id="bulk-add-discogs-btn"'), "Shelf Select includes Add to Discogs");
+  // Default Shelf: Filter & Sort panels closed (not solid amber) and Bulk button hidden when 0 selected
+  assert.ok(!/id="toggle-shelf-filters-btn"[^>]*bg-amber-400/.test(res.shelfDefaultHtml), "Shelf Filter button is not solid amber when closed");
+  assert.ok(!/id="toggle-shelf-sort-btn"[^>]*bg-amber-400/.test(res.shelfDefaultHtml), "Shelf Sort button is not solid amber when closed even with saved sort");
+  assert.ok(!res.shelfDefaultHtml.includes('id="toggle-bulk-edit-btn"'), "Shelf hides Bulk button when 0 items are selected");
+  assert.ok(!res.wantEmptySelHtml.includes('id="toggle-wantlist-bulk-edit-btn"'), "Wantlist hides Bulk button when 0 items are selected");
+  assert.ok(!res.recentEmptySelHtml.includes('id="toggle-recent-bulk-edit-btn"'), "Recent hides Bulk button when 0 items are selected");
+
+  // Shelf Bulk panel when selected
+  assert.ok(res.shelfSelHtml.includes('id="bulk-add-discogs-btn"'), "Shelf Bulk panel includes Add to Discogs");
   assert.ok(res.shelfSelHtml.includes('id="bulk-shelf-transfer-btn"'), "Shelf Select includes Transfer");
   assert.ok(res.shelfSelHtml.includes('id="bulk-edit-crate-select"'), "Shelf Select includes Change Crate");
   assert.ok(res.shelfSelHtml.includes('id="bulk-edit-media-cond-select"'), "Shelf Select includes Media Condition");
