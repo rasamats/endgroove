@@ -979,13 +979,14 @@ test("Scan tab has 4 modes (Cover Art, Label & Deadwax, Barcode, Search) with wo
   // Standalone top-right Search button removed
   assert.ok(!coverHtml.includes('id="toggle-manual-lookup-btn"'), "Standalone header Search button must be removed");
 
-  // Top Lookup bar: Scan, Listen, Search, Upload in exact order
-  const iTopScan = coverHtml.indexOf('<span>Scan</span>');
-  const iTopSound = coverHtml.indexOf('data-scan-mode="sound"');
+  // Compact utility bar (Search, Upload, Tips) + thumb-level primary Camera | Listen toggle
   const iTopSearch = coverHtml.indexOf('data-scan-mode="search"');
   const iTopLib = coverHtml.indexOf('id="photo-library-btn"');
-  assert.ok(iTopScan > 0 && iTopSound > iTopScan && iTopSearch > iTopSound && iTopLib > iTopSearch,
-    "Top Lookup bar must render Scan, Listen, Search, Upload in exact order");
+  const iThumbCam = coverHtml.indexOf('data-thumb-scan-mode="cover"');
+  const iThumbListen = coverHtml.indexOf('data-thumb-scan-mode="sound"');
+  assert.ok(coverHtml.includes('id="scan-utility-bar"') && iTopSearch > 0 && iTopLib > iTopSearch &&
+    coverHtml.includes('id="scan-thumb-mode-toggle"') && iThumbCam > 0 && iThumbListen > iThumbCam,
+    "Scan view must render compact utility bar (Search, Upload) and thumb-level Camera | Listen toggle");
 
   // Viewfinder sub-modes: Cover Art, Label & Deadwax, Barcode in exact order
   const subStart = coverHtml.indexOf('id="vf-scan-submodes"');
@@ -5910,7 +5911,7 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
     render();
   `);
   const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(scanHtml.includes('data-scan-mode="sound"') && scanHtml.includes('<span>Listen</span>') && !scanHtml.includes('<span>Sound</span>'), "Scan mode bar includes Listen mode button");
+  assert.ok(scanHtml.includes('data-thumb-scan-mode="sound"') && scanHtml.includes('<span>Listen</span>') && !scanHtml.includes('<span>Sound</span>'), "Thumb-level Scan toggle includes Listen mode button");
   assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
   assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
   assert.ok(!scanHtml.includes('id="sound-file-input"'), "Sound panel must not render a separate upload option");
@@ -6204,8 +6205,8 @@ test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed
     "Lookup bottom nav tab must use scan-search icon"
   );
   assert.ok(
-    /data-lucide="scan"[^>]*><\/i>\s*<span>\$\{t\("scanMode"\)\}<\/span>/.test(INDEX_HTML),
-    "Top Scan button must use scan ([-]) icon with translated label"
+    /id="scan-thumb-mode-toggle"[\s\S]*?data-lucide="camera"[\s\S]*?<span>Camera<\/span>[\s\S]*?data-lucide="audio-lines"[\s\S]*?<span>Listen<\/span>/.test(INDEX_HTML),
+    "Thumb-level primary mode toggle must use camera and audio-lines icons for Camera | Listen"
   );
 
   // 2. Network header includes Invite button and owned posts expose Edit/Delete controls
@@ -8069,8 +8070,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.7", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.7-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.8", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.8-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8098,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.7"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.8"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8217,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.7"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "7"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.8"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "8"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10190,8 +10191,10 @@ test("167. v0.1.84 Wantlist origin badges & filters (Scanned, Scanned in Store, 
   assert.ok(!res.allHtml.includes('id="wantlist-bulk-genre-input"'), "Wantlist bulk edit must not include genre input");
   assert.ok(!res.allHtml.includes('id="wantlist-bulk-cond-select"'), "Wantlist bulk edit must not include condition select");
 
-  // Shelf tab uses standing-records library icon
-  assert.ok(/data-shelf-section="shelf"[^>]*>[\s\S]*?data-lucide="library"/.test(res.allHtml), "Shelf tab uses standing-records library icon");
+  // Shelf bottom nav uses standing-records library icon and Shelf header uses unified Scope Switcher
+  assert.ok(/data-tab="crate"[^>]*>[\s\S]*?data-lucide="library"/.test(INDEX_HTML), "Shelf bottom nav tab uses standing-records library icon");
+  assert.ok(res.allHtml.includes('id="shelf-scope-switcher-btn"') && !res.allHtml.includes('id="shelf-section-toggle"'),
+    "Shelf header uses unified Scope Switcher instead of duplicate legacy section toggle");
 });
 
 test("168. v0.1.84 Split Filter and Sort with unified Filter | Sort | List View | 3D View toolbar across Shelf, Wantlist, Recent, and Transfers", () => {

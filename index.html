@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.7";
+    const APP_VERSION = "0.2.8";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.8",
+        date: "2026-12-30",
+        notes: [
+          "Removed duplicate legacy 4-tab Scan mode bar so Scan uses the single thumb-level Camera | Listen toggle with compact secondary Search/Upload icons",
+          "Removed duplicate legacy Shelf | Wantlist | Recent sub-tab bar and duplicate Shelf header so My Shelf ▾ + unified ListToolbar is the single Shelf header",
+          "Wired unified ListToolbar Search/Filter button directly to the Shelf search/filter controls"
+        ]
+      },
       {
         version: "0.2.7",
         date: "2026-12-30",
@@ -16883,27 +16892,19 @@
             `}
           </div>
 
-          <!-- Lookup Top Mode Bar: Scan | Listen | Search | Upload + compact Tip button -->
-          <div class="flex items-center gap-1.5 mb-4">
-            <div id="scan-mode-bar" class="eg-inpage-tab-bar flex-1 min-w-0 grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
-              <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                <i data-lucide="scan" class="w-3.5 h-3.5 shrink-0"></i>
-                <span>${t("scanMode")}</span>
-              </button>
-              <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
-                <span>${t("listenMode")}</span>
-              </button>
-              <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
+          <!-- Secondary Lookup Utilities (Primary mode switch is thumb-level Camera | Listen below) -->
+          <div id="scan-utility-bar" class="flex items-center justify-between gap-1.5 mb-3">
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-scan-mode="search" class="scan-mode-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${isSearchMode ? 'bg-amber-400/20 border-amber-400/50 text-amber-300' : 'bg-zinc-900/90 border-zinc-800/80 text-zinc-300 hover:text-white'}">
                 <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("searchMode")}</span>
               </button>
-              <button type="button" id="photo-library-btn" data-scan-mode="upload" aria-label="Upload photo or audio file" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <button type="button" id="photo-library-btn" data-scan-mode="upload" aria-label="Upload photo or audio file" class="scan-mode-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${isUploadMode ? 'bg-amber-400/20 border-amber-400/50 text-amber-300' : 'bg-zinc-900/90 border-zinc-800/80 text-zinc-300 hover:text-white'}">
                 <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("uploadMode")}</span>
               </button>
             </div>
-            <button type="button" id="lookup-tips-btn" aria-label="Lookup Tips" aria-expanded="${state.showLookupTips ? 'true' : 'false'}" title="Lookup Tips" class="shrink-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl border text-[10.5px] font-semibold transition ${state.showLookupTips ? 'bg-amber-400/20 border-amber-400/50 text-amber-300' : 'bg-zinc-900/90 border-zinc-800/80 text-zinc-400 hover:text-amber-300 hover:border-amber-400/40'}">
+            <button type="button" id="lookup-tips-btn" aria-label="Lookup Tips" aria-expanded="${state.showLookupTips ? 'true' : 'false'}" title="Lookup Tips" class="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${state.showLookupTips ? 'bg-amber-400/20 border-amber-400/50 text-amber-300' : 'bg-zinc-900/90 border-zinc-800/80 text-zinc-400 hover:text-amber-300 hover:border-amber-400/40'}">
               <i data-lucide="lightbulb" class="w-3.5 h-3.5 ${state.showLookupTips ? 'text-amber-300' : 'text-amber-400'}"></i>
               <span>Tips</span>
             </button>
@@ -18491,7 +18492,9 @@
         <div id="unified-list-toolbar" data-toolbar-mode="browse" data-surface="${escapeHtml(surface)}" class="mb-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
-              <h1 class="text-xl font-bold text-white tracking-tight truncate">${escapeHtml(title)}</h1>
+              ${(surface === "shelf" || surface === "wantlist" || surface === "friend_shelf")
+                ? `<button type="button" id="shelf-scope-switcher-btn" class="text-left group inline-flex items-center gap-1 min-w-0"><h1 class="text-xl font-bold text-white tracking-tight truncate group-hover:text-amber-300 transition">${escapeHtml(title)}</h1></button>`
+                : `<h1 class="text-xl font-bold text-white tracking-tight truncate">${escapeHtml(title)}</h1>`}
               <span class="text-xs font-semibold text-zinc-400 px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800">${count}</span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
@@ -22434,18 +22437,6 @@
 
       return `
         <div class="px-5 pt-2 pb-8 min-h-full flex flex-col">
-          <div class="mb-3">
-            <div class="flex items-center justify-between gap-2">
-              <button type="button" id="shelf-scope-switcher-btn" class="inline-flex items-center gap-1.5 text-left group">
-                <h1 class="text-xl font-bold text-white tracking-tight group-hover:text-amber-300 transition">${typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().type === "friend" ? escapeHtml(ShelfScopeController.getHeaderTitle()) : t("myCrate") + " ▾"}</h1>
-              </button>
-              <button type="button" id="open-settings-modal-btn" title="Settings" aria-label="Open Settings" class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-300 transition">
-                <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-              </button>
-            </div>
-            ${typeof renderShelfSwitcherMenuHtml === "function" ? renderShelfSwitcherMenuHtml() : ""}
-          </div>
-          ${typeof renderIncomingTransferBannerHtml === "function" ? renderIncomingTransferBannerHtml() : ""}
           ${typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().type === "friend" ? `
             ${renderUnifiedListToolbar({
               title: ShelfScopeController.getHeaderTitle(),
@@ -22454,6 +22445,7 @@
               activeFilterPills: [],
               visibleIds: []
             })}
+            ${typeof renderShelfSwitcherMenuHtml === "function" ? renderShelfSwitcherMenuHtml() : ""}
             <div id="friend-scope-shelf-list" class="space-y-2.5 mb-4">
               ${(ShelfScopeController.getScope().user?.records || []).length === 0 ? `
                 <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 text-center text-xs text-zinc-400">
@@ -22471,29 +22463,15 @@
             </div>
           ` : `
             ${renderUnifiedListToolbar({
-              title: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getHeaderTitle() : t("myCrate"),
+              title: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getHeaderTitle() : (t("myCrate") + " ▾"),
               count: savedAlbums.length,
               surface: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getToolbarSurface() : "shelf",
               activeFilterPills: [],
               visibleIds: savedAlbums.map(a => a.id)
             })}
+            ${typeof renderShelfSwitcherMenuHtml === "function" ? renderShelfSwitcherMenuHtml() : ""}
+            ${typeof renderIncomingTransferBannerHtml === "function" ? renderIncomingTransferBannerHtml() : ""}
           `}
-
-          <!-- Shelf | Wantlist | Recent Top Switcher -->
-          <div id="shelf-section-toggle" class="eg-inpage-tab-bar grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
-            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection !== 'wantlist' && state.shelfSection !== 'recent' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="library" class="w-3.5 h-3.5 shrink-0"></i>
-              <span class="truncate">Shelf (${state.crateIds.length})</span>
-            </button>
-            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="bookmark" class="w-3.5 h-3.5 shrink-0"></i>
-              <span class="truncate">Wantlist (${(state.wantlistIds || []).length})</span>
-            </button>
-            <button type="button" data-shelf-section="recent" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'recent' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              <i data-lucide="history" class="w-3.5 h-3.5 shrink-0"></i>
-              <span class="truncate">Recent (${(state.recentHistory || []).length})</span>
-            </button>
-          </div>
 
           ${state.shelfSection === 'recent' ? (() => {
             const recentAll = pruneRecentHistoryList(state.recentHistory || [], state.historyRetentionDays, state.historyMaxCount);
@@ -31218,6 +31196,14 @@
           render();
         });
       });
+      const ltbSearchFilterBtn = document.getElementById("ltb-search-filter-btn");
+      if (ltbSearchFilterBtn) {
+        ltbSearchFilterBtn.addEventListener("click", () => {
+          ListToolbarController.toggleFilterSheet();
+          state.showShelfFilters = !state.showShelfFilters;
+          render();
+        });
+      }
       const ltbOverflow = document.getElementById("ltb-overflow-btn");
       if (ltbOverflow) ltbOverflow.addEventListener("click", () => { ListToolbarController.toggleOverflow(); render(); });
       const ltbEnterSel = document.getElementById("ltb-enter-select-btn");
