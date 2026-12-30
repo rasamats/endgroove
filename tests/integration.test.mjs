@@ -828,7 +828,7 @@ test("Tab and views use My Shelf; users can create/delete crates and move albums
   // Verify renamed to My Shelf
   assert.equal(evalInApp(`I18N.en.tabCrate`), "Records");
   assert.equal(evalInApp(`I18N.en.myCrate`), "Records");
-  assert.ok(INDEX_HTML.includes('>Records</span>'), "Bottom tab bar must display Records");
+  assert.ok(INDEX_HTML.includes('>Shelf</span>'), "Bottom tab bar displays Shelf (Phase 2 3-surface nav)");
 
   // Starter genre crates exist (Bebop, Funk Jazz, Ska, etc.)
   const starterNames = Array.from(evalInApp(`state.crates.map(c => c.name)`));
@@ -1162,9 +1162,9 @@ test("Social tab lets users find collectors, follow/view public shelves, and sha
   `);
 
   // Bottom navigation includes Social tab
-  assert.ok(INDEX_HTML.includes('data-tab="social"'), "Bottom tab bar must include Social tab");
+  assert.ok(INDEX_HTML.includes('data-tab="activity"'), "Bottom tab bar includes Activity surface (Social moved under Shelf switcher)");
   assert.equal(evalInApp(`I18N.en.tabSocial`), "Community");
-  assert.ok(INDEX_HTML.includes('data-i18n="tabSocial">Community</span>'), "Bottom tab bar must label Community tab");
+  assert.ok(INDEX_HTML.includes('>Activity</span>'), "Bottom tab bar labels Activity tab (Phase 2 3-surface nav)");
 
   // Add a classic album & rate it 5/5 so we can share it
   evalInApp(`addSampleClassicsToCrate(["kind-of-blue"]); setAlbumRating("kind-of-blue", 5); state.username = "jazz_fan";`);
@@ -6132,7 +6132,7 @@ test("84. identify.mjs uses fast low-latency thinkingBudget:0 config for scans a
 // ============================================================================
 test("85. Viewfinder is square, main tab is Record with Tracks next to Who Plays, and Crates hides empty candidates until +New Crate", () => {
   const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  assert.ok(htmlSrc.includes('data-i18n="tabCrate">Records</span>'), "Main bottom nav tab is labeled Records");
+  assert.ok(htmlSrc.includes('data-tab="crate"') && htmlSrc.includes('>Shelf</span>'), "Main shelf bottom nav tab is labeled Shelf");
 
   const { evalInApp } = createClientHarness({ seedTestFixtures: true });
 
@@ -6873,15 +6873,15 @@ test("101. Pressing is the default tab in the Record section", () => {
 });
 
 test("102. Bottom navigation bar merges Record and My Shelf into Records before Lookup", () => {
-  const navStart = INDEX_HTML.indexOf("<!-- iOS Bottom Tab Bar -->");
+  const navStart = INDEX_HTML.indexOf('<nav id="bottom-nav"');
   const navEnd = INDEX_HTML.indexOf("</nav>", navStart);
   const navHtml = INDEX_HTML.slice(navStart, navEnd);
-  assert.ok(!navHtml.includes('data-tab="story"'), "Standalone Record tab should be merged into Records");
-  const crateTabIdx = navHtml.indexOf('data-tab="crate"');
+  assert.ok(!navHtml.includes('data-tab="story"'), "Standalone Record tab stays merged");
   const scanTabIdx = navHtml.indexOf('data-tab="scan"');
-  const socialTabIdx = navHtml.indexOf('data-tab="social"');
-  assert.ok(crateTabIdx > 0 && scanTabIdx > 0 && socialTabIdx > 0, "Records, Lookup, and Community tabs should exist");
-  assert.ok(crateTabIdx < scanTabIdx && scanTabIdx < socialTabIdx, "Order should be Records -> Lookup -> Community");
+  const actTabIdx = navHtml.indexOf('data-tab="activity"');
+  const crateTabIdx = navHtml.indexOf('data-tab="crate"');
+  assert.ok(scanTabIdx > 0 && actTabIdx > 0 && crateTabIdx > 0, "Scan, Activity, and Shelf tabs should exist");
+  assert.ok(scanTabIdx < actTabIdx && actTabIdx < crateTabIdx, "Order should be Scan -> Activity -> Shelf");
 });
 
 test("103. Cleared Community feed stays empty across reloads and cloud syncs", () => {
@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.1", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.1-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.2", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.2-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.1"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.2"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.1"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "1"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.2"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "2"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
