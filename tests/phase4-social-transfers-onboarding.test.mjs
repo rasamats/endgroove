@@ -616,3 +616,72 @@ test("Phase 4.7: Adversarial security, rate-limit recovery, local QR & UX regres
   const html = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
   assert.equal(html.includes("api.qrserver.com"), false, "External QR API must not be present in index.html");
 });
+
+
+test("Phase 4.8: External sync/QR fixes & Settings dialog overhaul (v0.2.13)", () => {
+  const html = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+  const streamSrc = fs.readFileSync(path.join(process.cwd(), "netlify/functions/stream-resolve.mjs"), "utf8");
+  assert.ok(html.includes("DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy })"));
+  assert.ok(html.includes("DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: liveFetchDiscogsProxy })"));
+  assert.ok(streamSrc.includes("AbortSignal.timeout"));
+  assert.ok(streamSrc.includes("SOCS="));
+
+  const { evalInApp } = createPhase4Harness();
+  const res = evalInApp(`(() => {
+    OnboardingGuideController.skipOrFinish();
+
+    // 1. Real ISO 18004 QR matrix checks (finder, timing, dark module)
+    const qr = encodeIso18004QrMatrix("https://endgroove.netlify.app/?claim=xfer_1&t=abcdef123456");
+    const validSize = qr.size === qr.version * 4 + 17;
+    const hasDarkModule = qr.modules[qr.size - 8][8] === true;
+    const hasTiming = qr.modules[6][8] === true && qr.modules[6][9] === false;
+    const hasTopLeftFinder = qr.modules[0][0] === true && qr.modules[3][3] === true && qr.modules[1][1] === false;
+
+    // 2. Settings dialog controls: friend alert toggle, currency symbol, mirrorTransfers default, editable folder, Day theme class
+    EndgrooveLocalDB.put("connected_friends", { friend_id: "maya", handle: "maya", display_name: "Maya", enable_store_alerts: true });
+    ShelfScopeController.toggleFriendStoreAlerts("maya", false);
+    const frAfterToggle = EndgrooveLocalDB.get("connected_friends", "maya");
+
+    state.currencyPreference = "EUR";
+    const eurSym = formatCurrencySymbol();
+    state.currencyPreference = "GBP";
+    const gbpSym = formatCurrencySymbol();
+    state.currencyPreference = "USD";
+
+    state.mirrorTransfersToDiscogs = true;
+    EndgrooveLocalDB.put("shelf_records", { local_id: "loc_m1", title: "Blue Train" });
+    ListToolbarController.enterSelection("loc_m1");
+    handleBulkBarAction("transfer");
+    const inheritedMirror = Boolean(state.claimTransferModal && state.claimTransferModal.mirrorToDiscogs);
+    state.claimTransferModal = null;
+
+    state.settingsModalOpen = true;
+    const settingsHtml = renderSettingsModalHtml();
+    const hasThemePicker = settingsHtml.includes('id="sm-theme-select"');
+    const hasStreamingPicker = settingsHtml.includes('id="sm-streaming-select"');
+    const hasEditableFolder = settingsHtml.includes('id="sm-default-folder-input"');
+    const hasDiscogsConnect = settingsHtml.includes('id="sm-discogs-connect-btn"');
+    const noHardcodedObsidian = !settingsHtml.includes("bg-[#0c0c0f]");
+
+    return {
+      validSize, hasDarkModule, hasTiming, hasTopLeftFinder,
+      friendAlertsOff: frAfterToggle.enable_store_alerts === false && frAfterToggle.store_alerts_enabled === false,
+      eurSym, gbpSym, inheritedMirror,
+      hasThemePicker, hasStreamingPicker, hasEditableFolder, hasDiscogsConnect, noHardcodedObsidian
+    };
+  })()`);
+
+  assert.equal(res.validSize, true);
+  assert.equal(res.hasDarkModule, true);
+  assert.equal(res.hasTiming, true);
+  assert.equal(res.hasTopLeftFinder, true);
+  assert.equal(res.friendAlertsOff, true);
+  assert.equal(res.eurSym, "€");
+  assert.equal(res.gbpSym, "£");
+  assert.equal(res.inheritedMirror, true);
+  assert.equal(res.hasThemePicker, true);
+  assert.equal(res.hasStreamingPicker, true);
+  assert.equal(res.hasEditableFolder, true);
+  assert.equal(res.hasDiscogsConnect, true);
+  assert.equal(res.noHardcodedObsidian, true);
+});

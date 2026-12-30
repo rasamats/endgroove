@@ -97,9 +97,16 @@ export function formatPlayableUrl(service, rawUrl) {
   return url;
 }
 
+function makeTimeoutSignal(ms = 8000) {
+  return (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function")
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 async function fetchJsonSafe(url, options = {}) {
   try {
     const res = await fetch(url, {
+      signal: options.signal || makeTimeoutSignal(8000),
       ...options,
       headers: {
         "User-Agent": FETCH_UA,
@@ -247,6 +254,7 @@ async function getSpotifyToken() {
 
   const creds = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
   const res = await fetch("https://accounts.spotify.com/api/token", {
+      signal: makeTimeoutSignal(8000),
     method: "POST",
     headers: {
       Authorization: `Basic ${creds}`,
@@ -316,7 +324,7 @@ async function resolveSpotifyAlbum(artist, title, trackTitles = [], singleTrackT
   if (singleTrackTitle) {
     const key = normKey(singleTrackTitle);
     const tq = encodeURIComponent(`track:${singleTrackTitle} artist:${artist}`);
-    const tRes = await fetch(`https://api.spotify.com/v1/search?q=${tq}&type=track&limit=5`, { headers });
+    const tRes = await fetch(`https://api.spotify.com/v1/search?q=${tq}&type=track&limit=5`, { headers, signal: makeTimeoutSignal(8000) });
     if (tRes.ok) {
       const tData = await tRes.json();
       const items = (tData.tracks && tData.tracks.items) || [];
@@ -349,7 +357,7 @@ async function resolveSpotifyAlbum(artist, title, trackTitles = [], singleTrackT
   }
 
   const q = encodeURIComponent(`album:${title} artist:${artist}`);
-  const searchRes = await fetch(`https://api.spotify.com/v1/search?q=${q}&type=album&limit=3`, { headers });
+  const searchRes = await fetch(`https://api.spotify.com/v1/search?q=${q}&type=album&limit=3`, { headers, signal: makeTimeoutSignal(8000) });
   if (!searchRes.ok) return { configured: true, albumUrl: "", artistUrl: "", tracks: {}, missingTracks: [] };
 
   const searchData = await searchRes.json();
@@ -363,7 +371,7 @@ async function resolveSpotifyAlbum(artist, title, trackTitles = [], singleTrackT
   const artistHit = albumHit.artists && albumHit.artists[0];
   const artistUrl = artistHit && artistHit.id ? `https://open.spotify.com/artist/${artistHit.id}` : "";
 
-  const tracksRes = await fetch(`https://api.spotify.com/v1/albums/${albumHit.id}/tracks?limit=50`, { headers });
+  const tracksRes = await fetch(`https://api.spotify.com/v1/albums/${albumHit.id}/tracks?limit=50`, { headers, signal: makeTimeoutSignal(8000) });
   const tracksMap = {};
   const missingTracks = [];
   if (tracksRes.ok) {
@@ -396,6 +404,7 @@ async function getTidalToken() {
 
   const creds = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
   const res = await fetch("https://auth.tidal.com/v1/oauth2/token", {
+      signal: makeTimeoutSignal(8000),
     method: "POST",
     headers: {
       Authorization: `Basic ${creds}`,
@@ -467,7 +476,7 @@ async function resolveTidalAlbum(artist, title, trackTitles = [], singleTrackTit
   };
   const searchQuery = singleTrackTitle ? `${artist} ${singleTrackTitle}` : `${artist} ${title}`;
   const q = encodeURIComponent(searchQuery);
-  const res = await fetch(`https://openapi.tidal.com/v2/searchResults/${q}?countryCode=US&include=albums,tracks`, { headers });
+  const res = await fetch(`https://openapi.tidal.com/v2/searchResults/${q}?countryCode=US&include=albums,tracks`, { headers, signal: makeTimeoutSignal(8000) });
   if (!res.ok) {
     const key = normKey(singleTrackTitle);
     return {
@@ -533,9 +542,11 @@ async function searchYouTubeDirectVideo(artist, trackTitle) {
   try {
     const q = encodeURIComponent(`${artist} ${trackTitle}`.trim());
     const res = await fetch(`https://www.youtube.com/results?search_query=${q}`, {
+      signal: makeTimeoutSignal(8000),
       headers: {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-        "Accept-Language": "en-US,en;q=0.9"
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": "SOCS=CAESHAgBEhJnd3NfMjAyNDAxMDEtMF9SQzEaAmVuIAEaBgiA_LyaBg"
       }
     });
     if (!res.ok) return "";

@@ -939,10 +939,12 @@ export async function handleDiscogsRequest(req, options = {}) {
         const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
         if (ck && cs) mmHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
       }
-      const masterRes = await fetch(`https://api.discogs.com/masters/${encodeURIComponent(masterId)}`, { headers: mmHeaders });
+      const mmSignal = (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") ? AbortSignal.timeout(8000) : undefined;
+      const masterRes = await fetch(`https://api.discogs.com/masters/${encodeURIComponent(masterId)}`, { headers: mmHeaders, signal: mmSignal });
       const rlRemaining = masterRes.headers && masterRes.headers.get ? Number(masterRes.headers.get("X-Discogs-Ratelimit-Remaining")) : null;
+      const retryAfterSec = masterRes.headers && masterRes.headers.get ? Number(masterRes.headers.get("Retry-After")) : null;
       if (!masterRes.ok) {
-        return Response.json({ ok: false, error: `Master lookup failed (${masterRes.status})`, rateLimit: { remaining: Number.isFinite(rlRemaining) ? rlRemaining : null } }, { status: masterRes.status });
+        return Response.json({ ok: false, error: `Master lookup failed (${masterRes.status})`, rateLimit: { remaining: Number.isFinite(rlRemaining) ? rlRemaining : null, retryAfterSec: Number.isFinite(retryAfterSec) ? retryAfterSec : null } }, { status: masterRes.status });
       }
       const masterData = await masterRes.json().catch(() => ({}));
       const mainReleaseId = String(masterData.main_release || "").trim();
@@ -950,7 +952,8 @@ export async function handleDiscogsRequest(req, options = {}) {
       let priceStats = null;
       let finalRemaining = Number.isFinite(rlRemaining) ? rlRemaining : null;
       if (mainReleaseId) {
-        const relRes = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(mainReleaseId)}`, { headers: mmHeaders });
+        const relSignal = (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") ? AbortSignal.timeout(8000) : undefined;
+        const relRes = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(mainReleaseId)}`, { headers: mmHeaders, signal: relSignal });
         const relRem = relRes.headers && relRes.headers.get ? Number(relRes.headers.get("X-Discogs-Ratelimit-Remaining")) : null;
         if (Number.isFinite(relRem)) finalRemaining = relRem;
         if (relRes.ok) {
@@ -1007,8 +1010,11 @@ export async function handleDiscogsRequest(req, options = {}) {
         if (ck && cs) mvHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
       }
       const url = `https://api.discogs.com/masters/${encodeURIComponent(masterId)}/versions?format=${encodeURIComponent(formatFilter)}&per_page=${perPage}&page=${page}`;
-      const res = await fetch(url, { headers: mvHeaders });
+      const mvSignal = (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") ? AbortSignal.timeout(8000) : undefined;
+      const res = await fetch(url, { headers: mvHeaders, signal: mvSignal });
       const rateLimit = extractDiscogsRateLimit(res);
+      const mvRetryAfter = res.headers && res.headers.get ? Number(res.headers.get("Retry-After")) : null;
+      if (Number.isFinite(mvRetryAfter) && mvRetryAfter > 0 && rateLimit) rateLimit.retryAfterSec = mvRetryAfter;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return Response.json(

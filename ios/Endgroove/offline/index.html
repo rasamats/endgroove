@@ -2645,7 +2645,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.12";
+    const APP_VERSION = "0.2.13";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2694,6 +2694,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.13",
+        date: "2026-12-30",
+        notes: [
+          "Fixed silent DiscogsSyncQueue no-ops by passing { executor } to drainOutbox() and { fetcher } to runIncrementalLaunchPull(), plus added 8s timeouts & Retry-After forwarding across discogs.mjs and stream-resolve.mjs (with YouTube GDPR consent cookie).",
+          "Replaced the placeholder QR hash matrix with a spec-compliant pure-JS ISO/IEC 18004 QR Code SVG encoder so offline transfer QR codes scan reliably with real phone cameras.",
+          "Overhauled the 4-section Settings dialog: wired per-friend Store Alerts to ShelfScopeController (enable_store_alerts), added inline two-step Remove Friend confirmation, guarded Copy Shelf Link when Private with real clipboard feedback, added inline Sign Out & Discogs Connect/Disconnect, made Sync Now drain the outbox with in-flight locks, wired Start Screen, Currency, Mirror Transfers default, editable Default Discogs Folder ID, Theme (Night/Day), Streaming Service, and fixed Day-theme modal contrast."
+        ]
+      },
       {
         version: "0.2.12",
         date: "2026-12-30",
@@ -18886,6 +18895,9 @@
         if (prefs.currencyPreference) {
           state.currencyPreference = prefs.currencyPreference;
         }
+        if (Number.isFinite(Number(prefs.defaultDiscogsFolderId)) && Number(prefs.defaultDiscogsFolderId) >= 1) {
+          state.defaultDiscogsFolderId = Math.floor(Number(prefs.defaultDiscogsFolderId));
+        }
       } catch (_) {}
     }
 
@@ -18895,9 +18907,17 @@
           profileVisibility: state.profileVisibility || (state.profilePublic ? "friends" : "private"),
           mirrorTransfersToDiscogs: Boolean(state.mirrorTransfersToDiscogs),
           startScreenPreference: state.startScreenPreference || "scan",
-          currencyPreference: state.currencyPreference || "USD"
+          currencyPreference: state.currencyPreference || "USD",
+          defaultDiscogsFolderId: Number(state.defaultDiscogsFolderId || 1) || 1
         }));
       } catch (_) {}
+    }
+
+    function formatCurrencySymbol() {
+      const c = String(state.currencyPreference || "USD").toUpperCase();
+      if (c === "EUR") return "€";
+      if (c === "GBP") return "£";
+      return "$";
     }
 
     function exportShelfToJson() {
@@ -18969,15 +18989,27 @@
       if (authBtn) {
         authBtn.addEventListener("click", () => {
           state.settingsModalOpen = false;
-          if (state.authUser) {
-            state.activeTab = "settings";
-            render();
-          } else if (typeof openAuthModal === "function") {
+          if (typeof openAuthModal === "function") {
             openAuthModal("signin");
           } else {
-            state.authModalOpen = true;
+            state.showAuthModal = true;
             render();
           }
+        });
+      }
+
+      const signOutBtn = document.getElementById("sm-sign-out-btn");
+      if (signOutBtn) {
+        signOutBtn.addEventListener("click", () => {
+          if (typeof signOutUser === "function") {
+            signOutUser();
+          } else {
+            state.authUser = null;
+            state.authToken = "";
+            state.username = "";
+          }
+          if (typeof showToast === "function") showToast("Signed out");
+          render();
         });
       }
 
@@ -18996,29 +19028,51 @@
       const copyLinkBtn = document.getElementById("sm-copy-shelf-link");
       if (copyLinkBtn) {
         copyLinkBtn.addEventListener("click", async () => {
+          const vis = state.profileVisibility || (state.profilePublic ? "friends" : "private");
+          if (vis === "private") {
+            if (typeof showToast === "function") showToast("Set Shelf Visibility to Friends or Link first");
+            return;
+          }
           const url = typeof getPublicProfileUrl === "function"
             ? getPublicProfileUrl()
             : (location && location.origin ? location.origin : "https://endgroove.netlify.app");
+          let copied = false;
           try {
             if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
               await navigator.clipboard.writeText(url);
+              copied = true;
             }
-          } catch (_) {}
-          if (typeof showToast === "function") showToast("Shelf link copied");
+          } catch (_) {
+            copied = false;
+          }
+          if (typeof showToast === "function") {
+            showToast(copied ? "Shelf link copied" : "Could not access clipboard — copy URL from your profile");
+          }
         });
       }
 
       document.querySelectorAll("[data-toggle-friend-alert]").forEach(inp => {
         inp.addEventListener("change", () => {
-          if (typeof toggleFriendStoreAlerts === "function") {
-            toggleFriendStoreAlerts(inp.dataset.toggleFriendAlert, inp.checked);
+          if (typeof ShelfScopeController !== "undefined" && typeof ShelfScopeController.toggleFriendStoreAlerts === "function") {
+            ShelfScopeController.toggleFriendStoreAlerts(inp.dataset.toggleFriendAlert, inp.checked);
           }
           render();
         });
       });
       document.querySelectorAll("[data-remove-friend]").forEach(btn => {
         btn.addEventListener("click", () => {
-          EndgrooveLocalDB.remove("connected_friends", btn.dataset.removeFriend);
+          const fid = String(btn.dataset.removeFriend || "");
+          if (state.pendingRemoveFriendId !== fid) {
+            state.pendingRemoveFriendId = fid;
+            render();
+            return;
+          }
+          state.pendingRemoveFriendId = "";
+          EndgrooveLocalDB.remove("connected_friends", fid);
+          if (Array.isArray(state.following)) {
+            state.following = state.following.filter(h => String(h || "").toLowerCase() !== fid.toLowerCase());
+          }
+          if (typeof showToast === "function") showToast("Friend removed");
           render();
         });
       });
@@ -19032,9 +19086,35 @@
         });
       }
 
+      const discogsConnBtn = document.getElementById("sm-discogs-connect-btn");
+      if (discogsConnBtn) {
+        discogsConnBtn.addEventListener("click", () => {
+          const connected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
+          if (connected) {
+            state.discogsUsername = "";
+            state.discogsToken = "";
+            state.discogsOAuthToken = "";
+            state.discogsOAuthTokenSecret = "";
+            state.discogsOAuthSecret = "";
+            if (typeof saveDiscogsAuthLocal === "function") saveDiscogsAuthLocal();
+            if (typeof showToast === "function") showToast("Disconnected Discogs");
+            render();
+          } else if (typeof startDiscogsOAuth === "function") {
+            state.settingsModalOpen = false;
+            render();
+            startDiscogsOAuth();
+          } else {
+            state.settingsModalOpen = false;
+            state.activeTab = "settings";
+            render();
+          }
+        });
+      }
+
       const syncNowBtn = document.getElementById("sm-discogs-sync-now");
       if (syncNowBtn) {
         syncNowBtn.addEventListener("click", async () => {
+          if (state.settingsSyncBusy) return;
           const connected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
           if (!connected) {
             if (typeof startDiscogsOAuth === "function") {
@@ -19042,32 +19122,51 @@
               render();
               startDiscogsOAuth();
             } else if (typeof showToast === "function") {
-              showToast("Connect Discogs in All Preferences first");
+              showToast("Connect Discogs first");
             }
             return;
           }
-          if (typeof showToast === "function") showToast("Syncing with Discogs…");
-          try {
-            if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
-          } catch (_) {}
+          state.settingsSyncBusy = true;
           render();
+          if (typeof showToast === "function") showToast("Syncing pending changes with Discogs…");
+          try {
+            if (DiscogsSyncQueue.getPendingCount() > 0) {
+              await DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
+            }
+            if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
+          } catch (_) {
+            if (typeof showToast === "function") showToast("Discogs sync paused — pending changes kept safely offline");
+          } finally {
+            state.settingsSyncBusy = false;
+            render();
+          }
         });
       }
 
       const reconcileBtn = document.getElementById("sm-discogs-reconcile");
       if (reconcileBtn) {
         reconcileBtn.addEventListener("click", async () => {
+          if (state.settingsSyncBusy) return;
           const connected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
           if (!connected) {
             if (typeof showToast === "function") showToast("Connect Discogs first to reconcile");
             return;
           }
+          state.settingsSyncBusy = true;
+          render();
           if (typeof showToast === "function") showToast("Running full Discogs reconcile…");
           try {
+            if (DiscogsSyncQueue.getPendingCount() > 0) {
+              await DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
+            }
             if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
             if (typeof importDiscogsWantlist === "function") await importDiscogsWantlist();
-          } catch (_) {}
-          render();
+          } catch (_) {
+            if (typeof showToast === "function") showToast("Full reconcile interrupted — retry when online");
+          } finally {
+            state.settingsSyncBusy = false;
+            render();
+          }
         });
       }
 
@@ -19079,6 +19178,28 @@
           if (typeof showToast === "function") {
             showToast(state.mirrorTransfersToDiscogs ? "Transfers will mirror to Discogs" : "Transfers kept local only");
           }
+        });
+      }
+
+      const themeSel = document.getElementById("sm-theme-select");
+      if (themeSel) {
+        themeSel.addEventListener("change", (e) => {
+          const nextTheme = e.target.value === "day" ? "day" : "night";
+          state.theme = nextTheme;
+          try { localStorage.setItem("endgroove_theme_v1", nextTheme); } catch (_) {}
+          if (typeof applyTheme === "function") applyTheme();
+          if (typeof saveUserPreferencesLocalAndCloud === "function") saveUserPreferencesLocalAndCloud();
+          render();
+        });
+      }
+
+      const streamSel = document.getElementById("sm-streaming-select");
+      if (streamSel) {
+        streamSel.addEventListener("change", (e) => {
+          const svc = String(e.target.value || "apple");
+          state.streamingService = svc;
+          if (typeof saveUserPreferencesLocalAndCloud === "function") saveUserPreferencesLocalAndCloud();
+          if (typeof showToast === "function") showToast(`Streaming: ${svc}`);
         });
       }
 
@@ -19097,6 +19218,17 @@
           state.currencyPreference = String(e.target.value || "USD");
           saveSettingsModalPrefs();
           if (typeof showToast === "function") showToast(`Currency: ${state.currencyPreference}`);
+          render();
+        });
+      }
+
+      const folderInp = document.getElementById("sm-default-folder-input");
+      if (folderInp) {
+        folderInp.addEventListener("change", (e) => {
+          const n = Math.max(1, Math.floor(Number(e.target.value) || 1));
+          state.defaultDiscogsFolderId = n;
+          saveSettingsModalPrefs();
+          if (typeof showToast === "function") showToast(`Default Discogs Folder: #${n}`);
         });
       }
 
@@ -19146,67 +19278,79 @@
       const mirrorTransfers = Boolean(state.mirrorTransfersToDiscogs);
       const currency = state.currencyPreference || "USD";
       const defaultFolder = Number(state.defaultDiscogsFolderId || 1) || 1;
+      const currentTheme = state.theme === "day" ? "day" : "night";
+      const streamingSvc = state.streamingService || "apple";
+      const discogsConnected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
+      const syncBusy = Boolean(state.settingsSyncBusy);
       const versionStr = typeof formatVersionDisplay === "function" ? formatVersionDisplay() : ("v" + APP_VERSION);
 
       return `
         <div id="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" class="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center overscroll-contain touch-none">
-          <div class="w-full max-w-[430px] max-h-[92dvh] bg-[#0c0c0f] border-t sm:border border-zinc-800 sm:rounded-3xl rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
+          <div class="w-full max-w-[430px] max-h-[92dvh] bg-zinc-950 border-t sm:border border-zinc-800 sm:rounded-3xl rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 shrink-0">
               <h2 class="text-base font-bold text-white">Settings</h2>
-              <button type="button" id="close-settings-modal-btn" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white">Done</button>
+              <button type="button" id="close-settings-modal-btn" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white">Done</button>
             </div>
             <div class="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4 space-y-4">
               <!-- Section 1: Account & Sharing -->
               <section id="settings-sec-account" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">1. Account &amp; Sharing</h3>
-                <div class="flex items-center justify-between text-xs text-zinc-200">
-                  <span>${state.authUser ? "@" + escapeHtml(state.username || state.authUser.email || "collector") : "Guest (Local Only)"}</span>
-                  <button type="button" id="sm-auth-btn" class="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-semibold text-[11px]">${state.authUser ? "Account" : "Sign In"}</button>
+                <div class="flex items-center justify-between gap-2 text-xs text-zinc-200">
+                  <span class="truncate font-medium">${state.authUser ? "@" + escapeHtml(state.username || state.authUser.email || "collector") : "Guest (Local Only)"}</span>
+                  ${state.authUser
+                    ? `<button type="button" id="sm-sign-out-btn" class="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 hover:text-rose-300 font-semibold text-[11px] shrink-0">Sign Out</button>`
+                    : `<button type="button" id="sm-auth-btn" class="px-3 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0">Sign In</button>`}
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
                   <span>Shelf Visibility</span>
-                  <select id="sm-visibility-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-100">
+                  <select id="sm-visibility-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                     <option value="private" ${visibility === "private" ? "selected" : ""}>Private</option>
                     <option value="friends" ${visibility === "friends" ? "selected" : ""}>Friends</option>
                     <option value="link" ${visibility === "link" ? "selected" : ""}>Link</option>
                   </select>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-copy-shelf-link" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Copy Shelf Link</button>
-                  <button type="button" id="sm-manage-friends" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Connected Friends (${EndgrooveLocalDB.getAll("connected_friends").length})</button>
+                  <button type="button" id="sm-copy-shelf-link" ${visibility === "private" ? "aria-disabled=\"true\"" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold ${visibility === "private" ? "text-zinc-500 opacity-60" : "text-zinc-200"}">Copy Shelf Link</button>
+                  <button type="button" id="sm-manage-friends" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Friends (${EndgrooveLocalDB.getAll("connected_friends").length})</button>
                 </div>
                 ${EndgrooveLocalDB.getAll("connected_friends").length > 0 ? `
                   <div id="sm-connected-friends-list" class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
-                    ${EndgrooveLocalDB.getAll("connected_friends").map(fr => `
-                      <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/80 border border-zinc-800 rounded-xl px-2.5 py-1.5">
+                    ${EndgrooveLocalDB.getAll("connected_friends").map(fr => {
+                      const alertsOn = fr.enable_store_alerts !== undefined ? Boolean(fr.enable_store_alerts) : (fr.store_alerts_enabled !== false);
+                      const confirmRemove = state.pendingRemoveFriendId === fr.friend_id;
+                      return `
+                      <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/80 border border-zinc-800 rounded-xl px-2.5 py-2">
                         <span class="text-zinc-200 font-medium truncate">${escapeHtml(fr.display_name || fr.handle || fr.friend_id)}</span>
-                        <div class="flex items-center gap-2 shrink-0">
-                          <label class="inline-flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
-                            <span>Store Alerts</span>
-                            <input type="checkbox" data-toggle-friend-alert="${escapeHtml(fr.friend_id)}" ${fr.store_alerts_enabled !== false ? "checked" : ""} class="accent-amber-400" />
+                        <div class="flex items-center gap-2.5 shrink-0">
+                          <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
+                            <span>Alerts</span>
+                            <input type="checkbox" data-toggle-friend-alert="${escapeHtml(fr.friend_id)}" ${alertsOn ? "checked" : ""} class="accent-amber-400 w-3.5 h-3.5" />
                           </label>
-                          <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="text-zinc-500 hover:text-rose-400 text-[10px] font-semibold">Remove</button>
+                          <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="${confirmRemove ? "text-rose-400 font-bold" : "text-zinc-500 hover:text-rose-400"} text-[11px] font-semibold">${confirmRemove ? "Confirm?" : "Remove"}</button>
                         </div>
-                      </div>
-                    `).join("")}
+                      </div>`;
+                    }).join("")}
                   </div>
                 ` : ""}
               </section>
 
               <!-- Section 2: Discogs -->
               <section id="settings-sec-discogs" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">2. Discogs</h3>
-                <div class="flex items-center justify-between text-xs text-zinc-200">
-                  <span>${state.discogsUsername ? "Connected: @" + escapeHtml(state.discogsUsername) : "Not connected"}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-700 text-[10.5px] text-amber-300">${pendingSync} pending</span>
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">2. Discogs</h3>
+                  <span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-700 text-[11px] text-amber-300">${pendingSync} pending</span>
+                </div>
+                <div class="flex items-center justify-between gap-2 text-xs text-zinc-200">
+                  <span class="truncate">${state.discogsUsername ? "Connected: @" + escapeHtml(state.discogsUsername) : (discogsConnected ? "Connected (Token)" : "Not connected")}</span>
+                  <button type="button" id="sm-discogs-connect-btn" class="px-3 py-1.5 rounded-lg ${discogsConnected ? "bg-zinc-950 border border-zinc-700 text-zinc-300" : "bg-amber-400 text-zinc-950"} font-semibold text-[11px] shrink-0">${discogsConnected ? "Disconnect" : "Connect"}</button>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-discogs-sync-now" class="flex-1 py-1.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300">Sync Now</button>
-                  <button type="button" id="sm-discogs-reconcile" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Full Reconcile</button>
+                  <button type="button" id="sm-discogs-sync-now" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300 ${syncBusy ? "opacity-50" : ""}">${syncBusy ? "Syncing…" : "Sync Now"}</button>
+                  <button type="button" id="sm-discogs-reconcile" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200 ${syncBusy ? "opacity-50" : ""}">Full Reconcile</button>
                 </div>
-                <label class="flex items-center justify-between text-xs text-zinc-300">
+                <label class="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
                   <span>Mirror transfers to Discogs</span>
-                  <input type="checkbox" id="sm-mirror-transfers" ${mirrorTransfers ? "checked" : ""} class="accent-amber-400" />
+                  <input type="checkbox" id="sm-mirror-transfers" ${mirrorTransfers ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
                 </label>
               </section>
 
@@ -19214,15 +19358,31 @@
               <section id="settings-sec-defaults" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">3. In-Store &amp; Defaults</h3>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
+                  <span>Appearance</span>
+                  <select id="sm-theme-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+                    <option value="night" ${currentTheme === "night" ? "selected" : ""}>Night</option>
+                    <option value="day" ${currentTheme === "day" ? "selected" : ""}>Day</option>
+                  </select>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-300">
+                  <span>Streaming Service</span>
+                  <select id="sm-streaming-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+                    <option value="apple" ${streamingSvc === "apple" ? "selected" : ""}>Apple Music</option>
+                    <option value="spotify" ${streamingSvc === "spotify" ? "selected" : ""}>Spotify</option>
+                    <option value="tidal" ${streamingSvc === "tidal" ? "selected" : ""}>Tidal</option>
+                    <option value="youtube" ${streamingSvc === "youtube" ? "selected" : ""}>YouTube</option>
+                  </select>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-300">
                   <span>Start Screen</span>
-                  <select id="sm-start-screen" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-100">
+                  <select id="sm-start-screen" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                     <option value="scan" ${startScreen === "scan" ? "selected" : ""}>Scan</option>
                     <option value="shelf" ${startScreen === "shelf" ? "selected" : ""}>Shelf</option>
                   </select>
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
                   <span>Currency</span>
-                  <select id="sm-currency" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-zinc-100">
+                  <select id="sm-currency" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                     <option value="USD" ${currency === "USD" ? "selected" : ""}>USD ($)</option>
                     <option value="EUR" ${currency === "EUR" ? "selected" : ""}>EUR (€)</option>
                     <option value="GBP" ${currency === "GBP" ? "selected" : ""}>GBP (£)</option>
@@ -19230,7 +19390,7 @@
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
                   <span>Default Discogs Folder ID</span>
-                  <span class="font-mono text-zinc-200">${defaultFolder}</span>
+                  <input type="number" id="sm-default-folder-input" min="1" step="1" value="${defaultFolder}" class="w-20 text-right font-mono bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100" />
                 </div>
               </section>
 
@@ -19238,12 +19398,12 @@
               <section id="settings-sec-data" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">4. Data &amp; Storage</h3>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-export-csv" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export CSV</button>
-                  <button type="button" id="sm-export-json" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export JSON</button>
+                  <button type="button" id="sm-export-csv" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export CSV</button>
+                  <button type="button" id="sm-export-json" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export JSON</button>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-clear-cache" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">Clear Offline Cache</button>
-                  <button type="button" id="sm-full-settings-legacy" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">All Preferences</button>
+                  <button type="button" id="sm-clear-cache" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">Clear Offline Cache</button>
+                  <button type="button" id="sm-full-settings-legacy" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">Advanced</button>
                 </div>
               </section>
 
@@ -30436,7 +30596,7 @@
                     ${c.diffTraits.length ? `<p class="text-[11px] text-amber-300 mt-0.5 truncate">${escapeHtml(c.diffTraits.join(" • "))}</p>` : ""}
                     ${c.distinctiveRunouts.length ? `<p class="text-[10.5px] font-mono text-zinc-400 mt-0.5 truncate">${escapeHtml(c.distinctiveRunouts.slice(0, 2).join(" / "))}</p>` : ""}
                   </div>
-                  <span class="text-xs font-bold text-zinc-200 shrink-0">${c.medianPrice != null ? "$" + Number(c.medianPrice).toFixed(0) : "—"}</span>
+                  <span class="text-xs font-bold text-zinc-200 shrink-0">${c.medianPrice != null ? formatCurrencySymbol() + Number(c.medianPrice).toFixed(0) : "—"}</span>
                 </button>
               `).join("")}
             </div>
@@ -30777,7 +30937,7 @@
       function toggleFriendStoreAlerts(friendId, enabled) {
         const existing = EndgrooveLocalDB.get("connected_friends", friendId);
         if (!existing) return null;
-        const updated = { ...existing, enable_store_alerts: Boolean(enabled) };
+        const updated = { ...existing, enable_store_alerts: Boolean(enabled), store_alerts_enabled: Boolean(enabled) };
         EndgrooveLocalDB.put("connected_friends", updated);
         return updated;
       }
@@ -31345,45 +31505,168 @@
       });
     }
 
-    function renderLocalQrMatrixSvg(payload) {
-      const str = String(payload || "");
-      const size = 25;
-      const cells = Array.from({ length: size }, () => Array(size).fill(false));
-      const drawFinder = (r0, c0) => {
-        for (let r = 0; r < 7; r++) {
-          for (let c = 0; c < 7; c++) {
-            const border = r === 0 || r === 6 || c === 0 || c === 6;
-            const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-            cells[r0 + r][c0 + c] = border || center;
+    function encodeIso18004QrMatrix(text) {
+      // Spec-compliant ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L, Versions 1..8)
+      const rawStr = String(text || ""); const bytes = (typeof TextEncoder !== "undefined") ? Array.from(new TextEncoder().encode(rawStr)) : Array.from(unescape(encodeURIComponent(rawStr)), ch => ch.charCodeAt(0));
+      // Version specs for ECC Level L: [version, totalCodewords, ecPerBlock, numBlocks, alignmentCenters]
+      const SPECS = [
+        [1, 26, 7, 1, []],
+        [2, 44, 10, 1, [6, 18]],
+        [3, 70, 15, 1, [6, 22]],
+        [4, 100, 20, 1, [6, 26]],
+        [5, 134, 26, 1, [6, 30]],
+        [6, 172, 18, 2, [6, 34]],
+        [7, 196, 20, 2, [6, 22, 38]],
+        [8, 242, 24, 2, [6, 24, 42]]
+      ];
+      let spec = SPECS[SPECS.length - 1];
+      for (const s of SPECS) {
+        const dataCap = s[1] - s[2] * s[3];
+        if (bytes.length + 2 <= dataCap) { spec = s; break; }
+      }
+      const [ver, totalCw, ecPerBlock, numBlocks, align] = spec;
+      const dataCw = totalCw - ecPerBlock * numBlocks;
+      const size = ver * 4 + 17;
+
+      // Build Byte-mode bit stream
+      const bits = [];
+      const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+      pushBits(0b0100, 4); // Byte mode indicator
+      pushBits(Math.min(bytes.length, 255), 8);
+      for (const b of bytes.slice(0, dataCw - 2)) pushBits(b, 8);
+      pushBits(0, Math.min(4, dataCw * 8 - bits.length));
+      while (bits.length % 8 !== 0) bits.push(0);
+      const dataBytes = [];
+      for (let i = 0; i < bits.length; i += 8) {
+        let v = 0;
+        for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
+        dataBytes.push(v);
+      }
+      for (let pad = 0; dataBytes.length < dataCw; pad++) dataBytes.push(pad % 2 === 0 ? 0xEC : 0x11);
+
+      // GF(256) Reed-Solomon ECC
+      const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+      let x = 1;
+      for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11D; }
+      for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+      const gfMul = (a, b) => (a && b) ? EXP[LOG[a] + LOG[b]] : 0;
+      let gen = [1];
+      for (let i = 0; i < ecPerBlock; i++) {
+        const next = new Array(gen.length + 1).fill(0);
+        for (let j = 0; j < gen.length; j++) {
+          next[j] ^= gen[j];
+          next[j + 1] ^= gfMul(gen[j], EXP[i]);
+        }
+        gen = next;
+      }
+      const rsEncode = (block) => {
+        const msg = block.concat(new Array(ecPerBlock).fill(0));
+        for (let i = 0; i < block.length; i++) {
+          const factor = msg[i];
+          if (factor !== 0) {
+            for (let j = 0; j < gen.length; j++) msg[i + j] ^= gfMul(gen[j], factor);
           }
         }
+        return msg.slice(block.length);
       };
-      drawFinder(0, 0);
-      drawFinder(0, size - 7);
-      drawFinder(size - 7, 0);
-      let hash = 2166136261;
-      for (let i = 0; i < str.length; i++) {
-        hash ^= str.charCodeAt(i);
-        hash = Math.imul(hash, 16777619) >>> 0;
+
+      const shortLen = Math.floor(dataCw / numBlocks);
+      const longBlocks = dataCw % numBlocks;
+      const dBlocks = [], eBlocks = [];
+      let offset = 0;
+      for (let b = 0; b < numBlocks; b++) {
+        const len = shortLen + (b >= numBlocks - longBlocks ? 1 : 0);
+        const blk = dataBytes.slice(offset, offset + len);
+        offset += len;
+        dBlocks.push(blk);
+        eBlocks.push(rsEncode(blk));
       }
+      const codewords = [];
+      const maxD = Math.max(...dBlocks.map(b => b.length));
+      for (let i = 0; i < maxD; i++) for (const b of dBlocks) if (i < b.length) codewords.push(b[i]);
+      for (let i = 0; i < ecPerBlock; i++) for (const b of eBlocks) codewords.push(b[i]);
+
+      // Matrix placement
+      const mat = Array.from({ length: size }, () => Array(size).fill(false));
+      const fnMask = Array.from({ length: size }, () => Array(size).fill(false));
+      const setFn = (r, c, v) => { if (r >= 0 && r < size && c >= 0 && c < size) { mat[r][c] = Boolean(v); fnMask[r][c] = true; } };
+      const drawFinder = (r0, c0) => {
+        for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+          const inBox = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+          const dark = inBox && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+          setFn(r0 + r, c0 + c, dark);
+        }
+      };
+      drawFinder(0, 0); drawFinder(0, size - 7); drawFinder(size - 7, 0);
+      for (let i = 8; i < size - 8; i++) { setFn(6, i, i % 2 === 0); setFn(i, 6, i % 2 === 0); }
+      for (const r of align) for (const c of align) {
+        if ((r < 9 && c < 9) || (r < 9 && c >= size - 8) || (r >= size - 8 && c < 9)) continue;
+        for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+          setFn(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+        }
+      }
+      // Reserve format info + dark module
+      for (let i = 0; i < 9; i++) { if (i !== 6) { setFn(8, i, false); setFn(i, 8, false); } }
+      for (let i = 0; i < 8; i++) { setFn(8, size - 1 - i, false); setFn(size - 1 - i, 8, false); }
+      setFn(size - 8, 8, true);
+      if (ver >= 7) {
+        // Version information (BCH 18,6)
+        let rem = ver;
+        for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+        const vBits = (ver << 12) | rem;
+        for (let i = 0; i < 18; i++) {
+          const bit = Boolean((vBits >>> i) & 1);
+          const a = size - 11 + (i % 3), b = Math.floor(i / 3);
+          setFn(a, b, bit); setFn(b, a, bit);
+        }
+      }
+
+      // Place data bits with Mask 0 ((r + c) % 2 === 0)
       let bitIdx = 0;
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          const inFinder = (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
-          if (inFinder) continue;
-          const ch = str.length ? str.charCodeAt(bitIdx % str.length) : 0;
-          const v = ((hash >>> (bitIdx % 24)) ^ ch ^ (r * 31 + c * 17)) & 1;
-          cells[r][c] = Boolean(v);
-          bitIdx++;
+      const totalBits = codewords.length * 8;
+      for (let right = size - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        const upward = (((right + 1) & 2) === 0);
+        for (let vert = 0; vert < size; vert++) {
+          const r = upward ? (size - 1 - vert) : vert;
+          for (let j = 0; j < 2; j++) {
+            const c = right - j;
+            if (!fnMask[r][c]) {
+              let dark = false;
+              if (bitIdx < totalBits) {
+                dark = Boolean((codewords[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1);
+              }
+              if ((r + c) % 2 === 0) dark = !dark;
+              mat[r][c] = dark;
+              bitIdx++;
+            }
+          }
         }
       }
+
+      // Format info for ECC Level L (01) + Mask 0 (000) -> 0b01000 -> BCH -> XOR 0x5412 = 0x77C4
+      const fmt = 0x77C4;
+      for (let i = 0; i <= 5; i++) setFn(8, i, (fmt >>> (14 - i)) & 1);
+      setFn(8, 7, (fmt >>> 8) & 1); setFn(8, 8, (fmt >>> 7) & 1); setFn(7, 8, (fmt >>> 6) & 1);
+      for (let i = 9; i < 15; i++) setFn(14 - i, 8, (fmt >>> (14 - i)) & 1);
+      for (let i = 0; i < 8; i++) setFn(8, size - 1 - i, (fmt >>> i) & 1);
+      for (let i = 8; i < 15; i++) setFn(size - 15 + i, 8, (fmt >>> i) & 1);
+      setFn(size - 8, 8, true);
+
+      return { version: ver, size, modules: mat };
+    }
+
+    function renderLocalQrMatrixSvg(payload) {
+      const qr = encodeIso18004QrMatrix(payload);
+      const qz = 4;
       let rects = "";
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          if (cells[r][c]) rects += `<rect x="${c + 2}" y="${r + 2}" width="1" height="1" fill="#09090b"/>`;
+      for (let r = 0; r < qr.size; r++) {
+        for (let c = 0; c < qr.size; c++) {
+          if (qr.modules[r][c]) rects += `<rect x="${c + qz}" y="${r + qz}" width="1" height="1" fill="#09090b"/>`;
         }
       }
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 4} ${size + 4}" class="w-44 h-44 rounded-2xl bg-white p-2" role="img" aria-label="Offline Transfer Code">${rects}</svg>`;
+      const vb = qr.size + qz * 2;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges" class="w-44 h-44 rounded-2xl bg-white p-2" role="img" aria-label="Transfer QR Code">${rects}</svg>`;
     }
 
     function renderClaimTransferModalHtml() {
@@ -31612,7 +31895,7 @@
           localIds: [...ids],
           includePersonalNotes: false,
           includeCustomTags: false,
-          mirrorToDiscogs: false,
+          mirrorToDiscogs: Boolean(state.mirrorTransfersToDiscogs),
           claimUrl: "",
           busy: false,
           error: ""
@@ -31719,7 +32002,7 @@
         } catch (_) {}
         try {
           if (DiscogsSyncQueue.getPendingCount() > 0) {
-            DiscogsSyncQueue.drainOutbox(liveFetchDiscogsProxy);
+            DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
           }
         } catch (_) {}
       });
@@ -32376,6 +32659,7 @@
     }
     getOrCreateClientQuotaId();
     initLocalFirstLayer();
+    if (state.startScreenPreference === "shelf" && (!location || !String(location.search || "").includes("claim="))) state.activeTab = "crate";
     maybeAutoOpenGuidedTour();
     try {
       if (!state.guidedTourOpen && !localStorage.getItem("endgroove_onboarding_v2_done") && state.crateIds.length === 0 && !state.authUser && typeof location !== "undefined" && !location.search.includes("claim=")) {
@@ -32386,7 +32670,7 @@
     try { checkIncomingClaimLinkOnBoot(); } catch (_) {}
     try {
       if (hasAnyDiscogsCredential() && DiscogsSyncQueue.shouldRunIncrementalPull()) {
-        DiscogsSyncQueue.runIncrementalLaunchPull(liveFetchDiscogsProxy).catch(() => {});
+        DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: liveFetchDiscogsProxy }).catch(() => {});
       }
     } catch (_) {}
     if (canCallCloudApi()) {
