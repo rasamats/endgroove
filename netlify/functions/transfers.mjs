@@ -282,6 +282,90 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
       return Response.json({ ok: true, transfers: userList });
     }
 
+    if (action === "create_claim_link") {
+      const initiator = cleanHandle(body.initiator || body.username || "");
+      if (!initiator) {
+        return Response.json({ error: "Initiator handle is required" }, { status: 400 });
+      }
+      const baseSnap = sanitizeAlbumSnapshot(body.album);
+      if (!baseSnap) {
+        return Response.json({ error: "Missing album details for transfer" }, { status: 400 });
+      }
+      const safeSnapshot = { ...baseSnap };
+      delete safeSnapshot.playHistory;
+      delete safeSnapshot.play_history;
+      delete safeSnapshot.purchasePrice;
+      delete safeSnapshot.purchase_price;
+      delete safeSnapshot.storeName;
+      delete safeSnapshot.store_name;
+      delete safeSnapshot.pendingCoords;
+      delete safeSnapshot.pending_coords;
+      if (body.includePersonalNotes && body.album && (body.album.personalNotes || body.album.personal_notes)) {
+        safeSnapshot.personalNotes = String(body.album.personalNotes || body.album.personal_notes).slice(0, 500);
+      } else {
+        delete safeSnapshot.personalNotes;
+        delete safeSnapshot.personal_notes;
+      }
+      if (body.includeCustomTags && body.album && Array.isArray(body.album.customTags)) {
+        safeSnapshot.customTags = body.album.customTags.slice(0, 20).map(x => String(x || "").trim()).filter(Boolean);
+      } else {
+        delete safeSnapshot.customTags;
+        delete safeSnapshot.custom_tags;
+      }
+      const now = Date.now();
+      const id = `xfer_${now}_${crypto.randomBytes(4).toString("hex")}`;
+      const claimToken = crypto.randomBytes(8).toString("hex");
+      const origin = String(body.origin || "https://endgroove.netlify.app").replace(/\/$/, "");
+      const claimUrl = `${origin}/?claim=${encodeURIComponent(id)}&t=${encodeURIComponent(claimToken)}`;
+      const ticket = {
+        id,
+        type: "claim_link",
+        initiator,
+        fromUser: initiator,
+        toUser: "",
+        albumId: safeSnapshot.id,
+        albumSnapshot: safeSnapshot,
+        releaseId: (safeSnapshot.discogs && safeSnapshot.discogs.releaseId) || "",
+        claimToken,
+        claimUrl,
+        mirrorToDiscogs: Boolean(body.mirrorToDiscogs),
+        status: "pending",
+        createdAt: now,
+        updatedAt: now
+      };
+      const next = [ticket, ...list].slice(0, 300);
+      await transferStore.setJSON(TRANSFERS_KEY, next);
+      return Response.json({ ok: true, transfer: ticket, claimUrl });
+    }
+
+    if (action === "redeem_claim") {
+      const transferId = String(body.transferId || "").trim();
+      const claimToken = String(body.claimToken || body.token || "").trim();
+      const claimer = cleanHandle(body.claimer || body.username || "");
+      if (!transferId || !claimToken || !claimer) {
+        return Response.json({ error: "Missing transferId, claimToken, or claimer" }, { status: 400 });
+      }
+      const idx = list.findIndex(t => t.id === transferId);
+      if (idx === -1) {
+        return Response.json({ error: "Transfer not found" }, { status: 404 });
+      }
+      const ticket = list[idx];
+      if (ticket.status !== "pending") {
+        return Response.json({ error: `Transfer is already ${ticket.status}` }, { status: 409 });
+      }
+      if (!ticket.claimToken || ticket.claimToken !== claimToken) {
+        return Response.json({ error: "Invalid claim token" }, { status: 403 });
+      }
+      if (ticket.fromUser === claimer) {
+        return Response.json({ error: "Cannot claim your own transfer" }, { status: 400 });
+      }
+      const updated = { ...ticket, toUser: claimer, status: "accepted", updatedAt: Date.now() };
+      const next = list.slice();
+      next[idx] = updated;
+      await transferStore.setJSON(TRANSFERS_KEY, next);
+      return Response.json({ ok: true, transfer: updated, albumSnapshot: updated.albumSnapshot });
+    }
+
     return Response.json({ error: "Unknown transfers action" }, { status: 400 });
   }
 

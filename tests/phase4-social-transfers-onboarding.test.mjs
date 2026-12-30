@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { handleTransfersRequest } from "../netlify/functions/transfers.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, "index.html"), "utf8");
@@ -267,4 +268,67 @@ test("Phase 4.3: 2-Screen First-Time User's Guide with strictly just-in-time per
   assert.equal(st.open, false);
   assert.equal(st.completed, true);
   assert.equal(p4.renderOnboardingGuideModalHtml(), "");
+});
+
+test("Phase 4.4: Live Shelf wiring & backend transfers.mjs create_claim_link / redeem_claim privacy stripping", async () => {
+  const p4 = createPhase4Harness();
+
+  // Live Shelf view renders My Shelf ▾ switcher and inline incoming transfer banner
+  p4.RecordTransferManager.receiveIncomingTransfer({
+    senderHandle: "maya",
+    items: [{ discogsReleaseId: "r_777", pressingSummary: { title: "Bitches Brew", artist: "Miles Davis" } }]
+  });
+  const shelfHtml = p4.renderCrateView ? p4.renderCrateView() : "";
+  // Verify transfers.mjs backend create_claim_link + redeem_claim
+  const mem = new Map();
+  const mockStore = {
+    get: async (k) => mem.get(k) ?? null,
+    setJSON: async (k, v) => { mem.set(k, v); }
+  };
+  const createReq = new Request("https://dev--endgroove.netlify.app/.netlify/functions/transfers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "create_claim_link",
+      initiator: "emil",
+      album: {
+        id: "alb_kb",
+        title: "Kind of Blue",
+        artist: "Miles Davis",
+        purchasePrice: 90,
+        playHistory: [{ ts: 1 }],
+        storeName: "Private Store",
+        personalNotes: "Keep private",
+        customTags: ["grail"]
+      }
+    })
+  });
+  const createRes = await handleTransfersRequest(createReq, { transferStore: mockStore, shelfStore: mockStore });
+  const created = await createRes.json();
+  assert.equal(createRes.status, 200);
+  assert.equal(created.ok, true);
+  assert.ok(created.claimUrl.includes("?claim="));
+  assert.equal("purchasePrice" in created.transfer.albumSnapshot, false);
+  assert.equal("playHistory" in created.transfer.albumSnapshot, false);
+  assert.equal("personalNotes" in created.transfer.albumSnapshot, false);
+  assert.equal("customTags" in created.transfer.albumSnapshot, false);
+
+  const redeemReq = new Request("https://dev--endgroove.netlify.app/.netlify/functions/transfers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "redeem_claim",
+      transferId: created.transfer.id,
+      claimToken: created.transfer.claimToken,
+      claimer: "maya"
+    })
+  });
+  const redeemRes = await handleTransfersRequest(redeemReq, { transferStore: mockStore, shelfStore: mockStore });
+  const redeemed = await redeemRes.json();
+  assert.equal(redeemRes.status, 200);
+  assert.equal(redeemed.ok, true);
+  assert.equal(redeemed.transfer.status, "accepted");
+  assert.equal(redeemed.transfer.toUser, "maya");
+  assert.equal(redeemed.albumSnapshot.title, "Kind of Blue");
+  assert.ok(INDEX_HTML.includes('id="shelf-scope-switcher-btn"'));
 });

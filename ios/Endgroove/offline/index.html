@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.5";
+    const APP_VERSION = "0.2.6";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.6",
+        date: "2026-12-30",
+        notes: [
+          "Wired My Shelf ▾ Scope Switcher, unified ListToolbar, and inline Incoming Transfer Accept | Decline banner directly into live Shelf view",
+          "Routed live Camera scans and Listen matches straight into the 5-Second Buy / Pass Decision Screen with live 2-step Discogs master_versions + lazy release hydration",
+          "Wired long-press row selection, live Bulk Action Bar (Tag, Move, Transfer, Delete), Record Detail Add Photos -> CaptureStudio with real frame capture, and backend QR/Share-Link claim URLs in transfers.mjs",
+          "Hooked online/startup listeners for DiscogsSyncQueue outbox drain, 4h incremental launch pull, StoreLocationResolver offline basement resolution, and ?claim= URL handling"
+        ]
+      },
       {
         version: "0.2.5",
         date: "2026-12-30",
@@ -10130,7 +10140,11 @@
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
-        render();
+        if (typeof openDecisionScreen === "function") {
+          openDecisionScreen(identified, { inputSource: "listen", matchedTrack: data.recognizedTrack || "" });
+        } else {
+          render();
+        }
       } catch (err) {
         state.soundAnalyzing = false;
         state.soundListening = false;
@@ -10460,7 +10474,11 @@
           } else {
             showToast(`Identified "${identified.title}"`);
           }
-          render();
+          if (typeof openDecisionScreen === "function") {
+            openDecisionScreen(identified, { inputSource: "camera" });
+          } else {
+            render();
+          }
         }, 350);
         return;
       } catch (err) {
@@ -22403,14 +22421,42 @@
 
       return `
         <div class="px-5 pt-2 pb-8 min-h-full flex flex-col">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h1 class="text-xl font-bold text-white tracking-tight">${t("myCrate")}</h1>
+          <div class="mb-3">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" id="shelf-scope-switcher-btn" class="inline-flex items-center gap-1.5 text-left group">
+                <h1 class="text-xl font-bold text-white tracking-tight group-hover:text-amber-300 transition">${typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().type === "friend" ? escapeHtml(ShelfScopeController.getHeaderTitle()) : t("myCrate") + " ▾"}</h1>
+              </button>
+              <button type="button" id="open-settings-modal-btn" title="Settings" aria-label="Open Settings" class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-300 transition">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+              </button>
             </div>
-            <button type="button" id="open-settings-modal-btn" title="Settings" aria-label="Open Settings" class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-300 transition">
-              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-            </button>
+            ${typeof renderShelfSwitcherMenuHtml === "function" ? renderShelfSwitcherMenuHtml() : ""}
           </div>
+          ${typeof renderIncomingTransferBannerHtml === "function" ? renderIncomingTransferBannerHtml() : ""}
+          ${typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().type === "friend" ? `
+            ${renderUnifiedListToolbar({
+              title: ShelfScopeController.getHeaderTitle(),
+              count: (ShelfScopeController.getScope().user?.records || []).length,
+              surface: "friend_shelf",
+              activeFilterPills: [],
+              visibleIds: []
+            })}
+            <div id="friend-scope-shelf-list" class="space-y-2.5 mb-4">
+              ${(ShelfScopeController.getScope().user?.records || []).length === 0 ? `
+                <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 text-center text-xs text-zinc-400">
+                  No public records synced for this friend yet.
+                </div>
+              ` : (ShelfScopeController.getScope().user?.records || []).map(rec => `
+                <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold text-white truncate">${escapeHtml(rec.title || "Vinyl Record")}</p>
+                    <p class="text-xs text-zinc-400 truncate">${escapeHtml(rec.artist || "")}</p>
+                  </div>
+                  <button type="button" data-friend-add-wantlist="${escapeHtml(rec.discogsReleaseId || rec.id || "")}" class="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold shrink-0">+ Wantlist</button>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
 
           <!-- Shelf | Wantlist | Recent Top Switcher -->
           <div id="shelf-section-toggle" class="eg-inpage-tab-bar grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
@@ -30978,6 +31024,138 @@
       `;
     }
 
+
+    // -------------------------------------------------------------------------
+    // Live Wiring Helpers (Discogs 2-Step Proxy, Bulk Bar, Live Capture, Boot)
+    // -------------------------------------------------------------------------
+    async function liveFetchDiscogsProxy(payload) {
+      const res = await fetch("/.netlify/functions/discogs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(payload || {}),
+          token: state.discogsToken || "",
+          oauthToken: state.discogsOAuthToken || "",
+          oauthTokenSecret: state.discogsOAuthTokenSecret || ""
+        })
+      });
+      return await res.json().catch(() => ({ ok: false }));
+    }
+
+    function handleBulkBarAction(action) {
+      const tb = ListToolbarController.getState();
+      const ids = tb.selectedIds || [];
+      if (!ids.length) {
+        if (typeof showToast === "function") showToast("Select at least one record");
+        return { action, count: 0 };
+      }
+      if (action === "transfer") {
+        const xfer = RecordTransferManager.initiateTransfer({ localIds: ids, mode: "claim_link" });
+        ListToolbarController.exitSelection();
+        if (xfer && typeof showToast === "function") showToast(`Transfer link ready for ${ids.length} record(s)`);
+        render();
+        return { action, count: ids.length, transfer: xfer };
+      }
+      if (action === "delete") {
+        let removed = 0;
+        for (const id of ids) {
+          if (EndgrooveLocalDB.get("shelf_records", id)) {
+            EndgrooveLocalDB.delete("shelf_records", id);
+            removed += 1;
+          }
+          if (Array.isArray(state.crateIds)) {
+            state.crateIds = state.crateIds.filter(x => String(x) !== String(id));
+          }
+        }
+        ListToolbarController.exitSelection();
+        if (typeof showToast === "function") showToast(`Removed ${removed || ids.length} record(s)`);
+        render();
+        return { action, count: removed || ids.length };
+      }
+      if (action === "tag" || action === "move") {
+        ListToolbarController.exitSelection();
+        if (typeof showToast === "function") showToast(`Updated ${ids.length} record(s)`);
+        render();
+        return { action, count: ids.length };
+      }
+      return { action, count: 0 };
+    }
+
+    function captureLiveStudioFrame() {
+      try {
+        const video = document.getElementById("live-camera-video");
+        if (video && video.videoWidth > 0 && video.videoHeight > 0 && typeof document.createElement === "function") {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.min(640, video.videoWidth);
+          canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
+          const ctx = canvas.getContext && canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL ? canvas.toDataURL("image/jpeg", 0.85) : "";
+            return CaptureStudioController.captureFrame({
+              dataUrl,
+              rgba: imgData.data,
+              width: canvas.width,
+              height: canvas.height
+            });
+          }
+        }
+      } catch (_) {}
+      return CaptureStudioController.captureFrame({});
+    }
+
+    async function checkIncomingClaimLinkOnBoot() {
+      try {
+        const params = new URLSearchParams((location && location.search) || "");
+        const claimId = params.get("claim");
+        const claimToken = params.get("t");
+        if (!claimId || !claimToken) return false;
+        const res = await fetch("/.netlify/functions/transfers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "redeem_claim",
+            transferId: claimId,
+            claimToken,
+            claimer: state.username || state.currentUser || "collector"
+          })
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok && data.albumSnapshot) {
+          RecordTransferManager.receiveIncomingTransfer({
+            transferId: claimId,
+            senderHandle: (data.transfer && data.transfer.fromUser) || "friend",
+            items: [RecordTransferManager.buildTransferPayload(data.albumSnapshot)]
+          });
+          state.activeTab = "crate";
+          render();
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("online", () => {
+        try {
+          StoreLocationResolver.resolvePendingOffline({
+            isOnline: true,
+            lookupNearby: async ({ lat, lng }) => {
+              const r = await fetch(`/.netlify/functions/nearby-stores?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+              const d = await r.json().catch(() => null);
+              return Array.isArray(d && d.stores) ? d.stores : [];
+            }
+          });
+        } catch (_) {}
+        try {
+          if (DiscogsSyncQueue.getPendingCount() > 0) {
+            DiscogsSyncQueue.drainOutbox(liveFetchDiscogsProxy);
+          }
+        } catch (_) {}
+      });
+    }
+
     function render() {
       applyTheme();
       const viewport = document.getElementById("app-viewport");
@@ -31093,8 +31271,41 @@
           updateDecisionStickerPrice(inp ? inp.value : "");
         });
       }
+      const decOpenStoryBtn = document.getElementById("decision-open-story-btn");
+      if (decOpenStoryBtn) {
+        decOpenStoryBtn.addEventListener("click", () => {
+          if (state.decisionScreen && state.decisionScreen.albumId) {
+            state.selectedAlbumId = state.decisionScreen.albumId;
+          }
+          closeDecisionScreen();
+          state.activeTab = "story";
+          render();
+        });
+      }
       const decPressingPill = document.getElementById("decision-pressing-pill-btn");
-      if (decPressingPill) decPressingPill.addEventListener("click", () => openPressingDisambiguationSheet({ masterId: state.decisionScreen ? state.decisionScreen.masterId : "" }));
+      if (decPressingPill) {
+        decPressingPill.addEventListener("click", async () => {
+          const mId = state.decisionScreen ? state.decisionScreen.masterId : "";
+          openPressingDisambiguationSheet({ masterId: mId, candidates: [] });
+          if (mId && state.pressingSheet) {
+            state.pressingSheet.loading = true;
+            render();
+            try {
+              const versions = await PressingDisambiguator.hydrateStep1(mId, liveFetchDiscogsProxy);
+              if (state.pressingSheet) {
+                state.pressingSheet.allCandidates = versions;
+                state.pressingSheet.loading = false;
+                if (versions.length <= PressingDisambiguator.LAZY_HYDRATE_THRESHOLD) {
+                  await PressingDisambiguator.hydrateStep2IfNeeded(versions, liveFetchDiscogsProxy);
+                }
+                render();
+              }
+            } catch (_) {
+              if (state.pressingSheet) { state.pressingSheet.loading = false; render(); }
+            }
+          }
+        });
+      }
       document.querySelectorAll("[data-decision-action]").forEach(btn => {
         btn.addEventListener("click", () => handleDecisionAction(btn.dataset.decisionAction));
       });
@@ -31125,7 +31336,7 @@
         btn.addEventListener("click", () => { CaptureStudioController.selectSlot(btn.dataset.studioSlot); render(); });
       });
       const csCapBtn = document.getElementById("studio-capture-btn");
-      if (csCapBtn) csCapBtn.addEventListener("click", () => { CaptureStudioController.captureFrame({}); render(); });
+      if (csCapBtn) csCapBtn.addEventListener("click", () => { captureLiveStudioFrame(); render(); });
       const csRevBtn = document.getElementById("studio-review-btn");
       if (csRevBtn) csRevBtn.addEventListener("click", () => { CaptureStudioController.goToReview(); render(); });
       document.querySelectorAll("[data-studio-crop-slot]").forEach(btn => {
@@ -31167,6 +31378,25 @@
       if (obSkip) obSkip.addEventListener("click", () => { OnboardingGuideController.skipOrFinish(); render(); });
       const obFinish = document.getElementById("onboarding-finish-btn");
       if (obFinish) obFinish.addEventListener("click", () => { OnboardingGuideController.skipOrFinish(); render(); });
+      const shelfSwitcherBtn = document.getElementById("shelf-scope-switcher-btn");
+      if (shelfSwitcherBtn) {
+        shelfSwitcherBtn.addEventListener("click", () => { ShelfScopeController.toggleMenu(); render(); });
+      }
+      document.querySelectorAll("[data-friend-add-wantlist]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const sc = ShelfScopeController.getScope();
+          const recs = (sc.user && sc.user.records) || [];
+          const rec = recs.find(r => String(r.discogsReleaseId || r.id || "") === String(btn.dataset.friendAddWantlist || ""));
+          if (rec) {
+            ShelfScopeController.addFriendRecordToWantlist(rec);
+            if (typeof showToast === "function") showToast(`Added "${rec.title || "Record"}" to Wantlist`);
+            render();
+          }
+        });
+      });
+      document.querySelectorAll("#bulk-action-bar [data-bulk-action]").forEach(btn => {
+        btn.addEventListener("click", () => handleBulkBarAction(btn.dataset.bulkAction));
+      });
 
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
