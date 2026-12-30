@@ -169,6 +169,17 @@ export async function enrichMissingReleaseInfo({ artist = "", title = "", master
   return out;
 }
 
+export function extractDiscogsRateLimit(res) {
+  if (!res || !res.headers || typeof res.headers.get !== "function") {
+    return { limit: null, remaining: null, used: null };
+  }
+  const limit = Number(res.headers.get("x-discogs-ratelimit") || 0) || null;
+  const remRaw = res.headers.get("x-discogs-ratelimit-remaining");
+  const remaining = remRaw !== null && remRaw !== "" && Number.isFinite(Number(remRaw)) ? Number(remRaw) : null;
+  const used = Number(res.headers.get("x-discogs-ratelimit-used") || 0) || null;
+  return { limit, remaining, used };
+}
+
 export async function handleDiscogsRequest(req, options = {}) {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -515,10 +526,31 @@ export async function handleDiscogsRequest(req, options = {}) {
           { status: res.status }
         );
       }
+      const allReleases = Array.isArray(data.releases) ? data.releases : [];
+      const isIncremental = Boolean(body && body.incremental);
+      const knownSet = new Set(
+        Array.isArray(body && body.knownInstanceIds)
+          ? body.knownInstanceIds.map(v => String(v || "").trim()).filter(Boolean)
+          : []
+      );
+      let releases = allReleases;
+      let stoppedEarly = false;
+      if (isIncremental && knownSet.size > 0) {
+        releases = [];
+        for (const rel of allReleases) {
+          const instId = String(rel?.instance_id || "").trim();
+          if (instId && knownSet.has(instId)) {
+            stoppedEarly = true;
+            break;
+          }
+          releases.push(rel);
+        }
+      }
       return Response.json({
         ok: true,
         pagination: data.pagination,
-        releases: data.releases || [],
+        releases,
+        stoppedEarly,
         rateLimit: { limit: rlLimit, remaining: rlRemaining, used: rlUsed }
       });
     }
@@ -545,7 +577,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       if (!res.ok) {
         return Response.json({ error: data.message || `Discogs wantlist add failed (${res.status})` }, { status: res.status });
       }
-      return Response.json({ ok: true, id: data.id || Number(releaseId) || releaseId, notes: data.notes || putBody.notes || "" });
+      return Response.json({ ok: true, id: data.id || Number(releaseId) || releaseId, notes: data.notes || putBody.notes || "", rateLimit: extractDiscogsRateLimit(res) });
     }
 
     if (action === "wantlist_remove") {

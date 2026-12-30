@@ -2640,7 +2640,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.98";
+    const APP_VERSION = "0.2.1";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2689,6 +2689,14 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.1",
+        date: "2026-12-30",
+        notes: [
+          "Phase 1 Local-First Foundation: stood up the 7-table IndexedDB repository (shelf_records, wantlist_items, store_sessions/items, bin_log, connected_friends, transfers, discogs_outbox) with client UUID local_id mapping, duplicate instance_id support, and automatic legacy localStorage migration.",
+          "Added DiscogsSyncQueue with optimistic local writes, outbox add+delete coalescing, 4-hour incremental launch pulls, 24-hour live-scan cache, and a 60 req/min rate-limit governor reserving 12 req/min for live scans with 60s 429 backoff."
+        ]
+      },
       {
         version: "0.1.98",
         date: "2026-12-29",
@@ -17361,6 +17369,838 @@
       return Math.max(minScale, Math.min(maxScale, next));
     }
 
+
+    // =========================================================================
+    // Phase 1 (v0.2.1): Local-First 7-Table Repository & Discogs Sync Queue
+    // =========================================================================
+    const ENDGROOVE_LOCAL_DB_NAME = "endgroove_local_v2";
+    const ENDGROOVE_LOCAL_DB_VERSION = 1;
+    const ENDGROOVE_LOCAL_META_KEY = "endgroove_local_db_meta_v2";
+    const ENDGROOVE_LIVE_SCAN_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const ENDGROOVE_INCREMENTAL_PULL_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+    const LOCAL_DB_SCHEMA = {
+      shelf_records: {
+        keyPath: "local_id",
+        indexes: [
+          { name: "by_release", keyPath: "discogs_release_id", unique: false },
+          { name: "by_master", keyPath: "discogs_master_id", unique: false },
+          { name: "by_instance", keyPath: "discogs_instance_id", unique: false },
+          { name: "by_sync_state", keyPath: "sync_state", unique: false }
+        ]
+      },
+      wantlist_items: {
+        keyPath: "local_id",
+        indexes: [
+          { name: "by_release", keyPath: "discogs_release_id", unique: true },
+          { name: "by_master", keyPath: "discogs_master_id", unique: false },
+          { name: "by_sync_state", keyPath: "sync_state", unique: false }
+        ]
+      },
+      store_sessions: {
+        keyPath: "session_id",
+        indexes: [{ name: "by_status", keyPath: "status", unique: false }]
+      },
+      store_session_items: {
+        keyPath: "item_id",
+        indexes: [
+          { name: "by_session", keyPath: "session_id", unique: false },
+          { name: "by_local_id", keyPath: "local_id", unique: false }
+        ]
+      },
+      bin_log: {
+        keyPath: "log_id",
+        indexes: [
+          { name: "by_master", keyPath: "discogs_master_id", unique: false },
+          { name: "by_release", keyPath: "discogs_release_id", unique: false },
+          { name: "by_created", keyPath: "created_at", unique: false }
+        ]
+      },
+      connected_friends: {
+        keyPath: "friend_id",
+        indexes: [{ name: "by_handle", keyPath: "handle", unique: false }]
+      },
+      transfers: {
+        keyPath: "transfer_id",
+        indexes: [{ name: "by_status", keyPath: "status", unique: false }]
+      },
+      discogs_outbox: {
+        keyPath: "outbox_id",
+        indexes: [
+          { name: "by_local_id", keyPath: "local_id", unique: false },
+          { name: "by_next_attempt", keyPath: "next_attempt_at", unique: false }
+        ]
+      }
+    };
+
+    function generateLocalUuid() {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        const v = c === "x" ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+      });
+    }
+
+    function createEndgrooveLocalDB() {
+      const tables = {};
+      for (const name of Object.keys(LOCAL_DB_SCHEMA)) {
+        tables[name] = new Map();
+      }
+      let idbPromise = null;
+      let hydrated = false;
+      const liveScanCache = new Map();
+
+      function openIDB() {
+        if (typeof indexedDB === "undefined" || !indexedDB || typeof indexedDB.open !== "function") {
+          return Promise.resolve(null);
+        }
+        if (idbPromise) return idbPromise;
+        idbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(ENDGROOVE_LOCAL_DB_NAME, ENDGROOVE_LOCAL_DB_VERSION);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              for (const [storeName, cfg] of Object.entries(LOCAL_DB_SCHEMA)) {
+                let store;
+                if (!db.objectStoreNames.contains(storeName)) {
+                  store = db.createObjectStore(storeName, { keyPath: cfg.keyPath });
+                } else {
+                  store = req.transaction.objectStore(storeName);
+                }
+                for (const idx of cfg.indexes) {
+                  if (!store.indexNames.contains(idx.name)) {
+                    store.createIndex(idx.name, idx.keyPath, { unique: !!idx.unique });
+                  }
+                }
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        return idbPromise;
+      }
+
+      function persistRow(tableName, row) {
+        return openIDB().then((db) => {
+          if (!db) return false;
+          return new Promise((resolve) => {
+            try {
+              const tx = db.transaction(tableName, "readwrite");
+              tx.objectStore(tableName).put(row);
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+            } catch (_) {
+              resolve(false);
+            }
+          });
+        });
+      }
+
+      function removeRow(tableName, key) {
+        return openIDB().then((db) => {
+          if (!db) return false;
+          return new Promise((resolve) => {
+            try {
+              const tx = db.transaction(tableName, "readwrite");
+              tx.objectStore(tableName).delete(key);
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+            } catch (_) {
+              resolve(false);
+            }
+          });
+        });
+      }
+
+      async function hydrateFromIDB() {
+        const db = await openIDB();
+        if (!db) {
+          hydrated = true;
+          return false;
+        }
+        const storeNames = Object.keys(LOCAL_DB_SCHEMA);
+        await new Promise((resolve) => {
+          try {
+            const tx = db.transaction(storeNames, "readonly");
+            for (const name of storeNames) {
+              const keyPath = LOCAL_DB_SCHEMA[name].keyPath;
+              const req = tx.objectStore(name).getAll();
+              req.onsuccess = () => {
+                const rows = Array.isArray(req.result) ? req.result : [];
+                for (const row of rows) {
+                  if (row && row[keyPath] != null) {
+                    tables[name].set(String(row[keyPath]), row);
+                  }
+                }
+              };
+            }
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+        hydrated = true;
+        return true;
+      }
+
+      function put(tableName, record) {
+        const cfg = LOCAL_DB_SCHEMA[tableName];
+        if (!cfg || !record || typeof record !== "object") {
+          throw new Error(`Invalid local DB table or record: ${tableName}`);
+        }
+        const keyPath = cfg.keyPath;
+        const copy = { ...record };
+        if (!copy[keyPath]) {
+          copy[keyPath] = generateLocalUuid();
+        }
+        // Enforce UNIQUE discogs_release_id on wantlist_items
+        if (tableName === "wantlist_items" && copy.discogs_release_id) {
+          const rid = String(copy.discogs_release_id);
+          for (const [k, existing] of tables.wantlist_items.entries()) {
+            if (String(existing.discogs_release_id || "") === rid && k !== String(copy[keyPath])) {
+              copy[keyPath] = existing[keyPath];
+              break;
+            }
+          }
+        }
+        tables[tableName].set(String(copy[keyPath]), copy);
+        persistRow(tableName, copy);
+        return copy;
+      }
+
+      function get(tableName, key) {
+        if (!tables[tableName] || key == null) return null;
+        return tables[tableName].get(String(key)) || null;
+      }
+
+      function getAll(tableName) {
+        if (!tables[tableName]) return [];
+        return Array.from(tables[tableName].values());
+      }
+
+      function del(tableName, key) {
+        if (!tables[tableName] || key == null) return false;
+        const existed = tables[tableName].delete(String(key));
+        if (existed) removeRow(tableName, String(key));
+        return existed;
+      }
+
+      function clearTable(tableName) {
+        if (!tables[tableName]) return;
+        tables[tableName].clear();
+        openIDB().then((db) => {
+          if (!db) return;
+          try {
+            const tx = db.transaction(tableName, "readwrite");
+            tx.objectStore(tableName).clear();
+          } catch (_) {}
+        });
+      }
+
+      function findByField(tableName, field, value) {
+        if (!tables[tableName] || value == null || value === "") return [];
+        const target = String(value);
+        const out = [];
+        for (const row of tables[tableName].values()) {
+          if (row && String(row[field] ?? "") === target) out.push(row);
+        }
+        return out;
+      }
+
+      function resolveRecordOwnership({ masterId = "", releaseId = "", albumId = "" } = {}) {
+        const mId = String(masterId || "").trim();
+        const rId = String(releaseId || "").trim();
+        const aId = String(albumId || "").trim();
+
+        const shelfCopies = getAll("shelf_records").filter((row) => {
+          if (row.sync_state === "pending_delete") return false;
+          if (rId && String(row.discogs_release_id || "") === rId) return true;
+          if (mId && String(row.discogs_master_id || "") === mId) return true;
+          if (aId && String(row.album_id || "") === aId) return true;
+          return false;
+        });
+
+        const wantlistItem = getAll("wantlist_items").find((row) => {
+          if (row.sync_state === "pending_delete") return false;
+          if (rId && String(row.discogs_release_id || "") === rId) return true;
+          if (mId && String(row.discogs_master_id || "") === mId) return true;
+          if (aId && String(row.album_id || "") === aId) return true;
+          return false;
+        }) || null;
+
+        const passedLogs = getAll("bin_log")
+          .filter((row) => {
+            if (row.triage_action !== "passed") return false;
+            if (rId && String(row.discogs_release_id || "") === rId) return true;
+            if (mId && String(row.discogs_master_id || "") === mId) return true;
+            if (aId && String(row.album_id || "") === aId) return true;
+            return false;
+          })
+          .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+        const lastPassed = passedLogs[0] || null;
+
+        const friendWantlistHits = [];
+        if (mId || rId) {
+          for (const friend of getAll("connected_friends")) {
+            if (!friend || !friend.enable_store_alerts) continue;
+            let masters = [];
+            try {
+              masters = JSON.parse(friend.cached_wantlist_masters_json || "[]");
+            } catch (_) {}
+            if (Array.isArray(masters) && masters.some((x) => String(x) === mId || (rId && String(x) === rId))) {
+              friendWantlistHits.push({
+                friend_id: friend.friend_id,
+                handle: friend.handle || "",
+                display_name: friend.display_name || friend.handle || "Friend"
+              });
+            }
+          }
+        }
+
+        let status = "not_in_collection";
+        if (shelfCopies.length > 0) status = "in_shelf";
+        else if (wantlistItem) status = "on_wantlist";
+        else if (lastPassed) status = "passed_previously";
+
+        return {
+          status,
+          shelfCopies,
+          wantlistItem,
+          lastPassed,
+          friendWantlistHits
+        };
+      }
+
+      function migrateFromLegacyState() {
+        const migrated = { shelf: 0, wantlist: 0, binLog: 0, transfers: 0 };
+        const existingShelfByAlbum = new Map();
+        for (const r of getAll("shelf_records")) {
+          if (r.album_id) existingShelfByAlbum.set(String(r.album_id), r);
+        }
+
+        if (Array.isArray(state.crateIds)) {
+          for (const albumId of state.crateIds) {
+            const alb = ALBUMS[albumId];
+            if (!alb) continue;
+            if (existingShelfByAlbum.has(String(albumId))) continue;
+            const releaseId = String(alb?.discogs?.releaseId || alb?.discogsReleaseId || "").trim();
+            const masterId = String(alb?.discogs?.masterId || "").trim();
+            const instanceId = String(alb?.discogs?.instanceId || alb?.discogsInstanceId || "").trim();
+            const folderId = Number(alb?.discogs?.folderId || 1) || 1;
+            const photos = typeof getRecordPhotos === "function" ? getRecordPhotos(albumId) : [];
+            put("shelf_records", {
+              local_id: generateLocalUuid(),
+              album_id: String(albumId),
+              discogs_release_id: releaseId,
+              discogs_master_id: masterId,
+              discogs_instance_id: instanceId,
+              discogs_folder_id: folderId,
+              media_condition: String(alb?.mediaCondition || ""),
+              sleeve_condition: String(alb?.sleeveCondition || ""),
+              personal_notes: String(alb?.userNotes || ""),
+              custom_tags_json: JSON.stringify(state.albumCrateMap?.[albumId] ? [state.albumCrateMap[albumId]] : []),
+              photo_uris_json: JSON.stringify(Array.isArray(photos) ? photos.map(p => p.id || p.url || "") : []),
+              provenance_json: JSON.stringify({
+                purchasePrice: alb?.purchasePrice ?? null,
+                storeName: alb?.purchasedStore || ""
+              }),
+              sync_state: instanceId ? "synced" : "local_only",
+              updated_at: Date.now()
+            });
+            migrated.shelf++;
+          }
+        }
+
+        const existingWantByAlbum = new Set(getAll("wantlist_items").map(w => String(w.album_id || "")));
+        if (Array.isArray(state.wantlistIds)) {
+          for (const albumId of state.wantlistIds) {
+            const alb = ALBUMS[albumId];
+            if (!alb || existingWantByAlbum.has(String(albumId))) continue;
+            const releaseId = String(alb?.discogs?.releaseId || alb?.discogsReleaseId || "").trim();
+            const masterId = String(alb?.discogs?.masterId || "").trim();
+            put("wantlist_items", {
+              local_id: generateLocalUuid(),
+              album_id: String(albumId),
+              discogs_release_id: releaseId,
+              discogs_master_id: masterId,
+              origin: String(state.wantlistOrigins?.[albumId]?.origin || "scanned"),
+              sync_state: alb?.inDiscogsWantlist ? "synced" : "local_only",
+              updated_at: Date.now()
+            });
+            migrated.wantlist++;
+          }
+        }
+
+        const existingBinKeys = new Set(getAll("bin_log").map(b => `${b.album_id}:${b.created_at}`));
+        if (Array.isArray(state.viewedHistory)) {
+          for (const entry of state.viewedHistory) {
+            if (!entry || !entry.id) continue;
+            const ts = Number(entry.viewedAt) || Date.now();
+            const dedupKey = `${entry.id}:${ts}`;
+            if (existingBinKeys.has(dedupKey)) continue;
+            const alb = ALBUMS[entry.id];
+            put("bin_log", {
+              log_id: generateLocalUuid(),
+              album_id: String(entry.id),
+              discogs_release_id: String(alb?.discogs?.releaseId || entry.releaseId || ""),
+              discogs_master_id: String(alb?.discogs?.masterId || entry.masterId || ""),
+              input_source: entry.origin === "listen" ? "listen" : (entry.origin === "search" ? "manual" : "camera"),
+              matched_track: String(entry.matchedTrack || ""),
+              triage_action: entry.triageAction || "viewed",
+              sticker_price: entry.stickerPrice ?? null,
+              store_name: String(entry.storeName || ""),
+              created_at: ts
+            });
+            migrated.binLog++;
+          }
+        }
+
+        return migrated;
+      }
+
+      return {
+        schema: LOCAL_DB_SCHEMA,
+        hydrateFromIDB,
+        isHydrated: () => hydrated,
+        put,
+        get,
+        getAll,
+        delete: del,
+        clearTable,
+        findByField,
+        resolveRecordOwnership,
+        migrateFromLegacyState,
+        liveScanCache
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Discogs Rate-Limit Governor (60 req/min budget, 12 req/min live reserve)
+    // -------------------------------------------------------------------------
+    function createDiscogsRateLimitGovernor({ maxPerMin = 60, liveScanReserve = 12, backoff429Ms = 60000 } = {}) {
+      const timestamps = [];
+      let serverRemaining = null;
+      let backoffUntil = 0;
+
+      function prune(now) {
+        const cutoff = now - 60000;
+        while (timestamps.length && timestamps[0] <= cutoff) {
+          timestamps.shift();
+        }
+      }
+
+      function getState(now = Date.now()) {
+        prune(now);
+        if (backoffUntil > 0 && now >= backoffUntil) {
+          backoffUntil = 0;
+          serverRemaining = null;
+        }
+        const localRemaining = Math.max(0, maxPerMin - timestamps.length);
+        const effectiveRemaining = serverRemaining !== null ? Math.min(localRemaining, serverRemaining) : localRemaining;
+        return {
+          maxPerMin,
+          liveScanReserve,
+          usedInWindow: timestamps.length,
+          serverRemaining,
+          effectiveRemaining,
+          inBackoff: now < backoffUntil,
+          backoffUntil
+        };
+      }
+
+      function canDispatch(priority = "background", now = Date.now()) {
+        const st = getState(now);
+        if (st.inBackoff) return false;
+        if (priority === "live_scan") {
+          return st.effectiveRemaining > 0;
+        }
+        // Background outbox drains yield once remaining hits or drops below the 12 req/min reserve
+        return st.effectiveRemaining > liveScanReserve;
+      }
+
+      function recordRequest(now = Date.now()) {
+        prune(now);
+        timestamps.push(now);
+      }
+
+      function recordResponse({ status = 200, remaining = null, now = Date.now() } = {}) {
+        if (remaining !== null && remaining !== undefined && Number.isFinite(Number(remaining))) {
+          serverRemaining = Math.max(0, Number(remaining));
+        }
+        if (Number(status) === 429) {
+          backoffUntil = now + backoff429Ms;
+          serverRemaining = 0;
+        }
+      }
+
+      function reset() {
+        timestamps.length = 0;
+        serverRemaining = null;
+        backoffUntil = 0;
+      }
+
+      return {
+        canDispatch,
+        recordRequest,
+        recordResponse,
+        getState,
+        reset
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Discogs Local-First Sync Queue (Outbox + Coalescing + 4 Sync Triggers)
+    // -------------------------------------------------------------------------
+    function createDiscogsSyncQueue(localDB, governor) {
+      let lastIncrementalPullAt = 0;
+      let lastFullReconcileAt = 0;
+
+      function loadMeta() {
+        try {
+          const raw = localStorage.getItem(ENDGROOVE_LOCAL_META_KEY);
+          if (raw) {
+            const m = JSON.parse(raw);
+            lastIncrementalPullAt = Number(m.lastIncrementalPullAt) || 0;
+            lastFullReconcileAt = Number(m.lastFullReconcileAt) || 0;
+          }
+        } catch (_) {}
+      }
+
+      function saveMeta() {
+        try {
+          localStorage.setItem(ENDGROOVE_LOCAL_META_KEY, JSON.stringify({
+            lastIncrementalPullAt,
+            lastFullReconcileAt
+          }));
+        } catch (_) {}
+      }
+
+      // Trigger 1: Local Mutation (Push) with optimistic local write + outbox coalescing
+      function enqueueMutation(mutationType, localId, payload = {}, now = Date.now()) {
+        const lid = String(localId || "").trim();
+        const existing = localDB.getAll("discogs_outbox").sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+
+        // Coalesce pending shelf_add + shelf_delete for same local_id -> cancel both (0 network calls)
+        if (mutationType === "shelf_delete") {
+          const pendingAdd = existing.find(item => item.local_id === lid && item.mutation_type === "shelf_add");
+          if (pendingAdd) {
+            localDB.delete("discogs_outbox", pendingAdd.outbox_id);
+            // Also drop any intermediate condition updates for this unsynced record
+            for (const item of existing) {
+              if (item.local_id === lid && item.mutation_type === "shelf_update_condition") {
+                localDB.delete("discogs_outbox", item.outbox_id);
+              }
+            }
+            return { coalesced: true, cancelled: true, item: null };
+          }
+        }
+
+        // Coalesce pending wantlist_add + wantlist_remove for same releaseId -> cancel both
+        if (mutationType === "wantlist_remove") {
+          const rid = String(payload.releaseId || "").trim();
+          const pendingWantAdd = existing.find((item) => {
+            if (item.mutation_type !== "wantlist_add") return false;
+            if (item.local_id === lid) return true;
+            try {
+              const p = JSON.parse(item.payload_json || "{}");
+              return rid && String(p.releaseId || "") === rid;
+            } catch (_) { return false; }
+          });
+          if (pendingWantAdd) {
+            localDB.delete("discogs_outbox", pendingWantAdd.outbox_id);
+            return { coalesced: true, cancelled: true, item: null };
+          }
+        }
+
+        // Coalesce consecutive shelf_update_condition for same local_id -> replace with latest
+        if (mutationType === "shelf_update_condition") {
+          const pendingCond = existing.find(item => item.local_id === lid && item.mutation_type === "shelf_update_condition");
+          if (pendingCond) {
+            let prevPayload = {};
+            try { prevPayload = JSON.parse(pendingCond.payload_json || "{}"); } catch (_) {}
+            const merged = localDB.put("discogs_outbox", {
+              ...pendingCond,
+              payload_json: JSON.stringify({ ...prevPayload, ...payload }),
+              next_attempt_at: now
+            });
+            return { coalesced: true, cancelled: false, item: merged };
+          }
+        }
+
+        const row = localDB.put("discogs_outbox", {
+          outbox_id: generateLocalUuid(),
+          mutation_type: mutationType,
+          local_id: lid,
+          payload_json: JSON.stringify(payload || {}),
+          attempts: 0,
+          next_attempt_at: now,
+          created_at: now
+        });
+        return { coalesced: false, cancelled: false, item: row };
+      }
+
+      async function drainOutbox({ executor, now = Date.now() } = {}) {
+        if (typeof executor !== "function") return { processed: 0, deferred: 0, failed: 0 };
+        const items = localDB.getAll("discogs_outbox")
+          .filter(item => (Number(item.next_attempt_at) || 0) <= now)
+          .sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+
+        let processed = 0;
+        let deferred = 0;
+        let failed = 0;
+
+        for (const item of items) {
+          if (!governor.canDispatch("background", now)) {
+            deferred += items.length - processed - failed;
+            break;
+          }
+          governor.recordRequest(now);
+          let payload = {};
+          try { payload = JSON.parse(item.payload_json || "{}"); } catch (_) {}
+
+          try {
+            const res = await executor(item, payload);
+            const status = Number(res?.status || (res?.ok ? 200 : 500));
+            const remaining = res?.rateLimit?.remaining ?? res?.remaining ?? null;
+            governor.recordResponse({ status, remaining, now });
+
+            if (res && res.ok) {
+              localDB.delete("discogs_outbox", item.outbox_id);
+              const shelfRow = localDB.get("shelf_records", item.local_id);
+              if (shelfRow) {
+                if (item.mutation_type === "shelf_delete") {
+                  localDB.delete("shelf_records", item.local_id);
+                } else {
+                  localDB.put("shelf_records", {
+                    ...shelfRow,
+                    discogs_instance_id: String(res.instanceId || shelfRow.discogs_instance_id || ""),
+                    sync_state: "synced",
+                    updated_at: now
+                  });
+                }
+              }
+              const wantRow = localDB.get("wantlist_items", item.local_id);
+              if (wantRow) {
+                if (item.mutation_type === "wantlist_remove") {
+                  localDB.delete("wantlist_items", item.local_id);
+                } else {
+                  localDB.put("wantlist_items", { ...wantRow, sync_state: "synced", updated_at: now });
+                }
+              }
+              processed++;
+            } else {
+              const attempts = (Number(item.attempts) || 0) + 1;
+              const delayMs = status === 429 ? 60000 : Math.min(300000, 5000 * Math.pow(2, attempts - 1));
+              localDB.put("discogs_outbox", { ...item, attempts, next_attempt_at: now + delayMs });
+              failed++;
+              if (status === 429) break;
+            }
+          } catch (_) {
+            const attempts = (Number(item.attempts) || 0) + 1;
+            const delayMs = Math.min(300000, 5000 * Math.pow(2, attempts - 1));
+            localDB.put("discogs_outbox", { ...item, attempts, next_attempt_at: now + delayMs });
+            failed++;
+          }
+        }
+        return { processed, deferred, failed };
+      }
+
+      // Trigger 2: App Launch Incremental Pull (>4h since last pull, stops at known instance_id)
+      function shouldRunIncrementalPull(now = Date.now()) {
+        return (now - lastIncrementalPullAt) >= ENDGROOVE_INCREMENTAL_PULL_INTERVAL_MS;
+      }
+
+      async function runIncrementalLaunchPull({ fetcher, force = false, now = Date.now() } = {}) {
+        if (!force && !shouldRunIncrementalPull(now)) {
+          return { skipped: true, reason: "fresh", added: 0, stoppedEarly: false };
+        }
+        if (typeof fetcher !== "function") {
+          return { skipped: true, reason: "no_fetcher", added: 0, stoppedEarly: false };
+        }
+        if (!governor.canDispatch("background", now)) {
+          return { skipped: true, reason: "rate_limited", added: 0, stoppedEarly: false };
+        }
+        const knownInstanceIds = localDB.getAll("shelf_records")
+          .map(r => String(r.discogs_instance_id || "").trim())
+          .filter(Boolean);
+        const knownSet = new Set(knownInstanceIds);
+
+        governor.recordRequest(now);
+        const res = await fetcher({ page: 1, perPage: 100, incremental: true, knownInstanceIds });
+        governor.recordResponse({
+          status: Number(res?.status || (res?.ok ? 200 : 500)),
+          remaining: res?.rateLimit?.remaining ?? null,
+          now
+        });
+        if (!res || !res.ok) {
+          return { skipped: false, ok: false, added: 0, stoppedEarly: false };
+        }
+
+        const releases = Array.isArray(res.releases) ? res.releases : [];
+        let added = 0;
+        let stoppedEarly = Boolean(res.stoppedEarly);
+        for (const rel of releases) {
+          const instId = String(rel?.instance_id || "").trim();
+          if (instId && knownSet.has(instId)) {
+            stoppedEarly = true;
+            break;
+          }
+          const info = rel?.basic_information || {};
+          const releaseId = String(rel?.id || info?.id || "").trim();
+          const masterId = String(info?.master_id || "").trim();
+          localDB.put("shelf_records", {
+            local_id: generateLocalUuid(),
+            album_id: releaseId ? `discogs-${releaseId}-${instId || added}` : generateLocalUuid(),
+            discogs_release_id: releaseId,
+            discogs_master_id: masterId,
+            discogs_instance_id: instId,
+            discogs_folder_id: Number(rel?.folder_id || 1) || 1,
+            media_condition: "",
+            sleeve_condition: "",
+            personal_notes: "",
+            custom_tags_json: "[]",
+            photo_uris_json: "[]",
+            provenance_json: "{}",
+            sync_state: "synced",
+            updated_at: now
+          });
+          added++;
+        }
+
+        lastIncrementalPullAt = now;
+        saveMeta();
+        return { skipped: false, ok: true, added, stoppedEarly };
+      }
+
+      // Trigger 3: Live Scan Single Pull (uses 12 req/min high-priority reserve + 24h cache)
+      async function fetchLiveScanMetadata({ releaseId = "", masterId = "", fetcher, now = Date.now() } = {}) {
+        const cacheKey = `${String(masterId || "").trim()}:${String(releaseId || "").trim()}`;
+        const cached = localDB.liveScanCache.get(cacheKey);
+        if (cached && (now - cached.cachedAt) < ENDGROOVE_LIVE_SCAN_CACHE_TTL_MS) {
+          return { ok: true, fromCache: true, data: cached.data };
+        }
+        if (typeof fetcher !== "function") {
+          return { ok: false, fromCache: false, error: "no_fetcher" };
+        }
+        if (!governor.canDispatch("live_scan", now)) {
+          return { ok: false, fromCache: false, error: "rate_limited" };
+        }
+        governor.recordRequest(now);
+        const res = await fetcher({ releaseId, masterId });
+        governor.recordResponse({
+          status: Number(res?.status || (res?.ok ? 200 : 500)),
+          remaining: res?.rateLimit?.remaining ?? null,
+          now
+        });
+        if (res && res.ok) {
+          localDB.liveScanCache.set(cacheKey, { cachedAt: now, data: res.data || res });
+          return { ok: true, fromCache: false, data: res.data || res };
+        }
+        return { ok: false, fromCache: false, error: res?.error || "fetch_failed" };
+      }
+
+      // Trigger 4: Weekly / Manual Full Reconcile (catches remote deletions & edits)
+      async function runFullReconcile({ fetcher, now = Date.now() } = {}) {
+        if (typeof fetcher !== "function") return { ok: false, added: 0, removed: 0 };
+        const remoteInstances = new Map();
+        let page = 1;
+        let totalPages = 1;
+
+        while (page <= totalPages) {
+          if (!governor.canDispatch("background", now)) {
+            return { ok: false, partial: true, error: "rate_limited", added: 0, removed: 0 };
+          }
+          governor.recordRequest(now);
+          const res = await fetcher({ page, perPage: 100, incremental: false });
+          governor.recordResponse({
+            status: Number(res?.status || (res?.ok ? 200 : 500)),
+            remaining: res?.rateLimit?.remaining ?? null,
+            now
+          });
+          if (!res || !res.ok) return { ok: false, added: 0, removed: 0 };
+          totalPages = Number(res?.pagination?.pages || 1) || 1;
+          for (const rel of (Array.isArray(res.releases) ? res.releases : [])) {
+            const instId = String(rel?.instance_id || "").trim();
+            if (instId) remoteInstances.set(instId, rel);
+          }
+          page++;
+        }
+
+        let added = 0;
+        let removed = 0;
+        const localRows = localDB.getAll("shelf_records");
+        const localByInstance = new Map();
+
+        for (const row of localRows) {
+          const instId = String(row.discogs_instance_id || "").trim();
+          if (!instId) continue;
+          localByInstance.set(instId, row);
+          if (row.sync_state === "synced" && !remoteInstances.has(instId)) {
+            localDB.delete("shelf_records", row.local_id);
+            removed++;
+          }
+        }
+
+        for (const [instId, rel] of remoteInstances.entries()) {
+          if (!localByInstance.has(instId)) {
+            const info = rel?.basic_information || {};
+            localDB.put("shelf_records", {
+              local_id: generateLocalUuid(),
+              album_id: `discogs-${rel?.id || info?.id || instId}-${instId}`,
+              discogs_release_id: String(rel?.id || info?.id || ""),
+              discogs_master_id: String(info?.master_id || ""),
+              discogs_instance_id: instId,
+              discogs_folder_id: Number(rel?.folder_id || 1) || 1,
+              media_condition: "",
+              sleeve_condition: "",
+              personal_notes: "",
+              custom_tags_json: "[]",
+              photo_uris_json: "[]",
+              provenance_json: "{}",
+              sync_state: "synced",
+              updated_at: now
+            });
+            added++;
+          }
+        }
+
+        lastFullReconcileAt = now;
+        lastIncrementalPullAt = now;
+        saveMeta();
+        return { ok: true, added, removed };
+      }
+
+      loadMeta();
+      return {
+        enqueueMutation,
+        drainOutbox,
+        shouldRunIncrementalPull,
+        runIncrementalLaunchPull,
+        fetchLiveScanMetadata,
+        runFullReconcile,
+        getPendingCount: () => localDB.getAll("discogs_outbox").length,
+        getSyncMeta: () => ({ lastIncrementalPullAt, lastFullReconcileAt })
+      };
+    }
+
+    const EndgrooveLocalDB = createEndgrooveLocalDB();
+    const DiscogsRateLimitGovernor = createDiscogsRateLimitGovernor();
+    const DiscogsSyncQueue = createDiscogsSyncQueue(EndgrooveLocalDB, DiscogsRateLimitGovernor);
+
+    async function initLocalFirstLayer() {
+      try {
+        await EndgrooveLocalDB.hydrateFromIDB();
+        EndgrooveLocalDB.migrateFromLegacyState();
+      } catch (_) {}
+    }
+
     const RECORD_PHOTOS_STORAGE_KEY = "endgroove_record_photos_v1";
     const RECORD_PHOTOS_IDB_NAME = "endgroove_record_photos_db";
     const RECORD_PHOTOS_IDB_STORE = "photos";
@@ -27838,6 +28678,7 @@
       }).catch(() => {});
     }
     getOrCreateClientQuotaId();
+    initLocalFirstLayer();
     maybeAutoOpenGuidedTour();
     render();
     if (canCallCloudApi()) {
