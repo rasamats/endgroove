@@ -172,8 +172,9 @@ async function findItunesAlbum(artist, title) {
 
 async function lookupOdesli(entityUrl) {
   if (!entityUrl) return null;
+  const cleanUrl = String(entityUrl).split("?")[0].replace("https://itunes.apple.com", "https://music.apple.com");
   const data = await fetchJsonSafe(
-    `https://api.song.link/v1-alpha.1/links?url=${encodeURIComponent(entityUrl)}&userCountry=US`
+    `https://api.song.link/v1-alpha.1/links?url=${encodeURIComponent(cleanUrl)}&userCountry=US`
   );
   if (!data || typeof data !== "object" || !data.linksByPlatform) return null;
   return data.linksByPlatform;

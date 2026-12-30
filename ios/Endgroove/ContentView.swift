@@ -26,7 +26,7 @@ struct ContentView: View {
                 reloadTrigger: reloadTrigger,
                 offlineTrigger: offlineTrigger
             )
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea(edges: [.bottom, .leading, .trailing])
             .suppressScrollEdgeBlur()
 
             if isLoading && estimatedProgress < 1.0 {

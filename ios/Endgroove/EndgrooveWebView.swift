@@ -67,6 +67,7 @@ struct EndgrooveWebView: UIViewRepresentable {
     }
 
     static func suppressScrollEdgeEffects(on webView: WKWebView) {
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             webView.scrollView.topEdgeEffect.isHidden = true
@@ -75,6 +76,15 @@ struct EndgrooveWebView: UIViewRepresentable {
             webView.scrollView.rightEdgeEffect.isHidden = true
         }
         #endif
+        // Runtime KVC fallback so iOS 26 Liquid Glass scroll-edge blur is suppressed even when built with Xcode 16
+        for edgeKey in ["topEdgeEffect", "bottomEdgeEffect", "leftEdgeEffect", "rightEdgeEffect"] {
+            if webView.scrollView.responds(to: NSSelectorFromString(edgeKey)),
+               let effect = webView.scrollView.value(forKey: edgeKey) as? NSObject {
+                if effect.responds(to: NSSelectorFromString("setHidden:")) {
+                    effect.setValue(true, forKey: "hidden")
+                }
+            }
+        }
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {

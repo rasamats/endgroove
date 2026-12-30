@@ -1265,11 +1265,17 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
   }
 
   const camelQuery = encodeURIComponent([artist, title, "vinyl"].filter(Boolean).join(" ").trim());
+  const ebaySoldFallbackUrl = (ebay && ebay.soldUrl)
+    ? ebay.soldUrl
+    : `https://www.ebay.com/sch/i.html?_nkw=${camelQuery}&LH_Sold=1&LH_Complete=1`;
+  const discogsReleaseStatsUrl = discogs.releaseId
+    ? `https://www.discogs.com/release/${encodeURIComponent(discogs.releaseId)}`
+    : `https://www.discogs.com/search/?q=${qPlain}&type=release`;
   const historyLinks = {
-    discogsSalesHistory: discogs.releaseId
-      ? `https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}`
-      : `https://www.discogs.com/search/?q=${qPlain}&type=release`,
-    camelCamelCamel: `https://camelcamelcamel.com/search?sq=${camelQuery}`
+    discogsReleaseStats: discogsReleaseStatsUrl,
+    ebaySold: ebaySoldFallbackUrl,
+    discogsSalesHistory: discogsReleaseStatsUrl,
+    camelCamelCamel: ebaySoldFallbackUrl
   };
 
   const pricePayload = {

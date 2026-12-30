@@ -7047,8 +7047,8 @@ test("105. prices.mjs returns Discogs condition-graded sell prices, records dail
     assert.equal(data.discogs.conditionPrices.vgPlus.formatted, "$45.00");
     assert.equal(data.discogs.conditionPrices.vg.formatted, "$26.00");
     assert.ok(data.priceHistory.length >= 2, "Price history should include prior day + today");
-    assert.ok(data.historyLinks.discogsSalesHistory.includes("/sell/history/249504"));
-    assert.ok(data.historyLinks.camelCamelCamel.includes("camelcamelcamel.com/search?sq="));
+    assert.ok(data.historyLinks.discogsReleaseStats.includes("/release/249504"));
+    assert.ok(data.historyLinks.ebaySold.includes("LH_Sold=1"));
 
     const { evalInApp } = createClientHarness();
     const html = evalInApp(`(() => {
@@ -7060,7 +7060,7 @@ test("105. prices.mjs returns Discogs condition-graded sell prices, records dail
     assert.ok(html.includes('id="discogs-condition-prices"'), "Condition-graded sell values should render");
     assert.ok(html.includes("$72.00") && html.includes("$45.00") && html.includes("$26.00"));
     assert.ok(html.includes('id="price-history-sparkline"'), "Price trend sparkline should render");
-    assert.ok(html.includes('id="price-history-links"') && html.includes("Discogs Sales History") && html.includes("CamelCamelCamel"));
+    assert.ok(html.includes('id="price-history-links"') && html.includes("Discogs Release &amp; Stats") && html.includes("eBay Sold Vinyl"));
   } finally {
     global.fetch = origFetch;
   }
@@ -8070,8 +8070,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.15", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.15-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.16", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.16-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8098,7 +8098,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.15"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.16"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8217,8 +8217,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.15"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "15"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.16"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "16"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));

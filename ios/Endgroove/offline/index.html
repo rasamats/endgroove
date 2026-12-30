@@ -74,9 +74,9 @@
         radial-gradient(circle at center, #e5a93c 0%, #e5a93c 16%, #18181b 16.5%, #18181b 19%, #27272a 20%, #09090b 21%, #1f1f23 30%, #09090b 32%, #232327 44%, #0c0c0e 46%, #202024 60%, #09090b 62%, #1d1d21 76%, #0a0a0c 79%, #27272a 96%, #09090b 100%);
     }
     .glass-bar {
-      background: rgba(18, 18, 22, 0.84);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      background: #0c0c0f;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
     .ios-segment-active {
       background: #27272a;
@@ -128,7 +128,9 @@
       border-color: #fbcfe8 !important;
     }
     body.theme-day .glass-bar {
-      background: rgba(244, 246, 249, 0.92) !important;
+      background: #f4f6f9 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border-top-color: #dfe4ec !important;
     }
     body.theme-day .ios-segment-active {
@@ -729,7 +731,7 @@
       }
     }
     /* iPad & tablet layout: full-bleed shell with left navigation rail */
-    @media (min-width: 768px) and (min-height: 541px) and (pointer: coarse) {
+    @media (min-width: 768px) and (min-height: 541px) {
       body {
         padding: 0 !important;
         align-items: stretch !important;
@@ -2427,6 +2429,129 @@
     body.ux-custom #ios-top-edge-guard {
       background-color: var(--ux-bg, #0c0c0f);
     }
+
+    /* Final Cascade Guarantee: Landscape phone & iPad tablet mode always win over UX theme rules */
+    @media (orientation: landscape) and (max-height: 540px) {
+      body,
+      body.ux-custom {
+        padding: 0 !important;
+        display: flex !important;
+        align-items: stretch !important;
+      }
+      body .phone-shell,
+      body.ux-custom .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+      }
+      body .day-status-bar,
+      body.ux-custom .day-status-bar {
+        display: none !important;
+      }
+      body #app-viewport,
+      body.ux-custom #app-viewport {
+        padding-left: env(safe-area-inset-left) !important;
+        padding-right: env(safe-area-inset-right) !important;
+      }
+      body .phone-shell > nav#bottom-nav,
+      body.ux-custom .phone-shell > nav#bottom-nav {
+        padding-top: 0.35rem !important;
+        padding-bottom: max(0.45rem, env(safe-area-inset-bottom)) !important;
+        padding-left: max(0.75rem, env(safe-area-inset-left)) !important;
+        padding-right: max(0.75rem, env(safe-area-inset-right)) !important;
+      }
+    }
+    @media (min-width: 768px) and (min-height: 541px) {
+      body,
+      body.ux-custom {
+        padding: 0 !important;
+        display: flex !important;
+        align-items: stretch !important;
+      }
+      body .phone-shell,
+      body.ux-custom .phone-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        flex-direction: row-reverse !important;
+      }
+      body .day-status-bar,
+      body.ux-custom .day-status-bar {
+        display: none !important;
+      }
+      body #app-viewport > *,
+      body.ux-custom #app-viewport > * {
+        max-width: 960px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      body .phone-shell > nav#bottom-nav,
+      body.ux-custom .phone-shell > nav#bottom-nav {
+        width: calc(88px + env(safe-area-inset-left)) !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        gap: 0.75rem !important;
+        border-top: 0 !important;
+        border-right: 1px solid rgba(63, 63, 70, 0.75) !important;
+        padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+      }
+      body.theme-day .phone-shell > nav#bottom-nav,
+      body.theme-day.ux-custom .phone-shell > nav#bottom-nav {
+        border-right-color: rgba(212, 212, 216, 0.9) !important;
+      }
+      body .phone-shell > nav#bottom-nav .tab-btn,
+      body.ux-custom .phone-shell > nav#bottom-nav .tab-btn {
+        flex: 0 0 auto !important;
+        width: 100% !important;
+        padding: 0.75rem 0.25rem !important;
+        border-radius: 0.9rem !important;
+      }
+    }
+    body.is-ipad,
+    body.is-ipad.ux-custom {
+      padding: 0 !important;
+      display: flex !important;
+      align-items: stretch !important;
+    }
+    body.is-ipad .phone-shell,
+    body.is-ipad.ux-custom .phone-shell {
+      max-width: 100% !important;
+      width: 100% !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      flex-direction: row-reverse !important;
+    }
+    body.is-ipad .phone-shell > nav#bottom-nav,
+    body.is-ipad.ux-custom .phone-shell > nav#bottom-nav {
+      width: calc(88px + env(safe-area-inset-left)) !important;
+      flex-direction: column !important;
+      justify-content: center !important;
+      gap: 0.75rem !important;
+      border-top: 0 !important;
+      border-right: 1px solid rgba(63, 63, 70, 0.75) !important;
+      padding: max(1rem, env(safe-area-inset-top)) 0.5rem max(1rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)) !important;
+    }
+    body.is-landscape .phone-shell,
+    body.is-landscape.ux-custom .phone-shell {
+      max-width: 100% !important;
+      width: 100% !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
   </style>
 </head>
 <body class="flex items-center justify-center sm:p-4">
@@ -2620,7 +2745,7 @@
     <nav id="bottom-nav" class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="scan-search" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate">Scan</span>
+        <span class="text-[10.5px] font-medium truncate">Lookup</span>
       </button>
       <button type="button" data-tab="activity" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <span class="relative inline-flex items-center justify-center">
@@ -2633,7 +2758,7 @@
         <div class="relative">
           <i data-lucide="library" class="w-5 h-5"></i>
         </div>
-        <span class="text-[10.5px] font-medium truncate">Shelf</span>
+        <span class="text-[10.5px] font-medium truncate">Records</span>
       </button>
     </nav>
     <div id="bulk-action-bar" class="hidden shrink-0 glass-bar border-t border-amber-400/40 px-3 pt-2.5 pb-5 z-30 flex items-center justify-around gap-2">
@@ -2645,7 +2770,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.15";
+    const APP_VERSION = "0.2.16";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2683,9 +2808,15 @@
     function detectTabletShell() {
       try {
         const ua = navigator.userAgent || "";
-        const isIPad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-        if (isIPad && document.body && document.body.classList) {
-          document.body.classList.add("is-ipad");
+        const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+        const isIPad = /iPad/i.test(ua)
+          || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+          || (vw >= 768 && vh >= 541);
+        const isLandscapePhone = !isIPad && vw > vh && vh > 0 && vh <= 540;
+        if (document.body && document.body.classList) {
+          document.body.classList.toggle("is-ipad", Boolean(isIPad));
+          document.body.classList.toggle("is-landscape", Boolean(isLandscapePhone));
         }
         return isIPad;
       } catch (_) {
@@ -2693,7 +2824,24 @@
       }
     }
     detectTabletShell();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("resize", detectTabletShell);
+      window.addEventListener("orientationchange", detectTabletShell);
+    }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.16",
+        date: "2026-12-30",
+        notes: [
+          "Removed iOS 26 Liquid Glass blur at the top of the screen (Info.plist UIDesignRequiresCompatibility, WebView edge effect suppression, and solid .glass-bar header).",
+          "Renamed bottom navigation tabs back to Lookup and Records (keeping icons intact) and switched Lookup to a learn-first flow that opens the full Record Story directly with simple neutral Pass / Hold / Want / Bought pills.",
+          "Renamed Activity tabs from In Hand / Bin Log to Holding / History and made History cleanable with per-row delete and inline two-step Clear History.",
+          "Brought 3D Carousel view to full metadata parity with List view (artist, label/year/genre, catalog #, crate, Discogs status, Media/Sleeve condition, rating, Audiophile/Historic scores, photos, copies, and transfer status).",
+          "Replaced broken Discogs Sales History and CamelCamelCamel links with Discogs Release & Stats and eBay Sold Vinyl, removed the duplicate Discogs Market button in favor of Discogs Offerings, and upgraded streaming album/track resolution so links land directly on the album or track.",
+          "Tightened live video auto-capture to require 4 coherent straight sleeve edges, interior artwork variance, strict stillness, and an 8-frame (~1.75s) hold so random objects no longer trigger auto-scans.",
+          "Restored full-bleed iPhone Landscape mode and iPad tablet mode (88px left nav rail) across all UX themes and native iOS safe areas/orientations."
+        ]
+      },
       {
         version: "0.2.15",
         date: "2026-12-30",
@@ -6694,11 +6842,16 @@
                 val: Number(pt.discogsSold || pt.ebaySold || pt.vgPlus || pt.discogsLow || pt.nm || pt.amazon || pt.ebay || 0)
               }))
               .filter(pt => Number.isFinite(pt.val) && pt.val > 0);
-            const hl = p.historyLinks || {
-              discogsSalesHistory: (album.discogs && album.discogs.releaseId)
-                ? `https://www.discogs.com/sell/history/${encodeURIComponent(album.discogs.releaseId)}`
-                : `https://www.discogs.com/search/?q=${encodeURIComponent([album.artist, album.title].filter(Boolean).join(" "))}&type=release`,
-              camelCamelCamel: `https://camelcamelcamel.com/search?sq=${encodeURIComponent([album.artist, album.title, "vinyl"].filter(Boolean).join(" "))}`
+            const fallbackQuery = encodeURIComponent([album.artist, album.title, "vinyl"].filter(Boolean).join(" ").trim());
+            const fallbackDiscogsReleaseUrl = (album.discogs && album.discogs.releaseId)
+              ? `https://www.discogs.com/release/${encodeURIComponent(album.discogs.releaseId)}`
+              : ((album.discogs && album.discogs.releaseUrl) || `https://www.discogs.com/search/?q=${encodeURIComponent([album.artist, album.title].filter(Boolean).join(" "))}&type=release`);
+            const fallbackEbaySoldUrl = (ebay && ebay.soldUrl)
+              ? ebay.soldUrl
+              : `https://www.ebay.com/sch/i.html?_nkw=${fallbackQuery}&LH_Sold=1&LH_Complete=1`;
+            const hl = {
+              discogsReleaseStats: (p.historyLinks && p.historyLinks.discogsReleaseStats) || fallbackDiscogsReleaseUrl,
+              ebaySold: (p.historyLinks && p.historyLinks.ebaySold) || fallbackEbaySoldUrl
             };
             let salesSummaryHtml = "";
             if (sh && (sh.lowestFormatted || sh.medianFormatted || sh.highestFormatted)) {
@@ -6780,12 +6933,12 @@
               ${sparkHtml}
               ${recentSalesHtml}
               <div id="price-history-links" class="grid grid-cols-2 gap-1.5">
-                <a href="${hl.discogsSalesHistory}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
-                  <span class="truncate">Discogs Sales History</span>
+                <a href="${hl.discogsReleaseStats}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
+                  <span class="truncate">Discogs Release &amp; Stats</span>
                   <i data-lucide="trending-up" class="w-3 h-3 text-amber-400 shrink-0"></i>
                 </a>
-                <a href="${hl.camelCamelCamel}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
-                  <span class="truncate">CamelCamelCamel</span>
+                <a href="${hl.ebaySold}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800/80 text-[10.5px] font-semibold text-zinc-200 transition">
+                  <span class="truncate">eBay Sold Vinyl</span>
                   <i data-lucide="line-chart" class="w-3 h-3 text-amber-400 shrink-0"></i>
                 </a>
               </div>
@@ -9258,8 +9411,9 @@
     }
 
     function streamingAlbumUrl(album) {
-      if (state.streamingService === "apple" && album.appleMusic && album.appleMusic.albumUrl) {
-        return album.appleMusic.albumUrl;
+      if (state.streamingService === "apple") {
+        if (album.appleMusic && album.appleMusic.albumUrl) return album.appleMusic.albumUrl;
+        if (crossStreamResolved.apple && crossStreamResolved.apple.albums[album.id]) return crossStreamResolved.apple.albums[album.id];
       }
       if (["spotify", "tidal", "youtube"].includes(state.streamingService) && crossStreamResolved[state.streamingService] && crossStreamResolved[state.streamingService].albums[album.id]) {
         return crossStreamResolved[state.streamingService].albums[album.id];
@@ -10224,11 +10378,10 @@
         state.storySection = "pressing";
         state.activeTab = "story";
         showToast(data.recognizedTrack ? `Heard "${data.recognizedTrack}" — ${identified.artist}` : `Recognized "${identified.title}"`);
-        if (typeof openDecisionScreen === "function") {
-          openDecisionScreen(identified, { inputSource: "listen", matchedTrack: data.recognizedTrack || "" });
-        } else {
-          render();
+        if (typeof logLookupHistoryEntry === "function") {
+          logLookupHistoryEntry(identified, { inputSource: "listen", matchedTrack: data.recognizedTrack || "" });
         }
+        render();
       } catch (err) {
         state.soundAnalyzing = false;
         state.soundListening = false;
@@ -10558,11 +10711,10 @@
           } else {
             showToast(`Identified "${identified.title}"`);
           }
-          if (typeof openDecisionScreen === "function") {
-            openDecisionScreen(identified, { inputSource: "camera" });
-          } else {
-            render();
+          if (typeof logLookupHistoryEntry === "function") {
+            logLookupHistoryEntry(identified, { inputSource: "camera" });
           }
+          render();
         }, 350);
         return;
       } catch (err) {
@@ -15422,59 +15574,95 @@
             : (deadwaxCrisp ? "Label centered · Deadwax crisp ✓ — tap to snap" : "Label centered · Tilt slightly for deadwax");
           return { status: "good", label: pressingLabel, locked: true, score: sharpness, motionDelta, ringContrast, radialCoverage, deadwaxCrisp, gray };
         } else {
-          if (lumaStdDev < 16 || motionDelta > 24.0) {
-            return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, corners: { tl: false, tr: false, br: false, bl: false }, gray };
+          if (lumaStdDev < 22 || sharpness < 130 || motionDelta > 6.5) {
+            return { status: "blur", label: motionDelta > 6.5 ? "Hold steady on the record sleeve" : "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, corners: { tl: false, tr: false, br: false, bl: false }, gray };
           }
-          // Lightweight 4-side square jacket fill detection along the outer guide inset
-          const bandMin = Math.floor(w * 0.05);
-          const bandMax = Math.floor(w * 0.24);
-          const spanStart = Math.floor(w * 0.22);
-          const spanEnd = Math.floor(w * 0.78);
-          let topHits = 0, botHits = 0, leftHits = 0, rightHits = 0;
+          // Coherent 4-side straight-edge square jacket detection: each side must have a single
+          // aligned straight border line (within +-1px), preventing random textured scenes from locking.
+          const bandMin = Math.floor(w * 0.04);
+          const bandMax = Math.floor(w * 0.22);
+          const spanStart = Math.floor(w * 0.20);
+          const spanEnd = Math.floor(w * 0.80);
           const spanLen = Math.max(1, spanEnd - spanStart);
-          for (let x = spanStart; x < spanEnd; x++) {
-            let maxTop = 0, maxBot = 0;
-            for (let y = bandMin; y < bandMax; y++) {
-              const gt = Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
-              if (gt > maxTop) maxTop = gt;
-              const yb = h - 1 - y;
-              const gb = Math.abs(gray[(yb + 1) * w + x] - gray[(yb - 1) * w + x]);
-              if (gb > maxBot) maxBot = gb;
+          const edgeThresh = 20;
+
+          // Signed directional coherence along each candidate straight border line so random
+          // high-frequency clutter/noise (where +/- gradients cancel) can never falsely lock.
+          let bestTopCov = 0, bestBotCov = 0, bestLeftCov = 0, bestRightCov = 0;
+          for (let y = bandMin; y < bandMax; y++) {
+            let tPos = 0, tNeg = 0, tDiffSum = 0;
+            let bPos = 0, bNeg = 0, bDiffSum = 0;
+            const yb = h - 1 - y;
+            for (let x = spanStart; x < spanEnd; x++) {
+              const dt = gray[(y + 1) * w + x] - gray[(y - 1) * w + x];
+              tDiffSum += dt;
+              if (dt >= edgeThresh) tPos++;
+              else if (dt <= -edgeThresh) tNeg++;
+              const db = gray[(yb - 1) * w + x] - gray[(yb + 1) * w + x];
+              bDiffSum += db;
+              if (db >= edgeThresh) bPos++;
+              else if (db <= -edgeThresh) bNeg++;
             }
-            if (maxTop >= 14) topHits++;
-            if (maxBot >= 14) botHits++;
+            const tCov = Math.abs(tDiffSum / spanLen) >= 16 ? Math.max(tPos, tNeg) / spanLen : 0;
+            const bCov = Math.abs(bDiffSum / spanLen) >= 16 ? Math.max(bPos, bNeg) / spanLen : 0;
+            if (tCov > bestTopCov) bestTopCov = tCov;
+            if (bCov > bestBotCov) bestBotCov = bCov;
           }
-          for (let y = spanStart; y < spanEnd; y++) {
-            let maxLeft = 0, maxRight = 0;
+          for (let x = bandMin; x < bandMax; x++) {
+            let lPos = 0, lNeg = 0, lDiffSum = 0;
+            let rPos = 0, rNeg = 0, rDiffSum = 0;
+            const xr = w - 1 - x;
+            for (let y = spanStart; y < spanEnd; y++) {
+              const row = y * w;
+              const dl = gray[row + x + 1] - gray[row + x - 1];
+              lDiffSum += dl;
+              if (dl >= edgeThresh) lPos++;
+              else if (dl <= -edgeThresh) lNeg++;
+              const dr = gray[row + xr - 1] - gray[row + xr + 1];
+              rDiffSum += dr;
+              if (dr >= edgeThresh) rPos++;
+              else if (dr <= -edgeThresh) rNeg++;
+            }
+            const lCov = Math.abs(lDiffSum / spanLen) >= 16 ? Math.max(lPos, lNeg) / spanLen : 0;
+            const rCov = Math.abs(rDiffSum / spanLen) >= 16 ? Math.max(rPos, rNeg) / spanLen : 0;
+            if (lCov > bestLeftCov) bestLeftCov = lCov;
+            if (rCov > bestRightCov) bestRightCov = rCov;
+          }
+
+          // Also verify interior artwork texture variance so blank walls/doorframes/bezels don't lock
+          let cSum = 0, cSqSum = 0, cCnt = 0;
+          const cx0 = Math.floor(w * 0.28), cx1 = Math.floor(w * 0.72);
+          const cy0 = Math.floor(h * 0.28), cy1 = Math.floor(h * 0.72);
+          for (let y = cy0; y < cy1; y += 2) {
             const row = y * w;
-            for (let x = bandMin; x < bandMax; x++) {
-              const gl = Math.abs(gray[row + x + 1] - gray[row + x - 1]);
-              if (gl > maxLeft) maxLeft = gl;
-              const xr = w - 1 - x;
-              const gr = Math.abs(gray[row + xr + 1] - gray[row + xr - 1]);
-              if (gr > maxRight) maxRight = gr;
+            for (let x = cx0; x < cx1; x += 2) {
+              const v = gray[row + x];
+              cSum += v;
+              cSqSum += v * v;
+              cCnt++;
             }
-            if (maxLeft >= 14) leftHits++;
-            if (maxRight >= 14) rightHits++;
           }
-          const topOk = (topHits / spanLen) >= 0.42;
-          const botOk = (botHits / spanLen) >= 0.42;
-          const leftOk = (leftHits / spanLen) >= 0.42;
-          const rightOk = (rightHits / spanLen) >= 0.42;
+          const centerMean = cCnt ? cSum / cCnt : 0;
+          const centerStdDev = cCnt ? Math.sqrt(Math.max(0, (cSqSum / cCnt) - (centerMean * centerMean))) : 0;
+
+          const topOk = bestTopCov >= 0.58;
+          const botOk = bestBotCov >= 0.58;
+          const leftOk = bestLeftCov >= 0.58;
+          const rightOk = bestRightCov >= 0.58;
           const sidesDetected = (topOk ? 1 : 0) + (botOk ? 1 : 0) + (leftOk ? 1 : 0) + (rightOk ? 1 : 0);
           const corners = {
-            tl: topOk || leftOk,
-            tr: topOk || rightOk,
-            br: botOk || rightOk,
-            bl: botOk || leftOk
+            tl: topOk && leftOk,
+            tr: topOk && rightOk,
+            br: botOk && rightOk,
+            bl: botOk && leftOk
           };
-          if (sidesDetected < 3) {
-            return { status: "no_target", label: "Fill the corner guides with the square jacket", locked: false, score: sharpness, motionDelta, sidesDetected, corners, gray };
+          if (sidesDetected < 4 || centerStdDev < 22) {
+            return { status: "no_target", label: "Align all 4 edges of the square sleeve inside guides", locked: false, score: sharpness, motionDelta, sidesDetected, centerStdDev, corners, gray };
           }
           const coverLabel = state.cameraAutoCapture
-            ? "Square jacket locked ✓ · Auto-snapping…"
+            ? "Square jacket locked ✓ · Holding steady…"
             : "Square jacket locked ✓ — tap to snap";
-          return { status: "good", label: coverLabel, locked: true, score: sharpness, motionDelta, sidesDetected, corners: { tl: true, tr: true, br: true, bl: true }, gray };
+          return { status: "good", label: coverLabel, locked: true, score: sharpness, motionDelta, sidesDetected, centerStdDev, corners: { tl: true, tr: true, br: true, bl: true }, gray };
         }
 
         const readyLabel = state.cameraAutoCapture
@@ -15559,16 +15747,17 @@
           }
 
           const autoBar = document.getElementById("vf-auto-progress");
-          if (q.locked) {
+          const autoSteady = (q.motionDelta || 0) <= 5.0;
+          if (q.locked && (!state.cameraAutoCapture || autoSteady)) {
             liveQualityGoodStreak++;
             if (autoBar) {
-              autoBar.style.width = state.cameraAutoCapture ? `${Math.min(100, liveQualityGoodStreak * 25)}%` : "0%";
+              autoBar.style.width = state.cameraAutoCapture ? `${Math.min(100, Math.round((liveQualityGoodStreak / 8) * 100))}%` : "0%";
             }
-            if (!liveQualityWasLocked && liveQualityGoodStreak >= 2) {
+            if (!liveQualityWasLocked && liveQualityGoodStreak >= 3) {
               liveQualityWasLocked = true;
               triggerNativeHaptic("medium");
             }
-            if (state.cameraAutoCapture && liveQualityGoodStreak >= 4) {
+            if (state.cameraAutoCapture && liveQualityGoodStreak >= 8) {
               liveQualityGoodStreak = 0;
               if (autoBar) autoBar.style.width = "0%";
               captureLiveCameraFrame();
@@ -18719,23 +18908,23 @@
           ` : ""}
           <div id="activity-section-toggle" class="eg-inpage-tab-bar grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
             <button type="button" data-activity-section="in_hand" class="py-1.5 px-2 rounded-lg text-xs font-semibold transition ${tab === 'in_hand' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              In Hand (${inHandItems.length})
+              Holding (${inHandItems.length})
             </button>
             <button type="button" data-activity-section="bin_log" class="py-1.5 px-2 rounded-lg text-xs font-semibold transition ${tab === 'bin_log' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              Bin Log (${binLogItems.length})
+              History (${binLogItems.length})
             </button>
           </div>
           ${tab === "in_hand" ? `
             <div id="in-hand-summary-bar" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 border border-zinc-800 mb-3 text-xs">
-              <span class="font-semibold text-zinc-200">${inHandItems.length} ${inHandItems.length === 1 ? 'Record' : 'Records'} • Est. Total: $${estTotal.toFixed(0)}</span>
+              <span class="font-semibold text-zinc-200">${inHandItems.length} ${inHandItems.length === 1 ? 'Record' : 'Records'} • Est. Total: ${formatCurrencySymbol()}${estTotal.toFixed(0)}</span>
               <button type="button" id="activity-store-pill-btn" class="px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 font-semibold text-[11px] truncate max-w-[165px]">
                 📍 ${escapeHtml(resolvedStoreName || "Add Store")} ▾
               </button>
             </div>
             ${inHandItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-                <p class="text-sm font-semibold text-zinc-200 mb-1">Nothing in hand yet</p>
-                <p class="text-xs text-zinc-400 max-w-xs">Tap <strong>Hold</strong> on the Decision Screen while digging to track your stack and estimated total.</p>
+                <p class="text-sm font-semibold text-zinc-200 mb-1">Not holding any records</p>
+                <p class="text-xs text-zinc-400 max-w-xs">Tap <strong>Hold</strong> on any record while shopping to keep a running stack and estimated total before you check out.</p>
               </div>
             ` : `
               <div class="space-y-2.5 flex-1">
@@ -18771,10 +18960,16 @@
           ` : `
             ${binLogItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-                <p class="text-sm font-semibold text-zinc-200 mb-1">Your Bin Log is empty</p>
-                <p class="text-xs text-zinc-400 max-w-xs">Every record you scan or identify via Listen appears here with your Buy, Hold, Want, or Pass decision.</p>
+                <p class="text-sm font-semibold text-zinc-200 mb-1">No lookup history yet</p>
+                <p class="text-xs text-zinc-400 max-w-xs">Records you look up by photo, barcode, or audio appear here so you can revisit them or clear the list anytime.</p>
               </div>
             ` : `
+              <div class="flex items-center justify-between gap-2 mb-2.5 px-1">
+                <span class="text-[11px] text-zinc-400">Recent lookups &amp; decisions</span>
+                <button type="button" id="clear-history-log-btn" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.pendingClearHistoryConfirm ? 'bg-rose-500/20 border-rose-400/50 text-rose-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500'}">
+                  ${state.pendingClearHistoryConfirm ? 'Confirm Clear All?' : 'Clear History'}
+                </button>
+              </div>
               <div class="space-y-2.5">
                 ${binLogItems.map(entry => {
                   const alb = ALBUMS[entry.album_id] || {};
@@ -18798,14 +18993,17 @@
                     ? (entry.matched_track ? `Listen · "${entry.matched_track}"` : "Listen")
                     : "Camera";
                   return `
-                    <button type="button" data-list-row-id="${escapeHtml(entry.log_id)}" data-open-decision-log="${escapeHtml(entry.log_id)}" class="w-full text-left p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3">
-                      <div class="min-w-0">
+                    <div data-list-row-id="${escapeHtml(entry.log_id)}" class="w-full p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2.5">
+                      <button type="button" data-open-decision-log="${escapeHtml(entry.log_id)}" class="min-w-0 flex-1 text-left">
                         <p class="text-sm font-semibold text-white truncate">${escapeHtml(entry.title || alb.title || entry.album_id || "Record")}</p>
                         <p class="text-xs text-zinc-400 truncate">${escapeHtml(entry.artist || alb.artist || "")}${entry.store_name ? " • " + escapeHtml(entry.store_name) : ""}</p>
                         <p class="text-[10.5px] text-zinc-500 mt-0.5 truncate">${escapeHtml(sourceLabel)}</p>
+                      </button>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${badgeTone}">${badge}${entry.sticker_price != null ? " " + formatCurrencySymbol() + Number(entry.sticker_price).toFixed(0) : ""}</span>
+                        <button type="button" data-delete-history-log="${escapeHtml(entry.log_id)}" aria-label="Remove from history" class="w-6 h-6 rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-400 hover:text-white text-xs flex items-center justify-center transition">×</button>
                       </div>
-                      <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${badgeTone} shrink-0">${badge}${entry.sticker_price != null ? " $" + Number(entry.sticker_price).toFixed(0) : ""}</span>
-                    </button>
+                    </div>
                   `;
                 }).join("")}
               </div>
@@ -19177,7 +19375,7 @@
         startSel.addEventListener("change", (e) => {
           state.startScreenPreference = e.target.value === "shelf" ? "shelf" : "scan";
           saveSettingsModalPrefs();
-          if (typeof showToast === "function") showToast(`Start screen: ${state.startScreenPreference === "shelf" ? "Shelf" : "Scan"}`);
+          if (typeof showToast === "function") showToast(`Start screen: ${state.startScreenPreference === "shelf" ? "Records" : "Lookup"}`);
         });
       }
 
@@ -20540,7 +20738,7 @@
                   </button>
                 </div>
               ` : ''}
-              <div class="grid grid-cols-3 gap-1.5">
+              <div class="grid grid-cols-2 gap-1.5">
                 <a href="${album.discogs.releaseUrl}" target="_blank" rel="noopener noreferrer" class="flex flex-col items-center justify-center gap-1 p-2 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 text-center transition">
                   <i data-lucide="external-link" class="w-3.5 h-3.5 text-amber-400"></i>
                   <span class="text-[10px] font-semibold text-zinc-200 leading-tight">Pressing</span>
@@ -20548,10 +20746,6 @@
                 <a href="${album.discogs.masterUrl}" target="_blank" rel="noopener noreferrer" class="flex flex-col items-center justify-center gap-1 p-2 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 text-center transition">
                   <i data-lucide="layers" class="w-3.5 h-3.5 text-amber-400"></i>
                   <span class="text-[10px] font-semibold text-zinc-200 leading-tight">All Issues</span>
-                </a>
-                <a href="${album.discogs.marketplaceUrl}" target="_blank" rel="noopener noreferrer" class="flex flex-col items-center justify-center gap-1 p-2 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 text-center transition">
-                  <i data-lucide="shopping-bag" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span class="text-[10px] font-semibold text-zinc-200 leading-tight">Market</span>
                 </a>
               </div>
             </div>
@@ -20742,6 +20936,18 @@
               </button>
             </div>
           ` : ''}
+          <!-- Inline Quick Action Pills (Learn first, decide anytime) -->
+          <div id="story-quick-decision-bar" class="px-5 pt-2 pb-1 flex flex-wrap items-center gap-1.5">
+            ${[
+              ["passed", "Pass"],
+              ["held", "Hold"],
+              ["want", "Want"],
+              ["bought", "Bought"]
+            ].map(([act, lbl]) => {
+              const active = state.storyLastDecisionById && state.storyLastDecisionById[album.id] === act;
+              return `<button type="button" data-story-decision="${act}" data-story-album-id="${escapeHtml(album.id)}" class="px-3 py-1 rounded-full border text-[11px] font-medium transition ${active ? 'bg-zinc-200 text-zinc-950 border-zinc-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}">${lbl}</button>`;
+            }).join("")}
+          </div>
           <!-- Hero Album Header -->
           <div class="relative px-5 pt-2 pb-5 bg-gradient-to-b from-zinc-900/90 to-[#0c0c0f] border-b border-zinc-800/60">
             <div class="eg-action-row flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -22436,8 +22642,9 @@
           <div id="shelf-crate-caption" data-open-record="${active.id}" role="button" tabindex="0" class="p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-amber-400/50 cursor-pointer transition space-y-2">
             <div class="flex items-start justify-between gap-2.5">
               <div class="min-w-0 flex-1">
-                <p id="shelf-crate-title" class="text-sm font-bold text-white truncate">${escapeStoryText(active.title || 'Untitled')}</p>
-                <p id="shelf-crate-meta" class="text-xs text-zinc-400 truncate mt-0.5">${escapeStoryText(active.artist || 'Unknown Artist')}${active.year ? ' · ' + active.year : ''}${active.label ? ' · ' + escapeStoryText(active.label) : ''}</p>
+                <p id="shelf-crate-title" class="eg-title text-sm font-bold text-white truncate">${escapeStoryText(active.title || 'Untitled')}</p>
+                <p id="shelf-crate-artist" class="eg-title text-xs text-amber-400 truncate">${escapeStoryText(active.artist || 'Unknown Artist')}</p>
+                <p id="shelf-crate-meta" class="text-[0.6875rem] text-zinc-400 truncate mt-0.5">${escapeStoryText([active.label, active.year, active.genre].filter(Boolean).slice(0, 3).join(' · '))}</p>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <span id="shelf-crate-counter" class="text-[10.5px] font-mono text-zinc-400">${centerIdx + 1} / ${albums.length}</span>
@@ -22446,9 +22653,7 @@
             </div>
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div id="shelf-crate-badges" class="flex items-center gap-1.5 flex-wrap">
-                ${activeCrateObj ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">${escapeStoryText(activeCrateObj.name)}</span>` : ''}
-                ${inDiscogs ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">In Discogs</span>` : ''}
-                ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
+                ${renderCrateFlowBadgesHtml(active)}
               </div>
             </div>
           </div>
@@ -22463,6 +22668,60 @@
         const el = document.getElementById(id);
         if (el) el.classList.toggle("crate-landscape-minimal", next);
       });
+    }
+
+    function renderCrateFlowBadgesHtml(album) {
+      if (!album) return "";
+      const activeCrateObj = state.crates.find(c => c.id === getAlbumCrateId(album.id));
+      const inDiscogs = isAlbumInDiscogs(album.id);
+      const activeRating = Number(state.albumRatings[album.id] || 0);
+      const gradeRec = (loadVinylGradesStore()[album.id]) || {};
+      const mediaCond = normalizeConditionShort(gradeRec.playGrade || "");
+      const sleeveCond = normalizeConditionShort(gradeRec.sleeveGrade || "");
+      const photosCount = getRecordPhotos(album.id).length;
+      const copies = EndgrooveLocalDB.getAll("shelf_records").filter(r => (r.album_id && r.album_id === album.id) || (album.discogsReleaseId && String(r.discogs_release_id || "") === String(album.discogsReleaseId)));
+      const shelfTransferInfo = getLatestTransferStatusForAlbum(album.id);
+      let transferBadge = "";
+      if (shelfTransferInfo) {
+        const st = shelfTransferInfo.status;
+        const other = shelfTransferInfo.otherUser ? `@${escapeStoryText(shelfTransferInfo.otherUser)}` : "";
+        let cls = "bg-amber-500/15 text-amber-300 border-amber-400/35";
+        let label = "Transfer Pending";
+        if (st === "pending") {
+          if (shelfTransferInfo.isIncoming) {
+            cls = "bg-sky-500/15 text-sky-300 border-sky-400/35";
+            label = other ? `Incoming Transfer · ${other}` : "Incoming Transfer";
+          } else {
+            label = other ? `Transfer Pending · ${other}` : "Transfer Pending";
+          }
+        } else if (st === "accepted") {
+          cls = "bg-teal-500/15 text-teal-300 border-teal-400/35";
+          label = other ? `Transfer Accepted · ${other}` : "Transfer Accepted";
+        } else if (st === "completed") {
+          cls = "bg-emerald-500/15 text-emerald-300 border-emerald-400/35";
+          label = other ? `Transferred · ${other}` : "Transfer Completed";
+        }
+        transferBadge = `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold ${cls}"><span>${label}</span></span>`;
+      }
+      const bits = [];
+      if (album.catalogNo) bits.push(`<span class="font-mono text-[0.625rem] text-zinc-400">${escapeStoryText(album.catalogNo)}</span>`);
+      if (activeCrateObj) bits.push(`<span class="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-[0.625rem] font-semibold text-amber-300">${escapeStoryText(activeCrateObj.name)}</span>`);
+      bits.push(`<span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[0.625rem] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}</span>`);
+      if (mediaCond || sleeveCond) {
+        const condText = [mediaCond ? `M: ${mediaCond}` : "", sleeveCond ? `S: ${sleeveCond}` : ""].filter(Boolean).join(" · ");
+        bits.push(`<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[0.625rem] font-mono text-zinc-200">${escapeStoryText(condText)}</span>`);
+      }
+      if (activeRating > 0) bits.push(`<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[0.625rem] font-semibold text-amber-300">★ ${activeRating}/5</span>`);
+      if (album.ratings && album.ratings.audiophile && album.ratings.audiophile.score != null) {
+        bits.push(`<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[0.625rem] font-semibold">Audiophile ${Number(album.ratings.audiophile.score).toFixed(1)}</span>`);
+      }
+      if (album.ratings && album.ratings.historic && album.ratings.historic.score != null) {
+        bits.push(`<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[0.625rem] font-semibold">Historic ${Number(album.ratings.historic.score).toFixed(1)}</span>`);
+      }
+      if (photosCount > 0) bits.push(`<span data-shelf-photo-count="${photosCount}" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.625rem] font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">${photosCount} photo${photosCount === 1 ? '' : 's'}</span>`);
+      if (copies.length > 1) bits.push(`<span data-duplicate-copies="${copies.length}" class="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-400/30 text-[0.625rem] font-semibold">${copies.length} Copies</span>`);
+      if (transferBadge) bits.push(transferBadge);
+      return bits.join("");
     }
 
     function applyCrateFlowIndex(nextIdx, albums) {
@@ -22482,23 +22741,18 @@
       if (nextBtn) nextBtn.disabled = clamped >= albums.length - 1;
       const active = albums[clamped];
       const titleEl = document.getElementById("shelf-crate-title");
+      const artistEl = document.getElementById("shelf-crate-artist");
       const metaEl = document.getElementById("shelf-crate-meta");
       const counterEl = document.getElementById("shelf-crate-counter");
       const badgesEl = document.getElementById("shelf-crate-badges");
       const captionEl = document.getElementById("shelf-crate-caption");
       if (titleEl) titleEl.textContent = active.title || "Untitled";
-      if (metaEl) metaEl.textContent = `${active.artist || "Unknown Artist"}${active.year ? " · " + active.year : ""}${active.label ? " · " + active.label : ""}`;
+      if (artistEl) artistEl.textContent = active.artist || "Unknown Artist";
+      if (metaEl) metaEl.textContent = [active.label, active.year, active.genre].filter(Boolean).slice(0, 3).join(" · ");
       if (counterEl) counterEl.textContent = `${clamped + 1} / ${albums.length}`;
       if (captionEl) captionEl.dataset.openRecord = active.id;
       if (badgesEl) {
-        const activeCrateObj = state.crates.find(c => c.id === getAlbumCrateId(active.id));
-        const inDiscogs = isAlbumInDiscogs(active.id);
-        const activeRating = Number(state.albumRatings[active.id] || 0);
-        badgesEl.innerHTML = `
-          ${activeCrateObj ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-semibold text-amber-300">${escapeStoryText(activeCrateObj.name)}</span>` : ''}
-          ${inDiscogs ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">In Discogs</span>` : ''}
-          ${activeRating > 0 ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-semibold text-amber-300">★ ${activeRating}/5</span>` : ''}
-        `;
+        badgesEl.innerHTML = renderCrateFlowBadgesHtml(active);
       }
     }
 
@@ -27009,13 +27263,49 @@
           searchCatalogManual(q);
         });
       });
-      // Headphone-safe audio guard on Play Full Album in Store Mode
+      // Headphone-safe audio guard & on-demand direct album link resolution on Play Full Album
       const fullAlbumBtn = document.getElementById("open-full-album-stream-btn");
-      if (fullAlbumBtn && state.storeMode && state.storeHeadphonesConnected === false) {
-        fullAlbumBtn.addEventListener("click", (e) => {
+      if (fullAlbumBtn) {
+        fullAlbumBtn.addEventListener("click", async (e) => {
+          const currentHref = fullAlbumBtn.getAttribute("href") || "";
+          if (state.storeMode && state.storeHeadphonesConnected === false) {
+            e.preventDefault();
+            state.storeAudioGuardPrompt = { url: currentHref, label: getServiceConfig().name };
+            render();
+            return;
+          }
+          const isSearchFallback = /\/search\b|\/results\?search_query=|music\.apple\.com\/[^/]+\/search/i.test(currentHref);
+          const curAlbum = getCurrentAlbum();
+          if (!isSearchFallback || !curAlbum || !curAlbum.title) return;
           e.preventDefault();
-          state.storeAudioGuardPrompt = { url: fullAlbumBtn.getAttribute("href") || "", label: getServiceConfig().name };
-          render();
+          const service = state.streamingService || "apple";
+          let directUrl = "";
+          try {
+            const res = await fetch("/.netlify/functions/stream-resolve", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                service,
+                artist: curAlbum.artist || "",
+                title: curAlbum.title || ""
+              })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.ok && data.albumUrl) {
+                directUrl = data.albumUrl;
+                if (crossStreamResolved[service]) {
+                  crossStreamResolved[service].albums[curAlbum.id] = directUrl;
+                }
+                if (service === "apple") {
+                  curAlbum.appleMusic = Object.assign({}, curAlbum.appleMusic || {}, { albumUrl: directUrl });
+                }
+                fullAlbumBtn.setAttribute("href", directUrl);
+              }
+            }
+          } catch (_) {}
+          const targetUrl = directUrl || currentHref;
+          if (targetUrl) window.open(targetUrl, "_blank", "noopener,noreferrer");
         });
       }
       const guardDismissBtn = document.getElementById("store-audio-guard-dismiss");
@@ -30075,6 +30365,116 @@
       };
     }
 
+    function logLookupHistoryEntry(recordInput = {}, options = {}) {
+      const now = Date.now();
+      const rec = recordInput || {};
+      const storeName = state.storeModeName || (typeof StoreLocationResolver !== "undefined" ? StoreLocationResolver.getState().storeName : "") || "";
+      const logId = generateLocalUuid();
+      EndgrooveLocalDB.put("bin_log", {
+        log_id: logId,
+        album_id: String(rec.album_id || rec.id || ""),
+        discogs_master_id: String(rec.discogs_master_id || rec.discogsMasterId || ""),
+        discogs_release_id: String(rec.discogs_release_id || rec.discogsReleaseId || ""),
+        title: String(rec.title || "Vinyl Record"),
+        artist: String(rec.artist || ""),
+        triage_action: String(options.triageAction || "viewed"),
+        input_source: String(options.inputSource || "camera"),
+        matched_track: String(options.matchedTrack || ""),
+        sticker_price: options.stickerPrice != null ? Number(options.stickerPrice) : null,
+        store_name: storeName,
+        created_at: now
+      });
+      return logId;
+    }
+
+    function applyStoryQuickDecision(albumId, action) {
+      const album = ALBUMS[albumId];
+      if (!album) return null;
+      const now = Date.now();
+      const storeName = state.storeModeName || (typeof StoreLocationResolver !== "undefined" ? StoreLocationResolver.getState().storeName : "") || "";
+      const releaseId = String(album.discogsReleaseId || album.discogs_release_id || "");
+      const masterId = String(album.discogsMasterId || album.discogs_master_id || "");
+      if (action === "held") {
+        EndgrooveLocalDB.upsert("store_session_items", {
+          item_id: generateLocalUuid(),
+          session_id: StoreLocationResolver.getState().sessionId || ("sess_" + now),
+          album_id: album.id,
+          discogs_master_id: masterId,
+          discogs_release_id: releaseId,
+          title: album.title || "Vinyl Record",
+          artist: album.artist || "",
+          year: album.year || "",
+          channels: "",
+          pressing_summary: [album.year, album.label].filter(Boolean).join(" • ") || "Any Pressing",
+          sticker_price: null,
+          median_price: null,
+          input_source: "lookup",
+          matched_track: "",
+          added_at: now
+        });
+        showToast(`Added "${album.title}" to Holding`);
+      } else if (action === "want") {
+        const wantId = releaseId || album.id || generateLocalUuid();
+        EndgrooveLocalDB.upsert("wantlist_items", {
+          discogs_release_id: wantId,
+          discogs_master_id: masterId,
+          album_id: album.id,
+          title: album.title || "",
+          artist: album.artist || "",
+          sync_state: "pending_push",
+          added_at: now,
+          updated_at: now
+        });
+        if (!state.wantlistIds.includes(album.id)) state.wantlistIds.unshift(album.id);
+        if (typeof persistCrate === "function") persistCrate();
+        showToast(`Saved "${album.title}" to Wantlist`);
+      } else if (action === "bought") {
+        const localId = generateLocalUuid();
+        EndgrooveLocalDB.put("shelf_records", {
+          local_id: localId,
+          album_id: album.id,
+          discogs_release_id: releaseId,
+          discogs_master_id: masterId,
+          discogs_instance_id: "",
+          discogs_folder_id: Number(state.defaultDiscogsFolderId || 1) || 1,
+          media_condition: "",
+          sleeve_condition: "",
+          personal_notes: "",
+          custom_tags_json: "[]",
+          photo_uris_json: "[]",
+          provenance_json: JSON.stringify({ store_name: storeName, bought_at: now }),
+          sync_state: "pending_push",
+          updated_at: now
+        });
+        if (!state.crateIds.includes(album.id)) state.crateIds.unshift(album.id);
+        if (typeof persistCrate === "function") persistCrate();
+        showToast(`Added "${album.title}" to Records`);
+      } else if (action === "passed") {
+        showToast(`Passed on "${album.title}"`);
+      }
+      logLookupHistoryEntry(album, { inputSource: "lookup", triageAction: action });
+      state.storyLastDecisionById = state.storyLastDecisionById || {};
+      state.storyLastDecisionById[album.id] = action;
+      render();
+      return action;
+    }
+
+    function deleteHistoryLogEntry(logId) {
+      if (!logId) return;
+      EndgrooveLocalDB.delete("bin_log", logId);
+      render();
+    }
+
+    function clearAllHistoryLogs() {
+      const all = EndgrooveLocalDB.getAll("bin_log");
+      all.forEach(entry => {
+        if (entry && entry.log_id) EndgrooveLocalDB.delete("bin_log", entry.log_id);
+      });
+      state.pendingClearHistoryConfirm = false;
+      if (typeof showToast === "function") showToast("History cleared");
+      render();
+    }
+
     function openDecisionScreen(recordInput = {}, options = {}) {
       const album = typeof recordInput === "string" ? (ALBUMS[recordInput] || { id: recordInput }) : (recordInput || {});
       const inputSource = options.inputSource || "camera";
@@ -30330,9 +30730,12 @@
                 <h2 class="text-base font-bold text-white leading-tight truncate">${escapeHtml(ds.title)}</h2>
                 <p class="text-xs text-zinc-400 truncate mt-0.5">${escapeHtml(ds.artist)}</p>
                 ${ds.inputSource === "listen" && ds.matchedTrack ? `<p class="text-[11px] text-amber-300 mt-0.5 truncate">Heard: ${escapeHtml(ds.matchedTrack)}</p>` : ""}
-                <button type="button" id="decision-pressing-pill-btn" class="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-100 hover:border-amber-400 transition max-w-full truncate">
-                  <span>${escapeHtml(pressingLabel)}${ds.pressingSelected ? " ▾" : ""}</span>
-                </button>
+                <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="decision-pressing-pill-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-100 hover:border-amber-400 transition max-w-full truncate">
+                    <span>${escapeHtml(pressingLabel)}${ds.pressingSelected ? " ▾" : ""}</span>
+                  </button>
+                  ${ds.albumId ? `<button type="button" id="decision-read-story-pill" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-200 hover:border-zinc-500 transition">Story &amp; Details →</button>` : ""}
+                </div>
               </div>
             </div>
 
@@ -30352,7 +30755,7 @@
               <div class="grid grid-cols-3 gap-2 text-center">
                 <div>
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Low</p>
-                  <p class="text-sm font-bold text-zinc-200">${ds.lowPrice ? "$" + ds.lowPrice.toFixed(0) : "—"}</p>
+                  <p class="text-sm font-bold text-zinc-200">${ds.lowPrice ? formatCurrencySymbol() + ds.lowPrice.toFixed(0) : "—"}</p>
                 </div>
                 <div class="border-x border-zinc-800">
                   <p class="text-[10px] uppercase tracking-wider text-amber-400 font-semibold">Median</p>
@@ -30360,7 +30763,7 @@
                 </div>
                 <div>
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">High</p>
-                  <p class="text-sm font-bold text-zinc-200">${ds.highPrice ? "$" + ds.highPrice.toFixed(0) : "—"}</p>
+                  <p class="text-sm font-bold text-zinc-200">${ds.highPrice ? formatCurrencySymbol() + ds.highPrice.toFixed(0) : "—"}</p>
                 </div>
               </div>
               <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
@@ -30374,7 +30777,7 @@
                     ${ds.stickerPrice != null ? `Sticker ${formatCurrencySymbol()}${Number(ds.stickerPrice).toFixed(0)}` : `+ Sticker ${formatCurrencySymbol()}`}
                   </button>
                 `}
-                ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+$' : '-$'}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">${((typeof navigator !== "undefined" && navigator.onLine === false) || ds.priceStatus === "offline") && !ds.medianPrice ? "Saved for when online" : "Tap to compare vs. Median"}</span>`}
+                ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+' + formatCurrencySymbol() : '-' + formatCurrencySymbol()}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">${((typeof navigator !== "undefined" && navigator.onLine === false) || ds.priceStatus === "offline") && !ds.medianPrice ? "Saved for when online" : "Tap to compare vs. Median"}</span>`}
               </div>
             </div>
 
@@ -30416,12 +30819,12 @@
             ` : ""}
           </div>
 
-          <!-- 5. Sticky Bottom Bar (Thumb Zone): Pass | Hold | Want | Bought -->
+          <!-- 5. Sticky Bottom Bar (Thumb Zone): Simple Neutral Pills -->
           <div id="decision-sticky-bar" class="px-3 py-3 bg-zinc-950 border-t border-zinc-800 grid grid-cols-4 gap-2">
-            <button type="button" data-decision-action="passed" class="py-3 rounded-xl bg-zinc-900 hover:bg-rose-500/20 border border-zinc-700 text-zinc-200 font-bold text-xs transition">Pass</button>
-            <button type="button" data-decision-action="held" class="py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-white font-bold text-xs transition">Hold</button>
-            <button type="button" data-decision-action="want" class="py-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-bold text-xs transition">Want</button>
-            <button type="button" data-decision-action="bought" class="py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs transition">Bought</button>
+            <button type="button" data-decision-action="passed" class="py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">Pass</button>
+            <button type="button" data-decision-action="held" class="py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">Hold</button>
+            <button type="button" data-decision-action="want" class="py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">Want</button>
+            <button type="button" data-decision-action="bought" class="py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">Bought</button>
           </div>
         </div>
       `;
@@ -32192,9 +32595,50 @@
       document.querySelectorAll("[data-open-decision-log]").forEach(btn => {
         btn.addEventListener("click", () => {
           const entry = EndgrooveLocalDB.getByKey("bin_log", btn.dataset.openDecisionLog);
-          if (entry) openDecisionScreen(entry, { inputSource: entry.input_source || "camera", matchedTrack: entry.matched_track || "", stickerPrice: entry.sticker_price, logView: false });
+          if (!entry) return;
+          if (entry.album_id && ALBUMS[entry.album_id]) {
+            state.selectedAlbumId = entry.album_id;
+            state.storyOriginTab = "activity";
+            state.activeTab = "story";
+            render();
+          } else {
+            openDecisionScreen(entry, { inputSource: entry.input_source || "camera", matchedTrack: entry.matched_track || "", stickerPrice: entry.sticker_price, logView: false });
+          }
         });
       });
+      document.querySelectorAll("[data-delete-history-log]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteHistoryLogEntry(btn.dataset.deleteHistoryLog);
+        });
+      });
+      const clearHistBtn = document.getElementById("clear-history-log-btn");
+      if (clearHistBtn) {
+        clearHistBtn.addEventListener("click", () => {
+          if (!state.pendingClearHistoryConfirm) {
+            state.pendingClearHistoryConfirm = true;
+            render();
+            return;
+          }
+          clearAllHistoryLogs();
+        });
+      }
+      document.querySelectorAll("[data-story-decision]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          applyStoryQuickDecision(btn.dataset.storyAlbumId || state.selectedAlbumId, btn.dataset.storyDecision);
+        });
+      });
+      const decReadStoryPill = document.getElementById("decision-read-story-pill");
+      if (decReadStoryPill) {
+        decReadStoryPill.addEventListener("click", () => {
+          if (state.decisionScreen && state.decisionScreen.albumId) {
+            state.selectedAlbumId = state.decisionScreen.albumId;
+          }
+          closeDecisionScreen();
+          state.activeTab = "story";
+          render();
+        });
+      }
       const closeDecBtn = document.getElementById("close-decision-screen-btn");
       if (closeDecBtn) closeDecBtn.addEventListener("click", () => closeDecisionScreen());
       const decOverflowBtn = document.getElementById("decision-overflow-btn");

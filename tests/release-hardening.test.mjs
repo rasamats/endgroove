@@ -273,3 +273,117 @@ test("Hardening 6 (Integration): Apple TestFlight & App Store submission invaria
   assert.ok(fs.existsSync(path.join(ROOT, "privacy.html")));
   assert.ok(INDEX_HTML.includes("deleteAccount"));
 });
+
+
+test("Hardening 7 (UX & iOS 26): Lookup/Records nav, learn-first story flow, neutral pills, cleanable Holding/History, and zero top glass blur", () => {
+  const plist = fs.readFileSync(path.join(ROOT, "ios/Endgroove/Info.plist"), "utf8");
+  const wv = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+
+  // iOS 26 Liquid Glass top blur removal
+  assert.ok(plist.includes("<key>UIDesignRequiresCompatibility</key>"));
+  assert.ok(wv.includes("contentInsetAdjustmentBehavior = .never"));
+  assert.ok(wv.includes('for edgeKey in ["topEdgeEffect", "bottomEdgeEffect", "leftEdgeEffect", "rightEdgeEffect"]'));
+  assert.ok(!INDEX_HTML.includes("backdrop-filter: blur(20px);"));
+
+  // Bottom nav labels: Lookup & Records (icons intact)
+  assert.ok(INDEX_HTML.includes('<i data-lucide="scan-search" class="w-5 h-5"></i>\n        <span class="text-[10.5px] font-medium truncate">Lookup</span>'));
+  assert.ok(INDEX_HTML.includes('<i data-lucide="library" class="w-5 h-5"></i>\n        </div>\n        <span class="text-[10.5px] font-medium truncate">Records</span>'));
+
+  // Learn-first flow + simple neutral pills
+  assert.ok(INDEX_HTML.includes('id="story-quick-decision-bar"'));
+  assert.ok(INDEX_HTML.includes("function applyStoryQuickDecision("));
+  assert.ok(INDEX_HTML.includes("function logLookupHistoryEntry("));
+  assert.ok(INDEX_HTML.includes('id="decision-read-story-pill"'));
+
+  // Plain-English Activity tabs (Holding / History) + cleanable History
+  assert.ok(INDEX_HTML.includes("Holding (${inHandItems.length})"));
+  assert.ok(INDEX_HTML.includes("History (${binLogItems.length})"));
+  assert.ok(INDEX_HTML.includes('id="clear-history-log-btn"'));
+  assert.ok(INDEX_HTML.includes("data-delete-history-log="));
+  assert.ok(INDEX_HTML.includes("function clearAllHistoryLogs()"));
+  assert.ok(INDEX_HTML.includes("function deleteHistoryLogEntry("));
+});
+
+test("Hardening 8 (v0.2.16): 3D Carousel parity, working price links, no duplicate Discogs Market button, direct streaming links, strict video auto-scan, and Landscape/iPad mode", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const pricesSrc = fs.readFileSync(path.join(ROOT, "netlify/functions/prices.mjs"), "utf8");
+  const streamSrc = fs.readFileSync(path.join(ROOT, "netlify/functions/stream-resolve.mjs"), "utf8");
+  const contentView = fs.readFileSync(path.join(ROOT, "ios/Endgroove/ContentView.swift"), "utf8");
+  const appSwift = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveApp.swift"), "utf8");
+
+  // 1. 3D Carousel metadata parity
+  assert.ok(html.includes("function renderCrateFlowBadgesHtml(album)"), "3D Carousel must render full List-view badges");
+  assert.ok(html.includes('id="shelf-crate-artist"'), "3D Carousel caption must render artist line");
+  assert.ok(html.includes("badgesEl.innerHTML = renderCrateFlowBadgesHtml(active);"), "applyCrateFlowIndex must reuse renderCrateFlowBadgesHtml");
+
+  // 2. Price links replaced & duplicate Discogs Market button removed
+  assert.ok(pricesSrc.includes("discogsReleaseStats: discogsReleaseStatsUrl"), "prices.mjs must expose discogsReleaseStats");
+  assert.ok(pricesSrc.includes("ebaySold: ebaySoldFallbackUrl"), "prices.mjs must expose ebaySold");
+  assert.ok(html.includes("Discogs Release &amp; Stats") && html.includes("eBay Sold Vinyl"), "UI must show working Discogs Release & Stats and eBay Sold Vinyl links");
+  assert.ok(!html.includes(">Discogs Sales History<") && !html.includes(">CamelCamelCamel<"), "Broken Discogs Sales History and CamelCamelCamel UI links must be removed");
+  assert.ok(!html.includes('<span class="text-[10px] font-semibold text-zinc-200 leading-tight">Market</span>'), "Duplicate Discogs -> Market button must be removed");
+
+  // 3. Direct streaming resolution
+  assert.ok(streamSrc.includes('split("?")[0].replace("https://itunes.apple.com", "https://music.apple.com")'), "stream-resolve.mjs must normalize Apple Music URLs for Odesli");
+  assert.ok(html.includes('const isSearchFallback = /\\/search\\b'), "open-full-album-stream-btn must intercept search fallback URLs");
+
+  // 4. Strict live video auto-scan (coherent 4-side edges + 8-frame hold + rejects random clutter)
+  assert.ok(html.includes("liveQualityGoodStreak >= 8"), "Auto-capture must require 8 steady locked frames");
+  assert.ok(html.includes("sidesDetected < 4 || centerStdDev < 22"), "Cover mode must require all 4 coherent edges and interior artwork variance");
+
+  // Verify analyzeCanvasFrameQuality behavior via extracted function
+  const fnStart = html.indexOf("function analyzeCanvasFrameQuality(");
+  const fnEnd = html.indexOf("function startLiveFrameAnalyzer()", fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart, "analyzeCanvasFrameQuality must be extractable");
+  const fnSrc = html.slice(fnStart, fnEnd);
+  const sandbox = { state: { cameraAutoCapture: true }, Math };
+  const analyze = new Function("state", fnSrc + "; return analyzeCanvasFrameQuality;")(sandbox.state);
+
+  const W = 96, H = 96;
+  const makeCtx = (fn) => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const v = Math.max(0, Math.min(255, Math.round(fn(x, y))));
+        const i = (y * W + x) * 4;
+        data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = 255;
+      }
+    }
+    return { getImageData: () => ({ data }) };
+  };
+
+  // Random cluttered desk texture (no straight 4-side jacket borders) -> MUST NOT LOCK
+  let seed = 1337;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const clutterCtx = makeCtx((x, y) => 80 + rand() * 110);
+  const qClutter = analyze(clutterCtx, W, H, "cover");
+  assert.equal(qClutter.locked, false, "Random noisy scene must NOT lock in cover mode");
+
+  // Blank doorframe (4 edges but flat interior) -> MUST NOT LOCK
+  const blankBoxCtx = makeCtx((x, y) => (x >= 12 && x <= 84 && y >= 12 && y <= 84) ? 180 : 40);
+  const qBlankBox = analyze(blankBoxCtx, W, H, "cover");
+  assert.equal(qBlankBox.locked, false, "Blank interior rectangle must NOT lock in cover mode");
+
+  // Real crisp square record jacket (4 straight edges + high-contrast artwork inside) -> MUST LOCK
+  const jacketCtx = makeCtx((x, y) => {
+    if (x < 12 || x > 84 || y < 12 || y > 84) return 35;
+    return ((Math.floor(x / 6) + Math.floor(y / 6)) % 2 === 0) ? 205 : 95;
+  });
+  const qJacket = analyze(jacketCtx, W, H, "cover");
+  assert.equal(qJacket.locked, true, "Crisp 4-edge square jacket with artwork must lock in cover mode");
+
+  // Moving jacket (large delta from previous frame) -> MUST NOT LOCK
+  const shiftedCtx = makeCtx((x, y) => {
+    const sx = x + 6;
+    if (sx < 12 || sx > 84 || y < 12 || y > 84) return 35;
+    return ((Math.floor(sx / 6) + Math.floor(y / 6)) % 2 === 0) ? 205 : 95;
+  });
+  const qMoving = analyze(shiftedCtx, W, H, "cover", { prevGray: qJacket.gray });
+  assert.equal(qMoving.locked, false, "Moving camera must NOT lock in cover mode");
+
+  // 5. Restored Landscape & iPad mode
+  assert.ok(contentView.includes(".ignoresSafeArea(edges: [.bottom, .leading, .trailing])"), "ContentView must allow edge-to-edge landscape/iPad rendering");
+  assert.ok(appSwift.includes("supportedInterfaceOrientationsFor") && appSwift.includes("return .allButUpsideDown"), "EndgrooveAppDelegate must explicitly allow landscape & iPad orientations");
+  assert.ok(!html.includes("@media (min-width: 768px) and (min-height: 541px) and (pointer: coarse)"), "iPad media query must not exclude pointer:fine keyboards/trackpads");
+  assert.ok(html.includes('document.body.classList.toggle("is-landscape"'), "detectTabletShell must dynamically toggle is-landscape");
+});

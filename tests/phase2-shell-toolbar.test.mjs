@@ -140,10 +140,10 @@ test("Phase 2.3: Activity renders In Hand & Bin Log, and Settings Modal renders 
   sb.EndgrooveLocalDB.put("bin_log", { log_id: "bl-1", album_id: "a1", triage_action: "passed", sticker_price: 55, store_name: "Village Vinyl", created_at: 1700000000000 });
 
   const inHandHtml = sb.renderActivityView();
-  assert.ok(inHandHtml.includes("In Hand (1)") && inHandHtml.includes("Est. Total: $38"));
+  assert.ok(inHandHtml.includes("Holding (1)") && inHandHtml.includes("Est. Total: $38"));
   sb.state.activitySection = "bin_log";
   const binLogHtml = sb.renderActivityView();
-  assert.ok(binLogHtml.includes("Bin Log (1)") && binLogHtml.includes("Passed $55"));
+  assert.ok(binLogHtml.includes("History (1)") && binLogHtml.includes("Passed $55"));
 
   // Settings Modal: 4 sections + debug tools hidden until 5 taps on version footer
   sb.openSettingsModal();
