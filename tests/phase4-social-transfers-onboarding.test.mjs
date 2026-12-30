@@ -447,3 +447,39 @@ test("Phase 4.5 (v0.2.10): 4 Edge Cases (Listen main_release, pending_push trans
   assert.equal(uiRes.hasDismissPill, true);
   assert.equal(uiRes.hasFriendAlertToggle, true);
 });
+
+
+test("Phase 4.6 (v0.2.11): Settings & modal scroll lock + consistent Back/Escape navigation across all user journeys", () => {
+  const { evalInApp } = createPhase4Harness();
+
+  const res = evalInApp(`(() => {
+    OnboardingGuideController.skipOrFinish();
+    state.settingsModalOpen = true;
+    const lockedOnSettings = isAnyModalOpen();
+    const smHtml = renderSettingsModalHtml();
+    const dismissed = dismissTopmostModal();
+    const lockedAfterDismiss = isAnyModalOpen();
+    const socialHtml = renderSocialView();
+    state.scanMode = "search";
+    const scanSearchHtml = renderScanView();
+    state.decisionScreen = { open: true, title: "Test", artist: "Artist", tracks: [], lowPrice: null, medianPrice: null, highPrice: null };
+    const decHtml = renderDecisionScreenHtml();
+    return {
+      lockedOnSettings,
+      lockedAfterDismiss,
+      dismissed,
+      smHasOverscroll: smHtml.includes("overscroll-contain") && smHtml.includes("touch-none"),
+      socialHasBack: socialHtml.includes('id="social-back-btn"'),
+      scanSearchHasBack: scanSearchHtml.includes('id="scan-back-to-camera-btn"'),
+      decHasBack: decHtml.includes("← Back")
+    };
+  })()`);
+
+  assert.equal(res.lockedOnSettings, true, "Modal scroll lock must engage when Settings modal is open");
+  assert.equal(res.dismissed, "settings", "Escape / dismissTopmostModal must close Settings modal first");
+  assert.equal(res.lockedAfterDismiss, false, "Scroll lock must release after modal closes");
+  assert.equal(res.smHasOverscroll, true, "Settings modal must include overscroll-contain and touch-none");
+  assert.equal(res.socialHasBack, true, "Social / Connected Friends view must include Back button");
+  assert.equal(res.scanSearchHasBack, true, "Scan Search mode must include Back to Camera button");
+  assert.equal(res.decHasBack, true, "Decision Screen must show explicit ← Back label");
+});
