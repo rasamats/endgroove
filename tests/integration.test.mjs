@@ -929,7 +929,7 @@ test("Scan header omits Point at a Vinyl caption and SHA-1 renders as a clickabl
   const { evalInApp } = createClientHarness();
   const initialScanHtml = evalInApp(`renderScanView()`);
   assert.ok(!initialScanHtml.includes("Point at a Vinyl"), "Scan header must not render Point at a Vinyl caption");
-  assert.ok(initialScanHtml.includes(">Endgroove</h1>"), "Scan header must render clean Endgroove heading");
+  assert.ok(initialScanHtml.includes(">Lookup</h1>"), "Scan header must render clean Lookup heading");
   assert.ok(!initialScanHtml.includes('id="copy-build-sha-btn"'), "SHA-1 copy button must be moved out of Scan view into Settings -> About");
   const initialSettingsHtml = evalInApp(`renderSettingsView()`);
   assert.ok(initialSettingsHtml.includes('id="copy-build-sha-btn"'), "Settings -> About must include clickable Copy SHA-1 button");
@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.91", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.91-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.92", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.92-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.91"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.92"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.91"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "91"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.92"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "92"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10717,4 +10717,134 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   assert.ok(html.includes('data-swipe-right-action="add-shelf"') && html.includes('data-swipe-right-action="add-wantlist"'), "Recent swipe-right offers + Shelf / + Wantlist only for missing lists");
   assert.ok(html.includes('data-swipe-right-action="transfer"') && html.includes('!getActiveTransferForAlbum(album.id)'), "Shelf swipe-right omits Transfer when an active transfer already exists");
   assert.ok(html.includes('data-swipe-right-action="accept-transfer"') && html.includes('data-swipe-right-travel="${canRespond ? 96 : 0}"'), "Transfers swipe-right offers Accept only when canRespond is true");
+});
+
+test("v0.1.92: Lookup tab header, iOS 26 top blur fix, and Record View multi-photo glare/keystone/crop + Shelf persistence", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const webViewSwift = fs.readFileSync(path.join(ROOT, "ios", "Endgroove", "EndgrooveWebView.swift"), "utf8");
+  const contentSwift = fs.readFileSync(path.join(ROOT, "ios", "Endgroove", "ContentView.swift"), "utf8");
+
+  // 1. Lookup tab header replaced Endgroove icon + caption with Lookup caption
+  assert.ok(html.includes('id="lookup-tab-heading"') && html.includes('${t("tabScan") || "Lookup"}'), "Lookup tab header uses Lookup caption");
+  assert.ok(!html.includes('<h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>'), "Endgroove caption removed from Lookup tab header");
+
+  // 2. iOS 26 top-of-screen blur fix (PWA + native iOS)
+  assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black"'), "Status bar meta switched off black-translucent");
+  assert.ok(html.includes('id="ios-top-edge-guard"'), "Fixed opaque top-edge guard present for iOS 26 WebKit");
+  assert.ok(webViewSwift.includes("suppressScrollEdgeEffects(on: webView)"), "EndgrooveWebView reinforces scroll edge suppression");
+  assert.ok(contentSwift.includes("scrollEdgeEffectHidden(true, for: .all)"), "ContentView suppresses SwiftUI iOS 26 scroll edge blur");
+
+  // 3. Evaluate CV pipeline (keystone, auto-crop, glare reduction) and Shelf photo persistence in app
+  const { evalInApp } = createClientHarness();
+  const res = await evalInApp(`(() => {
+    // Build synthetic 100x100 image: dark gray table (20,20,20) with a tilted blue trapezoidal sleeve + white glare hotspot
+    const W = 100, H = 100;
+    const rgba = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        // Trapezoid: top y=15 (x: 22..78), bottom y=84 (x: 12..88)
+        let inSleeve = false;
+        if (y >= 15 && y <= 84) {
+          const t = (y - 15) / 69;
+          const xL = 22 - 10 * t;
+          const xR = 78 + 10 * t;
+          if (x >= xL && x <= xR) inSleeve = true;
+        }
+        if (inSleeve) {
+          // Glare hotspot at center (44..55, 44..55)
+          const isGlare = x >= 44 && x <= 55 && y >= 44 && y <= 55;
+          rgba[i] = isGlare ? 252 : 40;
+          rgba[i + 1] = isGlare ? 252 : 110;
+          rgba[i + 2] = isGlare ? 252 : 200;
+          rgba[i + 3] = 255;
+        } else {
+          rgba[i] = 20; rgba[i + 1] = 20; rgba[i + 2] = 20; rgba[i + 3] = 255;
+        }
+      }
+    }
+
+    const quadRes = detectRecordQuad(rgba, W, H);
+    const warped = rectifyKeystoneQuad(rgba, W, H, quadRes.quad, 64, 64);
+    const glareRes = reduceSpecularGlare(warped, 64, 64);
+
+    // Check corner pixel of rectified square is now blue sleeve (not dark gray table)
+    const cIdx = (4 * 64 + 4) * 4;
+    const cornerBlue = warped[cIdx + 2];
+
+    // Check center glare pixel was attenuated from ~252 down significantly
+    const midIdx = (32 * 64 + 32) * 4;
+    const beforeLum = 0.299 * warped[midIdx] + 0.587 * warped[midIdx + 1] + 0.114 * warped[midIdx + 2];
+    const afterLum = 0.299 * glareRes.data[midIdx] + 0.587 * glareRes.data[midIdx + 1] + 0.114 * glareRes.data[midIdx + 2];
+
+    // Verify multi-photo persistence + automatic Shelf keeping + Record view UI
+    const sampleId = "test-rec-photo";
+    ALBUMS[sampleId] = {
+      id: sampleId,
+      title: "Kind of Blue",
+      artist: "Miles Davis",
+      year: "1959",
+      label: "Columbia",
+      catalogNo: "CL 1355",
+      genre: "Jazz",
+      cover: "https://example.com/cover.jpg",
+      tagline: "Modal jazz landmark",
+      story: ["Recorded in 1959."],
+      sessionFacts: [],
+      personnel: [],
+      tracks: [],
+      similarAlbums: [],
+      discogs: { releaseId: "1355" }
+    };
+    state.crateIds = state.crateIds.filter(id => id !== sampleId);
+    const r1 = addRecordPhoto(sampleId, {
+      dataUrl: "data:image/jpeg;base64,/9j/test1",
+      width: 64,
+      height: 64,
+      corrections: { glareReduced: true, keystoneCorrected: true, autoCropped: true }
+    });
+    const r2 = addRecordPhoto(sampleId, {
+      dataUrl: "data:image/jpeg;base64,/9j/test2",
+      width: 64,
+      height: 64,
+      corrections: { glareReduced: false, keystoneCorrected: true, autoCropped: true }
+    });
+    const savedPhotos = getRecordPhotos(sampleId);
+    const inShelfAfterPhoto = state.crateIds.includes(sampleId);
+
+    state.selectedAlbumId = sampleId;
+    state.activeTab = "story";
+    const storyHtml = renderStoryView();
+    const shelfCardHtml = renderShelfAlbumCard(ALBUMS[sampleId]);
+
+    removeRecordPhoto(sampleId, r1.entry.id);
+    const afterRemoveCount = getRecordPhotos(sampleId).length;
+
+    return {
+      keystoneCorrected: quadRes.keystoneCorrected,
+      autoCropped: quadRes.autoCropped,
+      cornerBlue,
+      glareReduced: glareRes.glareReduced,
+      beforeLum,
+      afterLum,
+      savedCount: savedPhotos.length,
+      inShelfAfterPhoto,
+      addedToShelfFirst: r1.addedToShelf,
+      hasPhotosSection: storyHtml.includes('id="record-photos-section"') && storyHtml.includes('id="record-photos-strip"'),
+      hasShelfPhotoBadge: shelfCardHtml.includes('data-shelf-photo-count="2"'),
+      afterRemoveCount
+    };
+  })()`);
+
+  assert.strictEqual(res.keystoneCorrected, true, "detectRecordQuad detects trapezoidal keystone distortion");
+  assert.strictEqual(res.autoCropped, true, "detectRecordQuad detects margin auto-crop");
+  assert.ok(res.cornerBlue > 150, "rectifyKeystoneQuad warps tilted sleeve cleanly to output corners");
+  assert.strictEqual(res.glareReduced, true, "reduceSpecularGlare detects specular glare hotspot");
+  assert.ok(res.afterLum < res.beforeLum - 25, "reduceSpecularGlare attenuates glare hotspot luminance");
+  assert.strictEqual(res.savedCount, 2, "Multiple photos are stored for a record");
+  assert.strictEqual(res.inShelfAfterPhoto, true, "Saving a photo keeps the record on the Shelf");
+  assert.strictEqual(res.addedToShelfFirst, true, "First photo reports auto-adding record to Shelf");
+  assert.strictEqual(res.hasPhotosSection, true, "Record View renders the Record Photos section and thumbnail strip");
+  assert.strictEqual(res.hasShelfPhotoBadge, true, "Shelf card displays saved photo count badge");
+  assert.strictEqual(res.afterRemoveCount, 1, "Deleting a record photo updates stored count cleanly");
 });

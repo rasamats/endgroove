@@ -27,6 +27,7 @@ struct ContentView: View {
                 offlineTrigger: offlineTrigger
             )
             .ignoresSafeArea(edges: .bottom)
+            .suppressScrollEdgeBlur()
 
             if isLoading && estimatedProgress < 1.0 {
                 GeometryReader { proxy in
@@ -95,5 +96,20 @@ struct ContentView: View {
         .frame(maxWidth: 420)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(bg.ignoresSafeArea())
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func suppressScrollEdgeBlur() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

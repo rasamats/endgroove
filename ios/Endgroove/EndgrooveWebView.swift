@@ -46,12 +46,7 @@ struct EndgrooveWebView: UIViewRepresentable {
         webView.scrollView.minimumZoomScale = 1.0
         webView.scrollView.maximumZoomScale = 1.0
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            webView.scrollView.topEdgeEffect.isHidden = true
-            webView.scrollView.bottomEdgeEffect.isHidden = true
-        }
-        #endif
+        Self.suppressScrollEdgeEffects(on: webView)
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
@@ -71,7 +66,19 @@ struct EndgrooveWebView: UIViewRepresentable {
         return webView
     }
 
+    static func suppressScrollEdgeEffects(on webView: WKWebView) {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            webView.scrollView.topEdgeEffect.isHidden = true
+            webView.scrollView.bottomEdgeEffect.isHidden = true
+            webView.scrollView.leftEdgeEffect.isHidden = true
+            webView.scrollView.rightEdgeEffect.isHidden = true
+        }
+        #endif
+    }
+
     func updateUIView(_ webView: WKWebView, context: Context) {
+        Self.suppressScrollEdgeEffects(on: webView)
         if let deepURL = navigator.pendingURL {
             context.coordinator.lastRequestedURL = deepURL
             isOffline = false
@@ -233,6 +240,7 @@ struct EndgrooveWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            EndgrooveWebView.suppressScrollEdgeEffects(on: webView)
             if let url = webView.url, url.absoluteString != "about:blank" {
                 parent.isOffline = false
                 if let token = EndgroovePushManager.shared.currentDeviceToken, !token.isEmpty {
