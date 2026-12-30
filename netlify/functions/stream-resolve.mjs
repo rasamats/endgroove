@@ -422,7 +422,7 @@ async function getTidalToken() {
   return tidalTokenCache.token;
 }
 
-async function resolveTidalAlbum(artist, title, trackTitles = [], singleTrackTitle = "") {
+async function resolveTidalAlbum(artist, title, trackTitles = [], singleTrackTitle = "", countryCode = "US") {
   const token = await getTidalToken();
 
   // Keyless fallback via iTunes + Odesli/Songlink when Tidal developer credentials are not configured
@@ -679,7 +679,7 @@ export async function handleStreamResolveRequest(req, options = {}) {
 
     if (service === "apple") return await resolveAndCache("apple", () => resolveApple(artist, title, tracks, trackTitle));
     if (service === "spotify") return await resolveAndCache("spotify", () => resolveSpotifyAlbum(artist, title, tracks, trackTitle));
-    if (service === "tidal") return await resolveAndCache("tidal", () => resolveTidalAlbum(artist, title, tracks, trackTitle));
+    if (service === "tidal") return await resolveAndCache("tidal", () => resolveTidalAlbum(artist, title, tracks, trackTitle, body?.countryCode || "US"));
     if (service === "youtube") return await resolveAndCache("youtube", () => resolveYouTube(artist, title, tracks, trackTitle));
 
     return jsonResponse({ ok: false, error: "Unsupported streaming service" }, 400);

@@ -468,7 +468,8 @@ export async function handleDiscogsRequest(req, options = {}) {
           {
             method: "POST",
             headers: makeFreshHeaders({ "Content-Type": "application/json" }),
-            body: JSON.stringify({ value: val })
+            body: JSON.stringify({ value: val }),
+            signal: makeDiscogsTimeoutSignal(8000)
           }
         );
 
@@ -602,7 +603,8 @@ export async function handleDiscogsRequest(req, options = {}) {
         {
           method: "PUT",
           headers: makeFreshHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify(putBody)
+          body: JSON.stringify(putBody),
+          signal: makeDiscogsTimeoutSignal(8000)
         }
       );
       const data = await res.json().catch(() => ({}));
@@ -620,7 +622,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const rid = encodeURIComponent(String(releaseId));
       const res = await fetch(
         `https://api.discogs.com/users/${u}/wants/${rid}`,
-        { method: "DELETE", headers: makeFreshHeaders() }
+        { method: "DELETE", headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
       );
       if (!res.ok && res.status !== 404) {
         const data = await res.json().catch(() => ({}));
@@ -861,7 +863,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       if (releaseId) {
         const res = await fetch(
           `https://api.discogs.com/releases/${encodeURIComponent(String(releaseId))}`,
-          { headers: relHeaders }
+          { headers: relHeaders, signal: makeDiscogsTimeoutSignal(8000) }
         );
         const d = await res.json().catch(() => ({}));
         if (!res.ok) {

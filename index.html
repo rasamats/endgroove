@@ -2645,7 +2645,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.14";
+    const APP_VERSION = "0.2.15";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2694,6 +2694,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.15",
+        date: "2026-12-30",
+        label: "100% Backend Timeout Coverage, Dead-Code Cleanup & Release Hardening Suite",
+        notes: [
+          "Wrapped the final 6 unbounded upstream fetches (chat.mjs Gemini/Anthropic + discogs.mjs condition field, wantlist add/remove, and release lookup) with AbortSignal.timeout.",
+          "Removed 8 confirmed dead legacy functions (104 lines) from index.html with zero active or test references.",
+          "Added tests/release-hardening.test.mjs covering live-audited Discogs multi-copy 409 guard, folder-move 404 fallback, outbox/incremental-pull adapters, ISO 18004 QR V4–V9 encoding, global backend timeout coverage, currency/Settings sync, and Apple TestFlight/App Store readiness."
+        ]
+      },
       {
         version: "0.2.14",
         date: "2026-12-30",
@@ -5587,13 +5597,7 @@
       return `${repoRoot}/issues/new?${params.toString()}`;
     }
 
-    function buildBugReportMarkdown(titleRaw, detailsRaw) {
-      return buildFeedbackMarkdown("bug", titleRaw, detailsRaw, true);
-    }
 
-    function buildBugReportGithubUrl(titleRaw, detailsRaw) {
-      return buildFeedbackGithubUrl("bug", titleRaw, detailsRaw, true);
-    }
 
     function getFeedbackDiagnostics() {
       const sha = String(BUILD_COMMIT_SHA || "unknown");
@@ -10674,23 +10678,6 @@
       return { status: "in_sync", colorClass: "bg-amber-400", label: "In sync with Discogs" };
     }
 
-    function renderDiscogsSyncButtonHtml({ id, listType, busy, count, status, connected }) {
-      const dot = getDiscogsSyncDotMeta(status);
-      const disabledAttr = (!connected || busy) ? "disabled" : "";
-      const titleText = !connected
-        ? "Connect Discogs in Settings first"
-        : `${dot.label} · Tap to sync with Discogs`;
-      const btnStateClass = !connected
-        ? "opacity-45 cursor-not-allowed"
-        : (busy ? "opacity-70 cursor-wait" : "hover:bg-zinc-700");
-      return `
-        <button type="button" id="${id}" data-discogs-sync-list="${listType}" ${disabledAttr} title="${titleText}" aria-label="Sync Discogs (${count}) · ${dot.label}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition ${btnStateClass}">
-          <span data-discogs-sync-dot="${listType}" data-sync-state="${dot.status}" title="${dot.label}" class="w-2 h-2 rounded-full shrink-0 ${dot.colorClass}"></span>
-          <i data-lucide="${busy ? 'loader-2' : 'refresh-cw'}" class="w-3 h-3 text-amber-300 ${busy ? 'animate-spin' : ''}"></i>
-          <span>${busy ? 'Syncing…' : `Sync Discogs (${count})`}</span>
-        </button>
-      `;
-    }
 
     function startDiscogsOAuth() {
       if (!canCallCloudApi()) {
@@ -11579,9 +11566,6 @@
       return { csv, count, filename };
     }
 
-    function exportDiscogsCsv(targetIds) {
-      return exportShelfToCsv(targetIds);
-    }
 
     function parseCsvText(rawText) {
       let text = String(rawText || "");
@@ -13918,15 +13902,6 @@
       return updated;
     }
 
-    function loadBlockedUsersLocal() {
-      try {
-        const raw = localStorage.getItem("endgroove_blocked_users_v1");
-        const parsed = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(parsed)) {
-          state.blockedUsers = parsed.map(u => String(u || "").trim().toLowerCase()).filter(Boolean);
-        }
-      } catch {}
-    }
 
     function persistBlockedUsersLocal() {
       try {
@@ -14120,15 +14095,6 @@
       return true;
     }
 
-    function loadLocalRecentSpins() {
-      try {
-        const raw = localStorage.getItem("endgroove_recent_spins_v1");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) state.recentSpins = parsed.slice(0, 120);
-        }
-      } catch (e) {}
-    }
 
     function saveLocalRecentSpins() {
       try {
@@ -14477,17 +14443,6 @@
       }
     }
 
-    function loadLocalTransfersFor(user = getMyTransferHandle()) {
-      const u = sanitizeUsername(user);
-      if (!u) return;
-      try {
-        const raw = localStorage.getItem(`endgroove_transfers_v1_${u}`);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) state.transfers = parsed;
-        }
-      } catch (e) {}
-    }
 
     function saveLocalTransfersFor(user = getMyTransferHandle()) {
       const u = sanitizeUsername(user);
@@ -21387,55 +21342,6 @@
       `;
     }
 
-    function renderAccountCardHtml() {
-      const u = state.authUser;
-      if (!u) {
-        return `
-          <div id="account-auth-card" class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/90 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <i data-lucide="shield-check" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                <div class="min-w-0">
-                  <p class="text-xs font-bold text-white truncate">Sign in to sync your shelf</p>
-                  <p class="text-[10.5px] text-zinc-400 truncate">Apple, Google, Facebook, or Email &amp; Password</p>
-                </div>
-              </div>
-            </div>
-            ${renderAuthButtonsAndEmailForm({ compact: true })}
-          </div>
-        `;
-      }
-
-      const provLabel = (AUTH_PROVIDER_META[u.provider] && AUTH_PROVIDER_META[u.provider].label) || "Account";
-      return `
-        <div id="account-signedin-card" class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/90 border border-zinc-800/90">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              ${renderUserAvatarHtml(u.avatarUrl, u.nickname || u.handle, "w-10 h-10", "text-sm")}
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <span id="account-nickname-display" class="text-xs font-bold text-white truncate">${u.nickname || u.name}</span>
-                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-amber-400/15 text-amber-300 shrink-0">${provLabel}</span>
-                </div>
-                <p class="text-[10.5px] text-zinc-400 truncate">@${u.handle}${u.email ? ` · ${u.email}` : ''}</p>
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" id="edit-profile-btn" title="Edit nickname & avatar" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-semibold text-amber-400 transition">
-                Edit
-              </button>
-              <button type="button" id="refresh-cloud-shelf-btn" title="Sync now" class="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition">
-                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-              </button>
-              <button type="button" id="sign-out-btn" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10.5px] font-medium text-zinc-300 transition">
-                Sign Out
-              </button>
-            </div>
-          </div>
-          ${state.editingProfile ? renderProfileEditorHtml() : ''}
-        </div>
-      `;
-    }
 
     function renderAuthModalHtml() {
       if (!state.showAuthModal || state.authUser) return "";

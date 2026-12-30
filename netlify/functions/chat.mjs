@@ -1,3 +1,9 @@
+function makeChatTimeoutSignal(ms = 15000) {
+  return (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function")
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 import {
   CACHE_TTL_MS,
   hashCacheKey,
@@ -55,7 +61,8 @@ async function callGemini({ apiKey, model, messages }) {
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents,
         generationConfig: { temperature: 0.6, maxOutputTokens: 450 }
-      })
+      }),
+      signal: makeChatTimeoutSignal(15000)
     });
     if (res.ok) {
       const data = await res.json();
@@ -90,7 +97,8 @@ async function callAnthropic({ apiKey, model, messages }) {
       max_tokens: 450,
       system: SYSTEM_PROMPT,
       messages: messages.map(m => ({ role: m.role, content: m.text }))
-    })
+    }),
+    signal: makeChatTimeoutSignal(15000)
   });
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
