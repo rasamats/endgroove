@@ -138,7 +138,7 @@ function createPhase3Harness() {
 
 test("Phase 3: 5-Second Decision Screen banner priority, Listen default, Sticker delta, and sticky actions", () => {
   const { p3 } = createPhase3Harness();
-  assert.equal(p3.APP_VERSION, "0.2.3");
+  assert.match(p3.APP_VERSION, /^0\.2\.\d+$/);
 
   // 1. Default NOT IN COLLECTION + friend wantlist secondary pill
   p3.EndgrooveLocalDB.upsert("connected_friends", {

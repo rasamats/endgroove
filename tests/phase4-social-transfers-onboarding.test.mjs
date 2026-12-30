@@ -1,0 +1,270 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, "index.html"), "utf8");
+
+function extractMainScript(html) {
+  const matches = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gi)];
+  const appScript = matches.find(m => m[1].includes("const APP_VERSION ="));
+  assert.ok(appScript, "Main inline app script must exist");
+  return appScript[1];
+}
+
+function createPhase4Harness() {
+  const elements = new Map();
+  function makeEl(id = "") {
+    return {
+      id,
+      innerHTML: "",
+      textContent: "",
+      value: "",
+      dataset: {},
+      style: {},
+      classList: {
+        _set: new Set(),
+        add(...cls) { cls.forEach(c => this._set.add(c)); },
+        remove(...cls) { cls.forEach(c => this._set.delete(c)); },
+        toggle(c, force) { if (force === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); } else if (force) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); }
+      },
+      setAttribute() {},
+      getAttribute() { return null; },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelectorAll() { return []; },
+      querySelector() { return null; }
+    };
+  }
+  elements.set("app-viewport", makeEl("app-viewport"));
+  elements.set("bottom-nav", makeEl("bottom-nav"));
+  elements.set("bulk-action-bar", makeEl("bulk-action-bar"));
+
+  const storage = new Map();
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    Date,
+    Math,
+    JSON,
+    Promise,
+    URL,
+    URLSearchParams,
+    Map,
+    Set,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    RegExp,
+    Error,
+    Intl,
+    navigator: { userAgent: "NodeTest", language: "en-US", onLine: true },
+    location: { href: "https://dev--endgroove.netlify.app/", origin: "https://dev--endgroove.netlify.app", pathname: "/", search: "", hash: "" },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => { storage.set(k, String(v)); },
+      removeItem: (k) => { storage.delete(k); },
+      clear: () => { storage.clear(); }
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    document: {
+      documentElement: { setAttribute() {}, classList: makeEl().classList, style: {} },
+      body: makeEl("body"),
+      getElementById: (id) => elements.get(id) || null,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      createElement: () => makeEl(),
+      addEventListener: () => {}
+    },
+    window: null,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame: (fn) => fn(),
+    fetch: async () => ({ ok: true, json: async () => ({}), headers: { get: () => null } }),
+    lucide: { createIcons() {} }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(extractMainScript(INDEX_HTML), sandbox);
+  vm.runInContext(`
+    globalThis.__p4 = {
+      APP_VERSION,
+      state,
+      EndgrooveLocalDB,
+      DiscogsSyncQueue,
+      ListToolbarController,
+      ShelfScopeController,
+      RecordTransferManager,
+      OnboardingGuideController,
+      resolveDecisionBanner,
+      renderUnifiedListToolbar,
+      renderShelfSwitcherMenuHtml,
+      renderIncomingTransferBannerHtml,
+      renderOnboardingGuideModalHtml
+    };
+  `, sandbox);
+  return sandbox.__p4;
+}
+
+test("Phase 4.1: My Shelf ▾ Switcher scopes friend shelves, strips Selection/Bulk/Sync, and toggles friend store alerts", () => {
+  const p4 = createPhase4Harness();
+  assert.equal(p4.APP_VERSION, "0.2.4");
+
+  p4.EndgrooveLocalDB.put("connected_friends", {
+    friend_id: "f_maya",
+    handle: "maya",
+    display_name: "Maya",
+    enable_store_alerts: true,
+    cached_wantlist_masters_json: JSON.stringify(["m_555"])
+  });
+
+  // Switch to friend's shelf
+  const sc = p4.ShelfScopeController.selectFriend("f_maya");
+  assert.equal(sc.type, "friend");
+  assert.equal(p4.ShelfScopeController.getHeaderTitle(), "Maya's Shelf ▾");
+
+  const caps = p4.ListToolbarController.getCapabilities("friend_shelf");
+  assert.equal(caps.supports3D, true, "Friend shelf keeps List/3D toggle");
+  assert.equal(caps.supportsSearch, true, "Friend shelf keeps Search/Filter");
+  assert.equal(caps.supportsAddToWantlist, true, "Friend shelf shows + Wantlist");
+  assert.equal(caps.supportsSelection, false, "Friend shelf strips Selection");
+  assert.equal(caps.supportsBulk, false, "Friend shelf strips Bulk");
+  assert.equal(caps.supportsSync, false, "Friend shelf strips Sync");
+
+  const tbHtml = p4.renderUnifiedListToolbar({ title: "Maya's Shelf ▾", count: 12, surface: "friend_shelf" });
+  assert.ok(tbHtml.includes('id="ltb-toggle-3d-btn"'));
+  assert.ok(tbHtml.includes('id="ltb-friend-wantlist-btn"'));
+  assert.ok(!tbHtml.includes('id="ltb-overflow-btn"'), "Overflow / Select Records must be stripped on friend shelf");
+
+  // Friend wantlist store alert pill toggles cleanly
+  let banner = p4.resolveDecisionBanner({ masterId: "m_555" });
+  assert.match(banner.friendPill, /On Maya's Wantlist/);
+  p4.ShelfScopeController.toggleFriendStoreAlerts("f_maya", false);
+  banner = p4.resolveDecisionBanner({ masterId: "m_555" });
+  assert.equal(banner.friendPill, "");
+
+  // Adding a friend's record to wantlist queues Discogs wantlist_add
+  p4.ShelfScopeController.addFriendRecordToWantlist({ discogsReleaseId: "r_555", discogsMasterId: "m_555", title: "A Love Supreme", artist: "John Coltrane" });
+  assert.ok(p4.EndgrooveLocalDB.getAll("wantlist_items").some(w => w.discogs_release_id === "r_555"));
+  assert.ok(p4.DiscogsSyncQueue.getPendingCount() >= 1);
+});
+
+test("Phase 4.2: Privacy-stripped Record Transfers, Pending Transfer lock, opt-in Discogs mirror, and inline Accept | Decline banner", () => {
+  const p4 = createPhase4Harness();
+
+  // Seed sender record with sensitive private fields
+  p4.EndgrooveLocalDB.put("shelf_records", {
+    local_id: "loc_1",
+    discogs_release_id: "rel_999",
+    discogs_master_id: "mas_999",
+    discogs_instance_id: "inst_999",
+    title: "Kind of Blue",
+    artist: "Miles Davis",
+    year: "1959",
+    country: "US",
+    channels: "Mono",
+    label: "Columbia",
+    catno: "CL 1355",
+    media_condition: "VG+",
+    sleeve_condition: "VG",
+    purchase_price: 85,
+    play_history: [{ playedAt: 12345 }],
+    store_name: "Secret Local Shop",
+    personal_notes: "Gift from dad",
+    custom_tags_json: JSON.stringify(["grail", "keep"]),
+    photo_uris_json: JSON.stringify(["photo_front.jpg"]),
+    transfer_status: "active"
+  });
+
+  // 1. Default transfer strips playHistory, purchasePrice, storeName, personalNotes, customTags
+  const xfer = p4.RecordTransferManager.initiateTransfer({
+    localIds: ["loc_1"],
+    mode: "claim_link"
+  });
+  assert.ok(xfer.claim_url.includes("?claim="), "Claim link URL must be generated");
+  assert.equal(xfer.mirror_to_discogs, false, "Discogs mirror must default to false");
+  const item = xfer.items[0];
+  assert.equal(item.discogsReleaseId, "rel_999");
+  assert.equal(item.mediaCondition, "VG+");
+  assert.deepEqual([...item.photos], ["photo_front.jpg"]);
+  assert.equal("purchasePrice" in item, false, "purchasePrice must ALWAYS be stripped");
+  assert.equal("playHistory" in item, false, "playHistory must ALWAYS be stripped");
+  assert.equal("storeName" in item, false, "storeName must ALWAYS be stripped");
+  assert.equal("personalNotes" in item, false, "personalNotes must be stripped by default");
+  assert.equal("customTags" in item, false, "customTags must be stripped by default");
+
+  // Non-destructive Pending Transfer lock on sender's shelf
+  let senderRec = p4.EndgrooveLocalDB.get("shelf_records", "loc_1");
+  assert.equal(senderRec.transfer_status, "pending_transfer");
+  assert.equal(senderRec.pending_transfer_id, xfer.transfer_id);
+
+  // Cancelling unlocks the sender's record without deleting it
+  p4.RecordTransferManager.cancelOutgoingTransfer(xfer.transfer_id);
+  senderRec = p4.EndgrooveLocalDB.get("shelf_records", "loc_1");
+  assert.equal(senderRec.transfer_status, "active");
+  assert.equal(senderRec.pending_transfer_id, "");
+  assert.equal(p4.DiscogsSyncQueue.getPendingCount(), 0, "Must never silently delete from Discogs");
+
+  // 2. Opt-in personalNotes, customTags, and mirrorToDiscogs
+  const xferOptIn = p4.RecordTransferManager.initiateTransfer({
+    localIds: ["loc_1"],
+    recipientHandle: "alex",
+    includePersonalNotes: true,
+    includeCustomTags: true,
+    mirrorToDiscogs: true
+  });
+  assert.equal(xferOptIn.items[0].personalNotes, "Gift from dad");
+  assert.deepEqual([...xferOptIn.items[0].customTags], ["grail", "keep"]);
+
+  // 3. Incoming transfer renders inline Accept | Decline banner and adds to shelf on Accept
+  const incoming = p4.RecordTransferManager.receiveIncomingTransfer({
+    senderHandle: "maya",
+    items: xfer.items
+  });
+  const bannerHtml = p4.renderIncomingTransferBannerHtml();
+  assert.ok(bannerHtml.includes('id="incoming-transfer-banner-list"'));
+  assert.ok(bannerHtml.includes("Accept") && bannerHtml.includes("Decline"));
+  assert.ok(bannerHtml.includes("Kind of Blue"));
+
+  const beforeCount = p4.EndgrooveLocalDB.getAll("shelf_records").length;
+  const res = p4.RecordTransferManager.acceptIncomingTransfer(incoming.transfer_id);
+  assert.equal(res.accepted, 1);
+  assert.equal(p4.EndgrooveLocalDB.getAll("shelf_records").length, beforeCount + 1);
+  assert.equal(p4.renderIncomingTransferBannerHtml(), "", "Banner clears once accepted");
+});
+
+test("Phase 4.3: 2-Screen First-Time User's Guide with strictly just-in-time permissions", () => {
+  const p4 = createPhase4Harness();
+  const ob = p4.OnboardingGuideController;
+
+  let st = ob.open();
+  assert.equal(st.open, true);
+  assert.equal(st.step, 1);
+  assert.equal(st.permissionsRequestedUpfront, false);
+
+  let html = p4.renderOnboardingGuideModalHtml();
+  assert.ok(html.includes("Step 1 of 2"));
+  assert.ok(html.includes("Connect Discogs") && html.includes("Start Empty"));
+
+  st = ob.chooseStartEmpty();
+  assert.equal(st.step, 2);
+  assert.equal(st.permissionsRequestedUpfront, false);
+
+  html = p4.renderOnboardingGuideModalHtml();
+  assert.ok(html.includes("Step 2 of 2"));
+  assert.ok(html.includes("Tap") && html.includes("Swipe") && html.includes("Long-Press"));
+  assert.ok(html.includes("Skip") && html.includes("Start Digging"));
+
+  st = ob.skipOrFinish();
+  assert.equal(st.open, false);
+  assert.equal(st.completed, true);
+  assert.equal(p4.renderOnboardingGuideModalHtml(), "");
+});
