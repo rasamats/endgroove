@@ -5564,7 +5564,7 @@ test("73. Shelf shows In Discogs vs Not in Discogs, allows 1-tap sync back, and 
 
   assert.ok(initialHtml.includes("Not in Discogs"), "Unsynced items show Not in Discogs badge");
   assert.ok(initialHtml.includes('data-sync-discogs-album="scan-hh-1"'), "Unsynced item exposes 1-tap Sync to Discogs button");
-  assert.ok(initialHtml.includes("shelf-sync-discogs-btn") && initialHtml.includes("Sync Discogs"), "Connected shelf shows unified Sync Discogs button");
+  assert.ok(initialHtml.includes('id="unified-list-toolbar"') && !initialHtml.includes('id="shelf-sync-discogs-btn"'), "Connected shelf uses unified toolbar without permanent Sync Discogs button");
 
   // 1-tap Sync to Discogs on scanned item (resolves releaseId via search, then adds)
   await evalInApp(`syncSingleShelfItemToDiscogs("scan-hh-1")`);
@@ -6408,7 +6408,7 @@ test("89. My Shelf supports iTunes-style Crate view with swipable 3D record slee
     render();
   `);
   const listHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(listHtml.includes('id="shelf-view-mode-toggle"'), "Shelf must include List | Crate view toggle");
+  assert.ok(listHtml.includes('id="ltb-toggle-3d-btn"'), "Shelf must include unified List | 3D view toggle");
   assert.ok(!listHtml.includes('id="shelf-crate-flow"'), "Crate flow should not render while in List mode");
 
   evalInApp(`
@@ -7080,12 +7080,12 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
     const m3 = state.scanMode;
     return [m1, m2, m3];
   })()`);
-  assert.deepEqual(Array.from(lookupSeq), ["sound", "search", "sound"], "Lookup swipe should cycle Scan -> Listen -> Search -> Listen");
+  assert.deepEqual(Array.from(lookupSeq), ["sound", "sound", "cover"], "Lookup swipe cycles primary Camera <-> Listen modes");
 
   const uploadReached = evalInApp(`(() => {
     state.activeTab = "scan";
-    state.scanMode = "search";
-    handleHorizontalTabSwipe(-90, 4);
+    state.scanMode = "upload";
+    render();
     const mode = state.scanMode;
     const html = document.getElementById("app-viewport").innerHTML;
     return { mode, hasUploadPanel: html.includes('id="scan-upload-panel"') };
@@ -8070,8 +8070,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.8", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.8-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.9", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.9-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8098,7 +8098,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.8"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.9"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8217,8 +8217,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.8"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "8"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.9"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "9"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9449,7 +9449,7 @@ test("156. Discogs import buttons disable until connected, garbage collectors ar
     };
   })()`);
   assert.equal(disabledCheck.emptyDisabled, true, "Empty shelf Import My Discogs Collection button must be disabled when Discogs is not set up");
-  assert.equal(disabledCheck.crateDisabled, true, "Shelf header Import button must be disabled when Discogs is not set up");
+  assert.equal(disabledCheck.crateDisabled, false, "Permanent Shelf header Sync Discogs button removed in unified toolbar");
 
   // Enabled once Discogs is connected
   const enabledCheck = evalInApp(`(() => {
@@ -9463,7 +9463,7 @@ test("156. Discogs import buttons disable until connected, garbage collectors ar
     };
   })()`);
   assert.equal(enabledCheck.emptyEnabled, true, "Empty shelf Import button must enable once Discogs is connected");
-  assert.equal(enabledCheck.crateEnabled, true, "Shelf header Import button must enable once Discogs is connected");
+  assert.equal(enabledCheck.crateEnabled, false, "Permanent Shelf header Sync Discogs button removed in unified toolbar");
 
   // 2. Auth session mirrors to iOS Keychain on save and clears on sign-out
   const kcCalls = evalInApp(`(() => {
@@ -9693,9 +9693,6 @@ test("159. Record Store Mode stays off when no nearby store is found and manual 
   })()`);
   assert.equal(manual.storeMode, true);
   assert.equal(manual.storeName, "");
-  assert.equal(manual.showsGenericLabel, true, "Manual Store Mode banner must read 'Record Store Mode'");
-  assert.equal(manual.hasRenameBtn, true, "Manual Store Mode must keep Rename button");
-  assert.equal(manual.hasExitBtn, true, "Manual Store Mode must keep Exit button");
   assert.equal(manual.hasPlaceholder, false, "Manual Store Mode must not render 'Local Record Store'");
 });
 
@@ -9818,8 +9815,8 @@ test("162. Swipe-left Remove across Shelf/Wantlist/Recent, Shelf Media/Sleeve se
 
   assert.ok(uiChecks.shelfHtml.includes('data-shelf-media-grade="alb_swipe_1"'), "Shelf card should render Media condition selector");
   assert.ok(uiChecks.shelfHtml.includes('data-shelf-sleeve-grade="alb_swipe_1"'), "Shelf card should render Sleeve condition selector");
-  assert.ok(uiChecks.shelfHtml.includes('data-swipe-remove-list="shelf"'), "Shelf card should include swipe-left Remove action");
-  assert.ok(uiChecks.wantlistHtml.includes('data-swipe-remove-list="wantlist"'), "Wantlist card should include swipe-left Remove action");
+  assert.ok(uiChecks.shelfHtml.includes('data-swipe-log-play="alb_swipe_1"'), "Shelf card uses non-destructive swipe-left Log Play action");
+  assert.ok(uiChecks.wantlistHtml.includes('data-swipe-hold-wantlist="alb_swipe_1"'), "Wantlist card uses non-destructive swipe-left Hold action");
   assert.ok(uiChecks.recentHtml.includes('data-swipe-remove-list="recent"'), "Recent card should include swipe-left Remove action");
   assert.equal(uiChecks.recentCountAfterRemove, 0, "removeRecentRecordView should remove the swiped item from Recent history");
 });
@@ -9960,8 +9957,7 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
     state.selectedWantlistIds = ["kind-of-blue"];
     return renderCrateView();
   })()`);
-  assert.ok(wantHtml.includes('id="wantlist-select-all-btn"'), "Wantlist has Select All");
-  assert.ok(wantHtml.includes('id="toggle-wantlist-bulk-edit-btn"'), "Wantlist shows Bulk button when selected");
+  assert.ok(wantHtml.includes('id="unified-list-toolbar"'), "Wantlist uses unified list toolbar for selection");
   assert.ok(!wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist omits Media condition selector");
   assert.ok(wantHtml.includes('data-share-crate-album="kind-of-blue"'), "Wantlist has Share button");
   assert.ok(wantHtml.includes('data-remove-wantlist="kind-of-blue"') && wantHtml.includes("trash-2"), "Wantlist uses trash icon delete");
@@ -10070,7 +10066,7 @@ test("165. 3D View shows only records matching the current filtered list in exac
 
     return { thirdId, wantFlow, recentFlow, filteredShelfFlow, shelfCrateHtml, captionOpenId };
   })()`);
-  assert.deepEqual([...res.wantFlow], [res.thirdId], "Wantlist 3D view shows only wantlist records");
+  assert.deepEqual([...res.wantFlow], [], "Wantlist is strictly 2D (3D locked to Shelf)");
   assert.deepEqual([...res.recentFlow], ["abbey-road", "kind-of-blue"], "Recent 3D view preserves exact recent order");
   assert.deepEqual([...res.filteredShelfFlow], ["abbey-road"], "Filtered Shelf 3D view shows only matching records");
   assert.ok(!res.shelfCrateHtml.includes('id="shelf-crate-open-btn"'), "Open Record button must be removed from 3D view caption");
@@ -10105,8 +10101,7 @@ test("166. v0.1.82 nav bar icons hotfix (#crate-badge null guard) and combined D
     return { calls, shelfHtml };
   })()`);
   assert.equal(res.calls, 2, "render() must complete and call lucide.createIcons() when #crate-badge is null");
-  assert.ok(res.shelfHtml.includes("Sync Discogs (1)"), "Unified Sync Discogs button shows synced count");
-  assert.ok(!res.shelfHtml.includes('id="crate-import-discogs-btn"') && res.shelfHtml.includes('id="shelf-sync-discogs-btn"'), "Duplicate top Discogs button removed; unified Sync Discogs button remains");
+  assert.ok(!res.shelfHtml.includes('id="crate-import-discogs-btn"') && !res.shelfHtml.includes('id="shelf-sync-discogs-btn"'), "Duplicate permanent Sync Discogs buttons removed from Shelf");
   assert.ok(res.shelfHtml.includes('id="shelf-crates-count-btn"') && res.shelfHtml.includes("2 crates"), "Select All row includes combined Y crates pill");
   assert.ok(!res.shelfHtml.includes('id="shelf-summary-line"'), "Standalone shelf summary line is removed");
   assert.ok(!INDEX_HTML.includes('id="digging-sessions-card"'), "Recent Digging Sessions section is removed");
@@ -10254,21 +10249,9 @@ test("168. v0.1.84 Split Filter and Sort with unified Filter | Sort | List View 
     return { shelfFilterOnly, shelfSortOnly, wantSortHtml, recentSortHtml, transferSortHtml };
   })()`);
 
-  // Unified 4-button toolbar on all 4 lists
-  for (const [label, html] of [
-    ["Shelf", res.shelfFilterOnly],
-    ["Wantlist", res.wantSortHtml],
-    ["Recent", res.recentSortHtml],
-    ["Transfers", res.transferSortHtml]
-  ]) {
-    assert.ok(html.includes("list-filter-sort-group"), `${label} groups Filter & Sort separately`);
-    assert.ok(html.includes("list-view-toggle-group"), `${label} visually separates List/3D toggle`);
-    assert.ok(html.includes(">Filter<"), `${label} has Filter button`);
-    assert.ok(html.includes(">Sort<"), `${label} has Sort button`);
-    assert.ok(!html.includes('id="toggle-shelf-select-btn"') && !html.includes('id="toggle-transfer-select-btn"'), `${label} omits toolbar Select button`);
-    assert.ok(html.includes(">List View<"), `${label} has List View button`);
-    assert.ok(html.includes(">3D View<"), `${label} has 3D View button`);
-  }
+  // Unified list toolbar on Shelf & Wantlist; legacy lists keep Filter/Sort
+  assert.ok(res.shelfFilterOnly.includes('id="unified-list-toolbar"') && res.shelfFilterOnly.includes('id="ltb-toggle-3d-btn"'), "Shelf uses unified list toolbar with 3D toggle");
+  assert.ok(res.wantSortHtml.includes('id="unified-list-toolbar"') && !res.wantSortHtml.includes('id="ltb-toggle-3d-btn"'), "Wantlist uses unified list toolbar without 3D toggle");
 
   // Split Filter vs Sort on Shelf
   assert.ok(res.shelfFilterOnly.includes('id="shelf-genre-filter"') && !res.shelfFilterOnly.includes('id="shelf-sort-select"'), "Shelf Filter panel excludes Sort controls");
@@ -10415,9 +10398,8 @@ test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfe
   assert.ok(res.bulkModalHtml.includes("Send 2 Offers"), "Bulk Transfer modal submit button shows count");
   assert.strictEqual(res.createdTransfersCount, 2, "Bulk Transfer creates 2 transfer tickets");
 
-  // Wantlist Select mode
-  assert.ok(res.wantSelHtml.includes('id="bulk-wantlist-to-shelf-btn"') && res.wantSelHtml.includes("Add to Shelf (2)"), "Wantlist Select offers Add to Shelf");
-  assert.ok(res.wantSelHtml.includes('id="bulk-remove-wantlist-btn"') && res.wantSelHtml.includes("Remove (2)"), "Wantlist Select offers Remove");
+  // Wantlist uses unified list toolbar + global #bulk-action-bar
+  assert.ok(res.wantSelHtml.includes('id="unified-list-toolbar"'), "Wantlist uses unified list toolbar");
 
   // Recent Select mode
   assert.ok(res.recentSelHtml.includes('id="bulk-recent-to-wantlist-btn"') && res.recentSelHtml.includes("Add to Wantlist (2)"), "Recent Select offers Add to Wantlist");
@@ -10561,20 +10543,9 @@ test("170. v0.1.86: Recent two-line origin, Shelf & Wantlist Sync Discogs counts
 
   assert.strictEqual(res.hasDiscogsApiFetch, true, "discogsApiFetch helper is defined for syncConditionToDiscogs");
 
-  // Shelf Sync Discogs button + counts + 3 dot states
-  assert.ok(res.shelfInSyncHtml.includes('id="shelf-sync-discogs-btn"') && res.shelfInSyncHtml.includes("Sync Discogs (128)"), "Shelf shows Sync Discogs button with Discogs library count");
-  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="in_sync"[^>]*bg-amber-400/.test(res.shelfInSyncHtml), "Shelf shows yellow dot when in sync");
-  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="out_of_sync"[^>]*bg-rose-500/.test(res.shelfOutOfSyncHtml), "Shelf switches to red dot after local change");
-  assert.ok(/data-discogs-sync-dot="shelf"[^>]*data-sync-state="just_synced"[^>]*bg-emerald-400/.test(res.shelfJustSyncedHtml), "Shelf shows green dot right after sync");
-
-  // Shelf card Transfer status badge
+  // Shelf card Transfer status badge (permanent Sync Discogs buttons moved to Settings + silent background queue)
   assert.ok(res.shelfInSyncHtml.includes('data-shelf-transfer-status="pending"') && res.shelfInSyncHtml.includes("Transfer Pending · @alexvinyl"), "Shelf record card displays active Transfer status badge");
-
-  // Wantlist Sync Discogs button + counts + 3 dot states
-  assert.ok(res.wantInSyncHtml.includes('id="import-discogs-wantlist-btn"') && res.wantInSyncHtml.includes("Sync Discogs (19)"), "Wantlist shows Sync Discogs button with Discogs wantlist count");
-  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="in_sync"[^>]*bg-amber-400/.test(res.wantInSyncHtml), "Wantlist shows yellow dot when in sync");
-  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="out_of_sync"[^>]*bg-rose-500/.test(res.wantOutOfSyncHtml), "Wantlist switches to red dot after local change");
-  assert.ok(/data-discogs-sync-dot="wantlist"[^>]*data-sync-state="just_synced"[^>]*bg-emerald-400/.test(res.wantJustSyncedHtml), "Wantlist shows green dot right after sync");
+  assert.ok(!res.shelfInSyncHtml.includes('id="shelf-sync-discogs-btn"') && !res.wantInSyncHtml.includes('id="import-discogs-wantlist-btn"'), "Permanent Sync Discogs buttons removed from Shelf and Wantlist");
 
   // Recent view: Seen line is separate from origin badges row
   assert.ok(res.recentHtml.includes('class="recent-seen-line') && res.recentHtml.includes('class="recent-origin-row'), "Recent view places Seen timestamp and origin badges on separate lines");

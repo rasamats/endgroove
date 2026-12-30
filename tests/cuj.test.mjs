@@ -289,13 +289,14 @@ test("CUJ 1: Brand-new user auto-opens Interactive Guide, creates account first,
   const iosKeychain = new Map();
   const app = bootEndgrooveApp({ cloud, iosKeychain });
 
-  // 1. Fresh launch auto-opens Interactive Guide on Step 0
-  const boot = app.evalInApp(`({ show: state.showGuidedTour, step: state.guidedTourStep })`);
-  assert.equal(boot.show, true, "First-time user must see Interactive Guide automatically");
-  assert.equal(boot.step, 0);
+  // 1. Fresh launch auto-opens 2-screen OnboardingGuideController (not legacy 6-step Guided Tour)
+  const boot = app.evalInApp(`({ obOpen: OnboardingGuideController.getState().open, obStep: OnboardingGuideController.getState().step, legacyTour: state.showGuidedTour })`);
+  assert.equal(boot.obOpen, true, "First-time user must see 2-screen Onboarding Guide automatically");
+  assert.equal(boot.obStep, 1);
+  assert.equal(boot.legacyTour, false, "Legacy 6-step Guided Tour must not auto-open");
 
   // 2. Step 1 offers Endgroove Account creation FIRST before Discogs/Streaming
-  const step1Html = app.evalInApp(`(() => { state.guidedTourStep = 1; return renderGuidedTourModalHtml(); })()`);
+  const step1Html = app.evalInApp(`(() => { state.showGuidedTour = true; state.guidedTourStep = 1; return renderGuidedTourModalHtml(); })()`);
   assert.ok(step1Html.includes("tour-create-account-btn"), "Step 1 must offer Create / Sign In button");
 
   // User clicks Create Account from Guide Step 1 -> signs up -> auto-returns to Guide Step 2
@@ -572,13 +573,13 @@ test("CUJ 5: Discogs import buttons stay disabled until Discogs is connected; sh
     return renderCrateView();
   })()`);
   assert.ok(beforeHtml.includes('id="empty-import-discogs-btn" disabled'));
-  assert.ok(beforeHtml.includes('id="shelf-sync-discogs-btn"') && /id="shelf-sync-discogs-btn"[^>]*disabled/.test(beforeHtml));
+  assert.ok(!beforeHtml.includes('id="shelf-sync-discogs-btn"'), "Permanent Sync Discogs button removed from Shelf header");
 
   // Connect Discogs -> both Import buttons become enabled
   await app.evalInApp(`connectDiscogsToken("pat_shelf_cuj_789")`);
   const afterHtml = app.evalInApp(`renderCrateView()`);
   assert.ok(afterHtml.includes('id="empty-import-discogs-btn"') && !afterHtml.includes('id="empty-import-discogs-btn" disabled'));
-  assert.ok(afterHtml.includes('id="shelf-sync-discogs-btn"') && !/id="shelf-sync-discogs-btn"[^>]*disabled/.test(afterHtml));
+  assert.ok(afterHtml.includes('id="unified-list-toolbar"'), "Shelf renders unified list toolbar");
 
   // Load a classic test album onto shelf, create a crate, move it, rate it 5/5, and verify Record Store Mode Already Own It
   const shelfFlow = app.evalInApp(`(() => {

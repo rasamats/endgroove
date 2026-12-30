@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.8";
+    const APP_VERSION = "0.2.9";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.9",
+        date: "2026-12-30",
+        notes: [
+          "Removed duplicate legacy Shelf/Wantlist toolbars, permanent Sync Discogs buttons, and the Scan Detect Store header bar.",
+          "Wired unified toolbar Select All, 3D view toggle (locked strictly to Shelf), and 450ms long-press Selection Mode on Shelf & Wantlist rows.",
+          "Replaced destructive swipe-left Remove on Shelf/Wantlist with non-destructive Log Play / Hold actions and selection-only checkboxes.",
+          "Synced connected friends into local store alerts, added live QR/Share-Link Claim Transfer modal, and retired the legacy 6-step tour auto-trigger."
+        ]
+      },
       {
         version: "0.2.8",
         date: "2026-12-30",
@@ -12862,6 +12872,7 @@
         if (data && data.ok) {
           state.followers = Array.isArray(data.followers) ? data.followers : [];
           state.socialFollowingProfiles = Array.isArray(data.following) ? data.following : [];
+          if (typeof syncConnectedFriendsToLocalDB === "function") syncConnectedFriendsToLocalDB();
           render();
         }
       } catch {}
@@ -16203,6 +16214,10 @@
             try { localStorage.setItem("endgroove_tour_done_v1", "1"); } catch (_) {}
             return false;
           }
+          if (!force && typeof OnboardingGuideController !== "undefined") {
+            OnboardingGuideController.open();
+            return true;
+          }
           state.showGuidedTour = true;
           state.guidedTourStep = 0;
           return true;
@@ -16831,66 +16846,12 @@
           <input id="photo-library-input" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
           <input id="file-audio-upload-input" type="file" accept="application/octet-stream,.mp3,.m4a,.wav,.ogg,.flac,.aac,.webm" class="hidden" />
 
-          <!-- Record Store Mode Bar (Location Detection + Manual Toggle) -->
-          <div id="store-mode-bar" class="mb-3">
-            ${state.storeMode ? (() => {
-              const prevVisits = state.storeName ? getPreviousVisitsToStore(state.storeName) : [];
-              const prevSavedCount = prevVisits.reduce((acc, s) => acc + ((s.savedIds && s.savedIds.length) || 0), 0);
-              const todayKey = new Date().toISOString().slice(0, 10);
-              const activeSessionLabel = (state.storeName || "Record Store").toLowerCase();
-              const todaySess = (state.storeSessions || []).find(s => s && s.dateKey === todayKey && (s.storeName || "").toLowerCase() === activeSessionLabel);
-              const todayScanned = todaySess && Array.isArray(todaySess.scannedIds) ? todaySess.scannedIds.length : 0;
-              const todaySaved = todaySess && Array.isArray(todaySess.savedIds) ? todaySess.savedIds.length : 0;
-              return `
-                <div class="p-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-400/40 space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-                      <div class="min-w-0">
-                        <p class="text-[11px] font-bold text-emerald-300 truncate">${state.storeName ? `In Store · ${escapeStoryText(state.storeName)}` : 'Record Store Mode'}</p>
-                        <p class="text-[10px] text-zinc-400 truncate">${todayScanned} scanned · ${todaySaved} wantlisted${state.storeHeadphonesConnected === false ? ' · Speaker guard on' : ''}</p>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" id="edit-store-name-btn" class="px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[10px] font-medium text-zinc-200 hover:text-white transition">Rename</button>
-                      <button type="button" id="exit-store-mode-btn" class="px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[10px] font-semibold text-zinc-300 hover:text-white transition">Exit</button>
-                    </div>
-                  </div>
-                  ${prevSavedCount > 0 ? `
-                    <p class="text-[10.5px] text-amber-300/95 bg-amber-500/10 border border-amber-400/25 rounded-xl px-2.5 py-1">
-                      Welcome back · You spotted ${prevSavedCount} ${prevSavedCount === 1 ? 'record' : 'records'} here on past visits.
-                    </p>
-                  ` : ''}
-                  ${state.refineSecondShotForId && ALBUMS[state.refineSecondShotForId] ? `
-                    <div class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[10.5px] text-amber-200">
-                      <span class="truncate">2nd shot: snap back cover / barcode for <strong>${escapeStoryText(ALBUMS[state.refineSecondShotForId].title)}</strong></span>
-                      <button type="button" id="cancel-refine-shot-btn" class="text-[10px] font-bold text-amber-300 underline shrink-0">Cancel</button>
-                    </div>
-                  ` : ''}
-                </div>
-              `;
-            })() : `
-              <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-                <div class="flex items-center gap-2 min-w-0">
-                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="text-[11px] font-medium text-zinc-300 truncate">Browsing a record store?</span>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" id="detect-store-btn" ${state.storeDetecting ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[10.5px] font-bold transition ${state.storeDetecting ? 'opacity-70' : ''}">
-                    <i data-lucide="${state.storeDetecting ? 'loader-2' : 'locate-fixed'}" class="w-3 h-3 ${state.storeDetecting ? 'animate-spin' : ''}"></i>
-                    <span>${state.storeDetecting ? 'Locating…' : 'Detect Store'}</span>
-                  </button>
-                  <button type="button" id="manual-store-mode-btn" class="px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10.5px] font-semibold text-zinc-200 transition">In Store</button>
-                </div>
-              </div>
-              ${state.refineSecondShotForId && ALBUMS[state.refineSecondShotForId] ? `
-                <div class="mt-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-200">
-                  <span class="truncate">2nd shot: snap back cover / barcode for <strong>${escapeStoryText(ALBUMS[state.refineSecondShotForId].title)}</strong></span>
-                  <button type="button" id="cancel-refine-shot-btn" class="text-[10.5px] font-bold text-amber-300 underline shrink-0">Cancel</button>
-                </div>
-              ` : ''}
-            `}
-          </div>
+          ${state.refineSecondShotForId && ALBUMS[state.refineSecondShotForId] ? `
+            <div class="mb-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-200">
+              <span class="truncate">2nd shot: snap back cover / barcode for <strong>${escapeStoryText(ALBUMS[state.refineSecondShotForId].title)}</strong></span>
+              <button type="button" id="cancel-refine-shot-btn" class="text-[10px] font-bold text-amber-300 underline shrink-0">Cancel</button>
+            </div>
+          ` : ''}
 
           <!-- Secondary Lookup Utilities (Primary mode switch is thumb-level Camera | Listen below) -->
           <div id="scan-utility-bar" class="flex items-center justify-between gap-1.5 mb-3">
@@ -18473,7 +18434,7 @@
         const selectedVisCount = tb.selectedIds.filter(id => visSet.has(String(id))).length;
         const allVisSelected = visSet.size > 0 && selectedVisCount === visSet.size;
         return `
-          <div id="unified-list-toolbar" data-toolbar-mode="selection" data-surface="${escapeHtml(surface)}" class="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-amber-400/15 border border-amber-400/40 mb-3">
+          <div id="unified-list-toolbar" data-toolbar-mode="selection" data-surface="${escapeHtml(surface)}" data-visible-ids="${escapeHtml((visibleIds || []).join(","))}" class="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-amber-400/15 border border-amber-400/40 mb-3">
             <button type="button" id="ltb-cancel-selection" class="text-xs font-semibold text-zinc-200 hover:text-white px-2 py-1 rounded-lg">Cancel</button>
             <span id="ltb-selected-count" class="text-xs font-bold text-amber-300">${tb.selectedCount} Selected</span>
             <button type="button" id="ltb-select-all" class="text-xs font-semibold text-amber-300 hover:text-amber-200 px-2 py-1 rounded-lg">${allVisSelected ? "Clear All" : "Select All"}</button>
@@ -21979,8 +21940,11 @@
         }
         return `<span data-shelf-transfer-status="${escapeHtml(st)}" class="shelf-transfer-status-badge inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[0.625rem] font-semibold ${cls}"><i data-lucide="arrow-left-right" class="w-2.5 h-2.5 shrink-0"></i><span>${label}</span></span>`;
       })();
+      const _ltbState = typeof ListToolbarController !== "undefined" ? ListToolbarController.getState() : { mode: "browse", selectedIds: [] };
+      const inLtbSel = _ltbState.mode === "selection";
+      const isLtbSelected = inLtbSel ? _ltbState.selectedIds.includes(String(album.id)) : isSelected;
       return `
-        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="shelf" data-swipe-id="${album.id}" data-swipe-right-travel="${!getActiveTransferForAlbum(album.id) ? 160 : 96}">
+        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-list-row-id="${album.id}" data-swipe-list="shelf" data-swipe-id="${album.id}" data-swipe-right-travel="${!getActiveTransferForAlbum(album.id) ? 160 : 96}">
           <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
             <button type="button" data-swipe-right-action="share" data-swipe-right-id="${album.id}" aria-label="Share ${escapeHtml(album.title)}" class="eg-swipe-right-btn ${!getActiveTransferForAlbum(album.id) ? 'w-20' : 'w-24'} bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
               <i data-lucide="share-2" class="w-4 h-4"></i>
@@ -21994,16 +21958,18 @@
             ` : ''}
           </div>
           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-            <button type="button" data-swipe-remove-list="shelf" data-swipe-remove-id="${album.id}" aria-label="Remove ${escapeHtml(album.title)} from shelf" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
-              <i data-lucide="trash-2" class="w-4 h-4"></i>
-              <span>Remove</span>
+            <button type="button" data-swipe-log-play="${album.id}" aria-label="Log Play for ${escapeHtml(album.title)}" class="eg-swipe-log-play-btn w-24 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+              <i data-lucide="disc-3" class="w-4 h-4"></i>
+              <span>Log Play</span>
             </button>
           </div>
-          <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
+          <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border transition-transform duration-150 ease-out space-y-2 ${isLtbSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}" style="transform: translateX(0px);">
             <div class="eg-card-header-row flex items-center gap-2.5">
-              <button type="button" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="eg-card-select-btn select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
-                <i data-lucide="${isSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
+              ${inLtbSel ? `
+              <button type="button" data-ltb-row-toggle="${album.id}" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="eg-card-select-btn select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+                <i data-lucide="${isLtbSelected ? 'check-square' : 'square'}" class="w-4 h-4 ${isLtbSelected ? 'text-amber-400' : 'text-zinc-500'}"></i>
               </button>
+              ` : ''}
               <button type="button" data-open-crate-album="${album.id}" class="eg-card-main-btn open-crate-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                 <img src="${album.cover}" alt="${album.title}" class="w-13 h-13 w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                 <div class="min-w-0 flex-1">
@@ -22465,7 +22431,7 @@
             ${renderUnifiedListToolbar({
               title: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getHeaderTitle() : (t("myCrate") + " ▾"),
               count: savedAlbums.length,
-              surface: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getToolbarSurface() : "shelf",
+              surface: state.shelfSection === "wantlist" ? "wantlist" : (typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getToolbarSurface() : "shelf"),
               activeFilterPills: [],
               visibleIds: savedAlbums.map(a => a.id)
             })}
@@ -22696,38 +22662,6 @@
             const hasActiveWantSort = Boolean(wSortBy !== "added" || wSortDir !== "desc");
             return `
               <div id="wantlist-panel" class="space-y-3">
-                ${renderListToolbarHtml({
-                  id: "wantlist-action-toolbar",
-                  filterBtnId: "toggle-shelf-filters-btn",
-                  sortBtnId: "toggle-shelf-sort-btn",
-                  selectBtnId: "toggle-shelf-select-btn",
-                  viewAttr: "data-shelf-view",
-                  viewBtnClass: "shelf-view-mode-btn",
-                  viewMode: state.crateViewMode,
-                  filterOpen: state.showShelfFilters,
-                  filterActive: hasActiveWantFilter,
-                  sortOpen: state.showShelfSort,
-                  sortActive: hasActiveWantSort,
-                  selectOpen: state.showShelfSelect,
-                  selectCount: filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id)).length
-                })}
-                ${(() => {
-                  const wantDiscogsCount = state.discogsWantlistCount != null
-                    ? state.discogsWantlistCount
-                    : wIds.filter(id => { const o = getWantlistOrigin(id); return Boolean(o.fromDiscogs || o.discogsSynced); }).length;
-                  return `
-                  <div class="flex items-center justify-between gap-2 px-1">
-                    <span class="text-[10.5px] text-zinc-500">${filteredIds.length} of ${wIds.length} shown</span>
-                    ${renderDiscogsSyncButtonHtml({
-                      id: "import-discogs-wantlist-btn",
-                      listType: "wantlist",
-                      busy: state.wantlistImportBusy,
-                      count: wantDiscogsCount,
-                      status: state.discogsWantlistSyncStatus,
-                      connected: isDiscogsConnected()
-                    })}
-                  </div>`;
-                })()}
                 ${state.showShelfFilters ? `
                   <div id="wantlist-filter-panel" class="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
                     <div class="relative">
@@ -22776,33 +22710,7 @@
                     <p class="text-xs text-zinc-400 max-w-[260px] mx-auto">${wIds.length > 0 ? (state.wantlistStoreFilter === 'spotted' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none scanned while in Record Store Mode yet.` : state.wantlistStoreFilter === 'scan' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none added from a scan yet.` : state.wantlistStoreFilter === 'discogs' ? `You have ${wIds.length} ${wIds.length === 1 ? 'record' : 'records'} in your Wantlist, none imported from Discogs yet.` : 'Try clearing your search or origin filter.') : 'Bookmark records while browsing a store to track asking prices and move them to your Shelf or Discogs later.'}</p>
                   </div>
                 ` : `
-                  ${(() => {
-                    const selWant = filteredIds.filter(id => (state.selectedWantlistIds || []).includes(id));
-                    const allWantSel = filteredIds.length > 0 && selWant.length === filteredIds.length;
-                    const wantTargets = selWant.length > 0 ? selWant : filteredIds;
-                    return `
-                  <div class="space-y-2">
-                    <div class="flex items-center justify-between gap-2 px-1">
-                      <button type="button" id="wantlist-select-all-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-white transition">
-                        <i data-lucide="${allWantSel ? 'check-square' : 'square'}" class="w-3.5 h-3.5 ${allWantSel ? 'text-amber-400' : 'text-zinc-500'}"></i>
-                        <span>${allWantSel ? 'Clear' : 'Select All'}</span>
-                      </button>
-                      ${selWant.length > 0 ? `
-                        <button type="button" id="toggle-wantlist-bulk-edit-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.showWantlistBulkEdit ? 'bg-amber-400 border-amber-400 text-zinc-950' : 'bg-amber-400/15 border-amber-400/50 text-amber-300 hover:bg-amber-400/25'}">
-                          <i data-lucide="layers" class="w-3 h-3"></i>
-                          <span>Bulk (${selWant.length})</span>
-                        </button>
-                      ` : ''}
-                    </div>
-                    ${selWant.length > 0 && state.showWantlistBulkEdit ? `
-                      <div id="wantlist-bulk-edit-panel" class="p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex flex-wrap items-center gap-1.5">
-                        <button type="button" id="bulk-wantlist-to-shelf-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">Add to Shelf (${wantTargets.length})</button>
-                        <button type="button" id="bulk-remove-wantlist-btn" class="ml-auto px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-500/20 border border-red-500/35 text-red-300 text-[11px] font-semibold transition">Remove (${wantTargets.length})</button>
-                      </div>
-                    ` : ''}
-                  </div>`;
-                  })()}
-                  ${state.crateViewMode === 'crate' ? renderCrateFlowHtml(filteredIds.map(id => ALBUMS[id]).filter(Boolean)) : `
+                  ${`
                   <div class="space-y-2.5">
                     ${filteredIds.map(id => {
                       const a = ALBUMS[id];
@@ -22812,7 +22720,7 @@
                       const spottedDate = m.addedAt ? new Date(m.addedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
                       const metaBitsW = [a.label, a.year].filter(Boolean).join(" · ");
                       return `
-                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-swipe-list="wantlist" data-swipe-id="${a.id}" data-swipe-right-travel="${!state.crateIds.includes(a.id) ? 96 : 0}">
+                        <div class="eg-swipe-row relative overflow-hidden rounded-2xl" data-list-row-id="${a.id}" data-swipe-list="wantlist" data-swipe-id="${a.id}" data-swipe-right-travel="${!state.crateIds.includes(a.id) ? 96 : 0}">
                           ${!state.crateIds.includes(a.id) ? `
                           <div class="eg-swipe-right-actions absolute inset-y-0 left-0 flex items-stretch">
                             <button type="button" data-swipe-right-action="move-to-shelf" data-swipe-right-id="${a.id}" aria-label="Move ${escapeHtml(a.title || '')} to Shelf" class="eg-swipe-right-btn w-24 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
@@ -22822,16 +22730,18 @@
                           </div>
                           ` : ''}
                           <div class="eg-swipe-actions absolute inset-y-0 right-0 flex items-stretch">
-                            <button type="button" data-swipe-remove-list="wantlist" data-swipe-remove-id="${a.id}" aria-label="Remove from Wantlist" class="eg-swipe-remove-btn w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
-                              <i data-lucide="trash-2" class="w-4 h-4"></i>
-                              <span>Remove</span>
+                            <button type="button" data-swipe-hold-wantlist="${a.id}" aria-label="Hold ${escapeHtml(a.title || '')} in hand" class="eg-swipe-hold-btn w-24 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-zinc-950 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition">
+                              <i data-lucide="hand" class="w-4 h-4"></i>
+                              <span>Hold</span>
                             </button>
                           </div>
-                          <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${isSelW ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
+                          <div class="eg-swipe-card wantlist-item-card relative z-10 p-3 rounded-2xl border space-y-2 transition-transform duration-150 ease-out ${(typeof ListToolbarController !== 'undefined' && ListToolbarController.getState().mode === 'selection' && ListToolbarController.getState().selectedIds.includes(String(a.id))) ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
                             <div class="eg-card-header-row flex items-center gap-2.5">
-                              <button type="button" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="eg-card-select-btn select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
-                                <i data-lucide="${isSelW ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelW ? 'text-amber-400' : 'text-zinc-500'}"></i>
+                              ${(typeof ListToolbarController !== 'undefined' && ListToolbarController.getState().mode === 'selection') ? `
+                              <button type="button" data-ltb-row-toggle="${a.id}" data-toggle-wantlist-select="${a.id}" aria-label="Select ${escapeHtml(a.title || '')}" class="eg-card-select-btn select-wantlist-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
+                                <i data-lucide="${ListToolbarController.getState().selectedIds.includes(String(a.id)) ? 'check-square' : 'square'}" class="w-4 h-4 ${ListToolbarController.getState().selectedIds.includes(String(a.id)) ? 'text-amber-400' : 'text-zinc-500'}"></i>
                               </button>
+                              ` : ''}
                               <button type="button" data-open-wantlist-album="${a.id}" class="eg-card-main-btn open-wantlist-album-btn flex items-center gap-3 flex-1 min-w-0 text-left">
                                 <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(a.title || '')}" class="w-[52px] h-[52px] rounded-xl object-cover shrink-0 border border-white/10" />
                                 <div class="min-w-0 flex-1">
@@ -22887,33 +22797,6 @@
             `;
           })() : `
           <div id="shelf-panel" class="space-y-3">
-            ${renderListToolbarHtml({
-              id: "shelf-view-mode-toggle",
-              filterBtnId: "toggle-shelf-filters-btn",
-              sortBtnId: "toggle-shelf-sort-btn",
-              selectBtnId: "toggle-shelf-select-btn",
-              viewAttr: "data-shelf-view",
-              viewBtnClass: "shelf-view-mode-btn",
-              viewMode: state.crateViewMode,
-              filterOpen: state.showShelfFilters,
-              filterActive: hasActiveFilters,
-              sortOpen: state.showShelfSort,
-              sortActive: Boolean(state.crateSortBy !== 'added' || state.crateSortDir !== 'asc' || (state.crateGroupBy && state.crateGroupBy !== 'none')),
-              selectOpen: state.showShelfSelect,
-              selectCount: selectedVisible.length
-            })}
-            <div class="flex items-center justify-between gap-2 px-1">
-              <span class="text-[10.5px] text-zinc-500">${savedAlbums.length} of ${state.crateIds.filter(id => Boolean(ALBUMS[id])).length} shown</span>
-              ${renderDiscogsSyncButtonHtml({
-                id: "shelf-sync-discogs-btn",
-                listType: "shelf",
-                busy: state.discogsImportBusy,
-                count: state.discogsLibraryCount != null ? state.discogsLibraryCount : totalSyncedCount,
-                status: state.discogsShelfSyncStatus,
-                connected: isDiscogsConnected()
-              })}
-            </div>
-
 
           ${state.showDiscogsConnect && !isDiscogsConnected() ? `
             <div class="mb-3.5 p-3.5 rounded-2xl bg-zinc-900/95 border border-amber-400/45 space-y-3">
@@ -31044,6 +30927,139 @@
       return await res.json().catch(() => ({ ok: false }));
     }
 
+    function syncConnectedFriendsToLocalDB() {
+      if (typeof EndgrooveLocalDB === "undefined") return;
+      const profiles = Array.isArray(state.socialFollowingProfiles) ? state.socialFollowingProfiles : [];
+      const handles = Array.isArray(state.following) ? state.following : [];
+      const seen = new Set();
+      profiles.forEach(p => {
+        const handle = String((p && (p.username || p.handle)) || "").trim().toLowerCase();
+        if (!handle || seen.has(handle)) return;
+        seen.add(handle);
+        const existing = EndgrooveLocalDB.getByKey("connected_friends", handle) || {};
+        EndgrooveLocalDB.put("connected_friends", {
+          friend_id: handle,
+          display_name: p.nickname || p.name || ("@" + handle),
+          handle,
+          wantlist_master_ids: Array.isArray(p.wantlistMasterIds) ? p.wantlistMasterIds : (existing.wantlist_master_ids || []),
+          records: Array.isArray(p.records) ? p.records : (existing.records || []),
+          store_alerts_enabled: existing.store_alerts_enabled !== false,
+          updated_at: Date.now()
+        });
+      });
+      handles.forEach(rawH => {
+        const handle = String(rawH || "").trim().toLowerCase();
+        if (!handle || seen.has(handle)) return;
+        seen.add(handle);
+        if (!EndgrooveLocalDB.getByKey("connected_friends", handle)) {
+          EndgrooveLocalDB.put("connected_friends", {
+            friend_id: handle,
+            display_name: "@" + handle,
+            handle,
+            wantlist_master_ids: [],
+            records: [],
+            store_alerts_enabled: true,
+            updated_at: Date.now()
+          });
+        }
+      });
+    }
+
+    function renderClaimTransferModalHtml() {
+      const m = state.claimTransferModal;
+      if (!m) return "";
+      const count = (m.localIds || []).length;
+      const qrImg = m.claimUrl
+        ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(m.claimUrl)}`
+        : "";
+      return `
+        <div id="claim-transfer-modal" class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-bold text-white">Transfer ${count} ${count === 1 ? "Record" : "Records"}</h2>
+                <p class="text-[11px] text-zinc-400">Play history, purchase price, store name & GPS are always stripped.</p>
+              </div>
+              <button type="button" id="close-claim-transfer-modal-btn" class="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+            ${!m.claimUrl ? `
+              <div class="space-y-2.5">
+                <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
+                  <span class="text-xs text-zinc-200">Include personal notes</span>
+                  <input type="checkbox" id="claim-opt-notes" ${m.includePersonalNotes ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
+                  <span class="text-xs text-zinc-200">Include custom tags</span>
+                  <input type="checkbox" id="claim-opt-tags" ${m.includeCustomTags ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
+                </label>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
+                  <span class="text-xs text-zinc-200">Mirror transfer to Discogs</span>
+                  <input type="checkbox" id="claim-opt-discogs" ${m.mirrorToDiscogs ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
+                </label>
+              </div>
+              ${m.error ? `<p class="text-xs text-rose-400">${escapeHtml(m.error)}</p>` : ""}
+              <button type="button" id="generate-claim-link-btn" ${m.busy ? "disabled" : ""} class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">
+                ${m.busy ? "Generating Share Link…" : "Generate Share Link & QR"}
+              </button>
+            ` : `
+              <div class="flex flex-col items-center space-y-3 py-2">
+                <img src="${qrImg}" alt="Transfer QR Code" class="w-44 h-44 rounded-2xl bg-white p-2" />
+                <div class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-amber-300 break-all">${escapeHtml(m.claimUrl)}</div>
+                <button type="button" id="copy-claim-link-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Copy Claim Link</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    async function generateBackendClaimLink() {
+      const m = state.claimTransferModal;
+      if (!m || !m.localIds || !m.localIds.length) return;
+      m.busy = true;
+      m.error = "";
+      render();
+      const localXfer = RecordTransferManager.initiateTransfer({
+        localIds: m.localIds,
+        mode: "claim_link",
+        includePersonalNotes: Boolean(m.includePersonalNotes),
+        includeCustomTags: Boolean(m.includeCustomTags),
+        mirrorToDiscogs: Boolean(m.mirrorToDiscogs)
+      });
+      let claimUrl = (localXfer && localXfer.claimUrl) || "";
+      try {
+        if (canCallCloudApi()) {
+          const firstAlbum = ALBUMS[m.localIds[0]] || {};
+          const res = await fetch("/.netlify/functions/transfers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "create_claim_link",
+              fromUser: state.username || "collector",
+              record: {
+                id: firstAlbum.id || m.localIds[0],
+                title: firstAlbum.title || "Vinyl Record",
+                artist: firstAlbum.artist || "",
+                discogsReleaseId: firstAlbum.discogsReleaseId || null,
+                personalNotes: m.includePersonalNotes ? (firstAlbum.notes || "") : undefined,
+                customTags: m.includeCustomTags ? (firstAlbum.tags || []) : undefined
+              },
+              includePersonalNotes: Boolean(m.includePersonalNotes),
+              includeCustomTags: Boolean(m.includeCustomTags),
+              mirrorToDiscogs: Boolean(m.mirrorToDiscogs)
+            })
+          });
+          const data = await res.json().catch(() => null);
+          if (data && data.ok && data.claimUrl) claimUrl = data.claimUrl;
+        }
+      } catch (_) {}
+      m.busy = false;
+      m.claimUrl = claimUrl;
+      render();
+    }
+
     function handleBulkBarAction(action) {
       const tb = ListToolbarController.getState();
       const ids = tb.selectedIds || [];
@@ -31052,11 +31068,18 @@
         return { action, count: 0 };
       }
       if (action === "transfer") {
-        const xfer = RecordTransferManager.initiateTransfer({ localIds: ids, mode: "claim_link" });
+        state.claimTransferModal = {
+          localIds: [...ids],
+          includePersonalNotes: false,
+          includeCustomTags: false,
+          mirrorToDiscogs: false,
+          claimUrl: "",
+          busy: false,
+          error: ""
+        };
         ListToolbarController.exitSelection();
-        if (xfer && typeof showToast === "function") showToast(`Transfer link ready for ${ids.length} record(s)`);
         render();
-        return { action, count: ids.length, transfer: xfer };
+        return { action, count: ids.length };
       }
       if (action === "delete") {
         let removed = 0;
@@ -31177,7 +31200,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderDecisionScreenHtml() + renderPressingDisambiguationSheetHtml() + renderStorePickerModalHtml() + renderCaptureStudioModalHtml() + renderOnboardingGuideModalHtml() + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
+      viewport.innerHTML = viewHtml + renderDecisionScreenHtml() + renderPressingDisambiguationSheetHtml() + renderStorePickerModalHtml() + renderCaptureStudioModalHtml() + renderOnboardingGuideModalHtml() + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderClaimTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);
@@ -31200,22 +31223,93 @@
       if (ltbSearchFilterBtn) {
         ltbSearchFilterBtn.addEventListener("click", () => {
           ListToolbarController.toggleFilterSheet();
-          state.showShelfFilters = !state.showShelfFilters;
+          const nextOpen = !state.showShelfFilters;
+          state.showShelfFilters = nextOpen;
+          state.showShelfSort = nextOpen;
           render();
         });
       }
       const ltbOverflow = document.getElementById("ltb-overflow-btn");
       if (ltbOverflow) ltbOverflow.addEventListener("click", () => { ListToolbarController.toggleOverflow(); render(); });
       const ltbEnterSel = document.getElementById("ltb-enter-select-btn");
-      if (ltbEnterSel) ltbEnterSel.addEventListener("click", () => { ListToolbarController.enterSelection(); render(); });
+      if (ltbEnterSel) ltbEnterSel.addEventListener("click", () => {
+        ListToolbarController.enterSelection();
+        state.crateViewMode = "list";
+        render();
+      });
       const ltbCancelSel = document.getElementById("ltb-cancel-selection");
-      if (ltbCancelSel) ltbCancelSel.addEventListener("click", () => { ListToolbarController.exitSelection(); render(); });
+      if (ltbCancelSel) ltbCancelSel.addEventListener("click", () => {
+        ListToolbarController.exitSelection();
+        const stAfter = ListToolbarController.getState();
+        state.crateViewMode = stAfter.viewMode === "3d" ? "crate" : "list";
+        render();
+      });
+      const ltbSelectAll = document.getElementById("ltb-select-all");
+      if (ltbSelectAll) {
+        ltbSelectAll.addEventListener("click", () => {
+          const bar = document.getElementById("unified-list-toolbar");
+          const rawVis = bar ? String(bar.dataset.visibleIds || "") : "";
+          const visIds = rawVis ? rawVis.split(",").filter(Boolean) : [];
+          ListToolbarController.selectAll(visIds);
+          render();
+        });
+      }
       const ltbToggle3d = document.getElementById("ltb-toggle-3d-btn");
       if (ltbToggle3d) {
         ltbToggle3d.addEventListener("click", () => {
           const st = ListToolbarController.getState();
-          ListToolbarController.setViewMode(st.viewMode === "3d" ? "list" : "3d");
+          const nextMode = st.viewMode === "3d" ? "list" : "3d";
+          ListToolbarController.setViewMode(nextMode);
+          state.crateViewMode = nextMode === "3d" ? "crate" : "list";
           render();
+        });
+      }
+      document.querySelectorAll("[data-ltb-row-toggle]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          ListToolbarController.toggleSelect(btn.dataset.ltbRowToggle);
+          render();
+        });
+      });
+      document.querySelectorAll("[data-swipe-log-play]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.swipeLogPlay;
+          const alb = ALBUMS[id];
+          if (alb) {
+            if (!Array.isArray(alb.playHistory)) alb.playHistory = [];
+            alb.playHistory.unshift({ playedAt: Date.now() });
+            if (typeof showToast === "function") showToast(`Logged play: ${alb.title}`);
+            render();
+          }
+        });
+      });
+      document.querySelectorAll("[data-swipe-hold-wantlist]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.swipeHoldWantlist;
+          const alb = ALBUMS[id];
+          if (alb && typeof holdRecordInHand === "function") {
+            holdRecordInHand(alb);
+            if (typeof showToast === "function") showToast(`Added "${alb.title}" to In Hand`);
+            render();
+          }
+        });
+      });
+      const closeClaimBtn = document.getElementById("close-claim-transfer-modal-btn");
+      if (closeClaimBtn) closeClaimBtn.addEventListener("click", () => { state.claimTransferModal = null; render(); });
+      const optNotes = document.getElementById("claim-opt-notes");
+      if (optNotes) optNotes.addEventListener("change", (e) => { if (state.claimTransferModal) state.claimTransferModal.includePersonalNotes = e.target.checked; });
+      const optTags = document.getElementById("claim-opt-tags");
+      if (optTags) optTags.addEventListener("change", (e) => { if (state.claimTransferModal) state.claimTransferModal.includeCustomTags = e.target.checked; });
+      const optDiscogs = document.getElementById("claim-opt-discogs");
+      if (optDiscogs) optDiscogs.addEventListener("change", (e) => { if (state.claimTransferModal) state.claimTransferModal.mirrorToDiscogs = e.target.checked; });
+      const genClaimBtn = document.getElementById("generate-claim-link-btn");
+      if (genClaimBtn) genClaimBtn.addEventListener("click", () => generateBackendClaimLink());
+      const copyClaimBtn = document.getElementById("copy-claim-link-btn");
+      if (copyClaimBtn) {
+        copyClaimBtn.addEventListener("click", () => {
+          const url = state.claimTransferModal && state.claimTransferModal.claimUrl;
+          if (url && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).catch(() => {});
+          if (typeof showToast === "function") showToast("Claim link copied");
         });
       }
       ListToolbarController.syncSelectionChrome();
@@ -31494,7 +31588,7 @@
       });
     }
 
-    const LOOKUP_SWIPE_MODES = ["cover", "sound", "search", "upload"];
+    const LOOKUP_SWIPE_MODES = ["cover", "sound"];
     const RECORD_SWIPE_SECTIONS = ["pressing", "story", "personnel", "tracks"];
     const COMMUNITY_SWIPE_SECTIONS = ["feed", "people", "transfers"];
 
