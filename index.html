@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.2";
+    const APP_VERSION = "0.2.3";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,17 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.3",
+        date: "2026-12-30",
+        notes: [
+          "5-Second Buy / Pass Decision Screen with local ownership banner, pressing pill, Discogs Low/Median/High + live Sticker $ delta, and sticky Pass | Hold | Want | Bought bar",
+          "Diff-Only Pressing Disambiguation Sheet with forgiving Matrix/Runout filter, Shannon-entropy dynamic facet chips, 80% deadwax noise suppression, and 2-step Discogs hydration",
+          "Full In Hand cart (Est. Total, deal badges, Put Back, Checkout to Shelf + Discogs queue) and Bin Log loop feeding past Passes back into the Decision banner",
+          "Privacy-first StoreLocationResolver (foreground-only, 2h session latch, 60m urban-drift guard, offline basement coordinate stash discarded immediately on resolution)",
+          "Thumb-level Camera | Listen toggle on Scan and secondary 4-stage CaptureStudio modal (camera → review ↔ crop_editor → submitting)"
+        ]
+      },
       {
         version: "0.2.2",
         date: "2026-12-30",
@@ -17203,6 +17214,17 @@
                 </div>
               </button>
             ` : ''}
+            <!-- Thumb-Level Primary Mode Toggle: Camera | Listen -->
+            <div id="scan-thumb-mode-toggle" class="mt-3 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900/95 border border-zinc-800 shadow-lg">
+              <button type="button" data-thumb-scan-mode="cover" class="py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${!isSoundMode ? 'bg-amber-400 text-zinc-950 shadow' : 'text-zinc-300 hover:text-white'}">
+                <i data-lucide="camera" class="w-4 h-4 shrink-0"></i>
+                <span>Camera</span>
+              </button>
+              <button type="button" data-thumb-scan-mode="sound" class="py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${isSoundMode ? 'bg-amber-400 text-zinc-950 shadow' : 'text-zinc-300 hover:text-white'}">
+                <i data-lucide="audio-lines" class="w-4 h-4 shrink-0"></i>
+                <span>Listen</span>
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -17780,9 +17802,12 @@
         hydrateFromIDB,
         isHydrated: () => hydrated,
         put,
+        upsert: put,
         get,
+        getByKey: get,
         getAll,
         delete: del,
+        remove: del,
         clearTable,
         findByField,
         resolveRecordOwnership,
@@ -18190,6 +18215,7 @@
       loadMeta();
       return {
         enqueueMutation,
+        enqueue: enqueueMutation,
         drainOutbox,
         shouldRunIncrementalPull,
         runIncrementalLaunchPull,
@@ -18455,8 +18481,116 @@
     }
 
     // -------------------------------------------------------------------------
-    // Activity Surface (In Hand Cart | Bin Log)
+    // Activity Surface (In Hand Cart | Bin Log) — Phase 3 Full In-Store Loop
     // -------------------------------------------------------------------------
+    function computeDealBadge(stickerPrice, medianPrice) {
+      const s = Number(stickerPrice);
+      const m = Number(medianPrice);
+      if (!Number.isFinite(s) || s <= 0 || !Number.isFinite(m) || m <= 0) return null;
+      const diff = s - m;
+      const pct = Math.round((diff / m) * 100);
+      if (pct <= -10) return { label: `${pct}% Good deal`, tone: "emerald", diff, pct };
+      if (pct >= 15) return { label: `+${pct}% Over median`, tone: "rose", diff, pct };
+      return { label: `${pct >= 0 ? "+" : ""}${pct}% Fair`, tone: "zinc", diff, pct };
+    }
+
+    function putBackInHandItem(itemId) {
+      const id = String(itemId || "").trim();
+      if (!id) return false;
+      const item = EndgrooveLocalDB.getByKey("store_session_items", id);
+      if (!item) return false;
+      EndgrooveLocalDB.remove("store_session_items", id);
+      EndgrooveLocalDB.upsert("bin_log", {
+        log_id: generateLocalUuid(),
+        album_id: item.album_id || "",
+        discogs_master_id: item.discogs_master_id || "",
+        discogs_release_id: item.discogs_release_id || "",
+        title: item.title || "",
+        artist: item.artist || "",
+        triage_action: "passed",
+        sticker_price: item.sticker_price != null ? Number(item.sticker_price) : null,
+        median_price: item.median_price != null ? Number(item.median_price) : null,
+        store_name: state.storeModeName || StoreLocationResolver.getState().storeName || "",
+        input_source: item.input_source || "camera",
+        matched_track: item.matched_track || "",
+        created_at: Date.now()
+      });
+      render();
+      return true;
+    }
+
+    function checkoutInHandCart() {
+      const items = EndgrooveLocalDB.getAll("store_session_items");
+      if (!items.length) return { checkedOut: 0, queued: 0 };
+      const now = Date.now();
+      const storeName = state.storeModeName || StoreLocationResolver.getState().storeName || "";
+      let queued = 0;
+      for (const item of items) {
+        const localId = generateLocalUuid();
+        const releaseId = String(item.discogs_release_id || "");
+        const masterId = String(item.discogs_master_id || "");
+        EndgrooveLocalDB.upsert("shelf_records", {
+          local_id: localId,
+          album_id: item.album_id || "",
+          discogs_instance_id: "",
+          discogs_release_id: releaseId,
+          discogs_master_id: masterId,
+          title: item.title || "",
+          artist: item.artist || "",
+          year: item.year || "",
+          channels: item.channels || "",
+          media_condition: item.media_condition || "VG+",
+          purchase_price: item.sticker_price != null ? Number(item.sticker_price) : null,
+          sync_state: releaseId ? "pending_push" : "local_only",
+          added_at: now,
+          updated_at: now
+        });
+        if (item.album_id && Array.isArray(state.crateIds) && !state.crateIds.includes(item.album_id)) {
+          state.crateIds.push(item.album_id);
+        }
+        if (releaseId) {
+          DiscogsSyncQueue.enqueueMutation({
+            type: "shelf_add",
+            localId,
+            releaseId,
+            masterId,
+            folderId: Number(state.defaultDiscogsFolderId || 1) || 1
+          });
+          queued += 1;
+        }
+        EndgrooveLocalDB.upsert("bin_log", {
+          log_id: generateLocalUuid(),
+          album_id: item.album_id || "",
+          discogs_master_id: masterId,
+          discogs_release_id: releaseId,
+          title: item.title || "",
+          artist: item.artist || "",
+          triage_action: "bought",
+          sticker_price: item.sticker_price != null ? Number(item.sticker_price) : null,
+          median_price: item.median_price != null ? Number(item.median_price) : null,
+          store_name: storeName,
+          input_source: item.input_source || "camera",
+          matched_track: item.matched_track || "",
+          created_at: now
+        });
+        EndgrooveLocalDB.remove("store_session_items", item.item_id);
+      }
+      const activeSessionId = StoreLocationResolver.getState().sessionId || ("sess_" + now);
+      EndgrooveLocalDB.upsert("store_sessions", {
+        session_id: activeSessionId,
+        store_name: storeName,
+        status: "checked_out",
+        item_count: items.length,
+        started_at: StoreLocationResolver.getState().latchedAt || now,
+        ended_at: now
+      });
+      if (typeof savePersistedState === "function") {
+        try { savePersistedState(); } catch (_) {}
+      }
+      render();
+      return { checkedOut: items.length, queued };
+    }
+
     function renderActivityView() {
       const tab = state.activitySection === "bin_log" ? "bin_log" : "in_hand";
       ListToolbarController.setSurface(tab);
@@ -18465,9 +18599,10 @@
       const estTotal = inHandItems.reduce((sum, item) => sum + (Number(item.sticker_price ?? item.median_price ?? 0) || 0), 0);
       const activeList = tab === "in_hand" ? inHandItems : binLogItems;
       const visibleIds = activeList.map(x => x.item_id || x.log_id || x.album_id);
+      const resolvedStoreName = state.storeModeName || (typeof StoreLocationResolver !== "undefined" ? StoreLocationResolver.getState().storeName : "") || "";
 
       return `
-        <div id="activity-view" class="px-5 pt-2 pb-8 min-h-full flex flex-col">
+        <div id="activity-view" class="px-5 pt-2 pb-24 min-h-full flex flex-col">
           ${renderUnifiedListToolbar({
             title: "Activity",
             count: activeList.length,
@@ -18484,47 +18619,86 @@
             </button>
           </div>
           ${tab === "in_hand" ? `
-            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-900/80 border border-zinc-800 mb-3 text-xs">
+            <div id="in-hand-summary-bar" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 border border-zinc-800 mb-3 text-xs">
               <span class="font-semibold text-zinc-200">${inHandItems.length} ${inHandItems.length === 1 ? 'Record' : 'Records'} • Est. Total: $${estTotal.toFixed(0)}</span>
-              <span class="text-amber-300 font-medium">📍 ${escapeHtml(state.storeModeName || "Add Store ▾")}</span>
+              <button type="button" id="activity-store-pill-btn" class="px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 font-semibold text-[11px] truncate max-w-[165px]">
+                📍 ${escapeHtml(resolvedStoreName || "Add Store")} ▾
+              </button>
             </div>
             ${inHandItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
                 <p class="text-sm font-semibold text-zinc-200 mb-1">Nothing in hand yet</p>
-                <p class="text-xs text-zinc-400 max-w-xs">Tap <strong>Hold</strong> while scanning records in a shop to track your active stack and estimated total.</p>
+                <p class="text-xs text-zinc-400 max-w-xs">Tap <strong>Hold</strong> on the Decision Screen while digging to track your stack and estimated total.</p>
               </div>
             ` : `
-              <div class="space-y-2.5">
-                ${inHandItems.map(item => `
-                  <div data-list-row-id="${escapeHtml(item.item_id)}" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                      <p class="text-sm font-semibold text-white truncate">${escapeHtml(item.title || item.album_id || "Vinyl Record")}</p>
-                      <p class="text-xs text-zinc-400 truncate">${escapeHtml(item.artist || "")}</p>
+              <div class="space-y-2.5 flex-1">
+                ${inHandItems.map(item => {
+                  const deal = computeDealBadge(item.sticker_price, item.median_price);
+                  const dealClass = deal
+                    ? (deal.tone === "emerald" ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30" : deal.tone === "rose" ? "bg-rose-500/15 text-rose-300 border-rose-400/30" : "bg-zinc-800 text-zinc-300 border-zinc-700")
+                    : "";
+                  const priceLabel = item.sticker_price != null
+                    ? "$" + Number(item.sticker_price).toFixed(0)
+                    : (item.median_price != null ? "~$" + Number(item.median_price).toFixed(0) : "—");
+                  return `
+                    <div data-list-row-id="${escapeHtml(item.item_id)}" data-in-hand-row="${escapeHtml(item.item_id)}" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2.5">
+                      <button type="button" data-open-decision-item="${escapeHtml(item.item_id)}" class="min-w-0 flex-1 text-left">
+                        <p class="text-sm font-semibold text-white truncate">${escapeHtml(item.title || item.album_id || "Vinyl Record")}</p>
+                        <p class="text-xs text-zinc-400 truncate">${escapeHtml(item.artist || "")}${item.pressing_summary ? " • " + escapeHtml(item.pressing_summary) : ""}</p>
+                        ${deal ? `<span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${dealClass}">${escapeHtml(deal.label)}</span>` : ""}
+                      </button>
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span class="text-xs font-bold text-amber-300">${priceLabel}</span>
+                        <button type="button" data-in-hand-putback="${escapeHtml(item.item_id)}" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/20 border border-zinc-700 text-[10.5px] font-semibold text-zinc-300 hover:text-rose-200 transition">Put Back</button>
+                      </div>
                     </div>
-                    <span class="text-xs font-bold text-amber-300 shrink-0">${item.sticker_price != null ? "$" + Number(item.sticker_price).toFixed(0) : "—"}</span>
-                  </div>
-                `).join("")}
+                  `;
+                }).join("")}
+              </div>
+              <div class="sticky bottom-2 mt-4 pt-2">
+                <button type="button" id="in-hand-checkout-btn" class="w-full py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm shadow-xl transition">
+                  Checkout (${inHandItems.length}) • Est. $${estTotal.toFixed(0)}
+                </button>
               </div>
             `}
           ` : `
             ${binLogItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
                 <p class="text-sm font-semibold text-zinc-200 mb-1">Your Bin Log is empty</p>
-                <p class="text-xs text-zinc-400 max-w-xs">Every record you scan or identify via Listen appears here with your Buy, Want, or Pass decision.</p>
+                <p class="text-xs text-zinc-400 max-w-xs">Every record you scan or identify via Listen appears here with your Buy, Hold, Want, or Pass decision.</p>
               </div>
             ` : `
               <div class="space-y-2.5">
                 ${binLogItems.map(entry => {
                   const alb = ALBUMS[entry.album_id] || {};
-                  const badge = entry.triage_action === "bought" ? "Bought" : entry.triage_action === "want" ? "Want" : entry.triage_action === "passed" ? "Passed" : "Viewed";
+                  const badge = entry.triage_action === "bought"
+                    ? "Bought"
+                    : entry.triage_action === "want"
+                    ? "Want"
+                    : entry.triage_action === "passed"
+                    ? "Passed"
+                    : entry.triage_action === "held"
+                    ? "Held"
+                    : "Viewed";
+                  const badgeTone = entry.triage_action === "bought"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : entry.triage_action === "want"
+                    ? "bg-amber-400/20 text-amber-300"
+                    : entry.triage_action === "passed"
+                    ? "bg-rose-500/20 text-rose-300"
+                    : "bg-zinc-800 text-zinc-200";
+                  const sourceLabel = entry.input_source === "listen"
+                    ? (entry.matched_track ? `Listen · "${entry.matched_track}"` : "Listen")
+                    : "Camera";
                   return `
-                    <div data-list-row-id="${escapeHtml(entry.log_id)}" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3">
+                    <button type="button" data-list-row-id="${escapeHtml(entry.log_id)}" data-open-decision-log="${escapeHtml(entry.log_id)}" class="w-full text-left p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3">
                       <div class="min-w-0">
-                        <p class="text-sm font-semibold text-white truncate">${escapeHtml(alb.title || entry.album_id || "Record")}</p>
-                        <p class="text-xs text-zinc-400 truncate">${escapeHtml(alb.artist || "")}${entry.store_name ? " • " + escapeHtml(entry.store_name) : ""}</p>
+                        <p class="text-sm font-semibold text-white truncate">${escapeHtml(entry.title || alb.title || entry.album_id || "Record")}</p>
+                        <p class="text-xs text-zinc-400 truncate">${escapeHtml(entry.artist || alb.artist || "")}${entry.store_name ? " • " + escapeHtml(entry.store_name) : ""}</p>
+                        <p class="text-[10.5px] text-zinc-500 mt-0.5 truncate">${escapeHtml(sourceLabel)}</p>
                       </div>
-                      <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-zinc-800 text-zinc-200 shrink-0">${badge}${entry.sticker_price != null ? " $" + Number(entry.sticker_price).toFixed(0) : ""}</span>
-                    </div>
+                      <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${badgeTone} shrink-0">${badge}${entry.sticker_price != null ? " $" + Number(entry.sticker_price).toFixed(0) : ""}</span>
+                    </button>
                   `;
                 }).join("")}
               </div>
@@ -28970,6 +29144,1086 @@
         </div>
       `;
     }
+
+    // =========================================================================
+    // PHASE 3: IN-STORE CORE LOOP
+    // 1. Privacy-First StoreLocationResolver
+    // 2. Diff-Only PressingDisambiguator (Shannon Entropy + 2-Step Hydration)
+    // 3. 5-Second "Buy / Pass" Decision Screen
+    // 4. Secondary 4-Stage <CaptureStudio/> Modal
+    // =========================================================================
+
+    function createStoreLocationResolver() {
+      const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2h TTL
+      const AUTO_PICK_MAX_METERS = 60; // Urban drift protection
+
+      let resolverState = {
+        sessionId: "",
+        status: "idle", // idle | resolved | unresolved | manual | pending_offline
+        storeName: "",
+        distanceMeters: null,
+        latchedAt: 0,
+        nearbyStores: [],
+        recentStores: [],
+        pendingCoords: null // Stashed ONLY while offline; immediately discarded on resolution
+      };
+
+      function getState() {
+        return {
+          ...resolverState,
+          nearbyStores: resolverState.nearbyStores.slice(),
+          recentStores: resolverState.recentStores.slice(),
+          pendingCoords: resolverState.pendingCoords ? { ...resolverState.pendingCoords } : null
+        };
+      }
+
+      function isSessionFresh(now = Date.now()) {
+        return Boolean(resolverState.latchedAt && (now - resolverState.latchedAt) < SESSION_TTL_MS);
+      }
+
+      function recordRecentStore(name) {
+        const clean = String(name || "").trim();
+        if (!clean) return;
+        resolverState.recentStores = [clean, ...resolverState.recentStores.filter(x => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+      }
+
+      async function latchForSession({
+        sessionId = "",
+        getPosition = null,
+        lookupNearby = null,
+        isOnline = (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+        now = Date.now(),
+        force = false
+      } = {}) {
+        if (!force && isSessionFresh(now) && (resolverState.status === "resolved" || resolverState.status === "manual")) {
+          return getState();
+        }
+        const sid = sessionId || resolverState.sessionId || ("sess_" + now);
+        resolverState.sessionId = sid;
+        resolverState.latchedAt = now;
+
+        let coords = null;
+        if (typeof getPosition === "function") {
+          try {
+            const pos = await getPosition();
+            if (pos && pos.coords) {
+              coords = { lat: Number(pos.coords.latitude), lng: Number(pos.coords.longitude) };
+            } else if (pos && Number.isFinite(pos.lat) && Number.isFinite(pos.lng)) {
+              coords = { lat: Number(pos.lat), lng: Number(pos.lng) };
+            }
+          } catch (_) {
+            coords = null;
+          }
+        }
+        if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
+          resolverState.status = "unresolved";
+          resolverState.pendingCoords = null;
+          return getState();
+        }
+
+        if (!isOnline) {
+          resolverState.status = "pending_offline";
+          resolverState.pendingCoords = { lat: coords.lat, lng: coords.lng };
+          return getState();
+        }
+
+        return await resolveCoordsOnline(coords, { lookupNearby, now });
+      }
+
+      async function resolveCoordsOnline(coords, { lookupNearby = null, now = Date.now() } = {}) {
+        let stores = [];
+        if (typeof lookupNearby === "function") {
+          try {
+            const res = await lookupNearby(coords);
+            stores = Array.isArray(res) ? res : [];
+          } catch (_) {
+            stores = [];
+          }
+        }
+        // Immediately discard raw coordinates once online lookup runs
+        resolverState.pendingCoords = null;
+        resolverState.nearbyStores = stores.map(s => ({
+          name: String(s.name || "").trim(),
+          distanceMeters: Number.isFinite(Number(s.distanceMeters)) ? Number(s.distanceMeters) : Infinity
+        })).filter(s => s.name).sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+        const closest = resolverState.nearbyStores[0] || null;
+        if (closest && closest.distanceMeters <= AUTO_PICK_MAX_METERS) {
+          resolverState.status = "resolved";
+          resolverState.storeName = closest.name;
+          resolverState.distanceMeters = closest.distanceMeters;
+          resolverState.latchedAt = now;
+          recordRecentStore(closest.name);
+        } else {
+          resolverState.status = "unresolved";
+          resolverState.storeName = "";
+          resolverState.distanceMeters = closest ? closest.distanceMeters : null;
+        }
+        return getState();
+      }
+
+      async function resolvePendingOffline({
+        lookupNearby = null,
+        isOnline = (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+        now = Date.now()
+      } = {}) {
+        if (!isOnline || resolverState.status !== "pending_offline" || !resolverState.pendingCoords) {
+          return getState();
+        }
+        const stashed = { ...resolverState.pendingCoords };
+        return await resolveCoordsOnline(stashed, { lookupNearby, now });
+      }
+
+      function selectStoreManually(storeName, now = Date.now()) {
+        const clean = String(storeName || "").trim();
+        resolverState.pendingCoords = null;
+        if (!clean) {
+          resolverState.status = "unresolved";
+          resolverState.storeName = "";
+          return getState();
+        }
+        resolverState.status = "manual";
+        resolverState.storeName = clean;
+        resolverState.distanceMeters = null;
+        resolverState.latchedAt = now;
+        recordRecentStore(clean);
+        return getState();
+      }
+
+      function exportSafeSessionSummary({ forTransfer = false } = {}) {
+        return {
+          sessionId: resolverState.sessionId,
+          status: resolverState.status,
+          storeName: forTransfer ? "" : resolverState.storeName
+          // Raw GPS coordinates are NEVER exported or synced
+        };
+      }
+
+      function reset() {
+        resolverState = {
+          sessionId: "",
+          status: "idle",
+          storeName: "",
+          distanceMeters: null,
+          latchedAt: 0,
+          nearbyStores: [],
+          recentStores: resolverState.recentStores.slice(),
+          pendingCoords: null
+        };
+      }
+
+      return {
+        SESSION_TTL_MS,
+        AUTO_PICK_MAX_METERS,
+        getState,
+        isSessionFresh,
+        latchForSession,
+        resolvePendingOffline,
+        selectStoreManually,
+        exportSafeSessionSummary,
+        reset
+      };
+    }
+
+    const StoreLocationResolver = createStoreLocationResolver();
+
+    // -------------------------------------------------------------------------
+    // Diff-Only Pressing Disambiguator (Shannon Entropy + 2-Step Hydration)
+    // -------------------------------------------------------------------------
+    function createPressingDisambiguator() {
+      const FACET_KEYS = ["country", "channels", "pressingType", "decade", "label"];
+      const FACET_LABELS = {
+        country: "Country",
+        channels: "Channels",
+        pressingType: "Pressing",
+        decade: "Decade",
+        label: "Label"
+      };
+      const LAZY_HYDRATE_THRESHOLD = 5;
+      const SHARED_TOKEN_SUPPRESS_RATIO = 0.8;
+
+      function normalizeMatrixToken(str) {
+        return String(str || "").toLowerCase().replace(/[\s\-_\/\.]+/g, "");
+      }
+
+      function computeShannonEntropy(values) {
+        const clean = values.map(v => String(v || "").trim()).filter(Boolean);
+        const total = clean.length;
+        if (total <= 1) return 0;
+        const counts = new Map();
+        for (const v of clean) counts.set(v, (counts.get(v) || 0) + 1);
+        if (counts.size <= 1) return 0;
+        let entropy = 0;
+        for (const c of counts.values()) {
+          const p = c / total;
+          entropy -= p * Math.log2(p);
+        }
+        return entropy;
+      }
+
+      function filterCandidates(allCandidates, { query = "", activeFilters = {} } = {}) {
+        const normQuery = normalizeMatrixToken(query);
+        return (allCandidates || []).filter((c) => {
+          for (const key of FACET_KEYS) {
+            const want = activeFilters[key];
+            if (want && String(c[key] || "").trim().toLowerCase() !== String(want).trim().toLowerCase()) {
+              return false;
+            }
+          }
+          if (normQuery) {
+            const haystacks = [
+              c.catno,
+              c.label,
+              c.country,
+              c.year,
+              c.format,
+              ...(Array.isArray(c.runouts) ? c.runouts : []),
+              c.notes
+            ];
+            const matched = haystacks.some(h => normalizeMatrixToken(h).includes(normQuery));
+            if (!matched) return false;
+          }
+          return true;
+        });
+      }
+
+      function computeDynamicFacets(candidates, activeFilters = {}) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const facets = [];
+        for (const key of FACET_KEYS) {
+          const activeVal = activeFilters[key] || "";
+          const valueCounts = new Map();
+          for (const c of list) {
+            const val = String(c[key] || "").trim();
+            if (!val) continue;
+            valueCounts.set(val, (valueCounts.get(val) || 0) + 1);
+          }
+          const entropy = computeShannonEntropy(list.map(c => c[key]));
+          if (entropy > 0 || activeVal) {
+            if (activeVal && !valueCounts.has(activeVal)) {
+              valueCounts.set(activeVal, 0);
+            }
+            const options = Array.from(valueCounts.entries())
+              .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+              .map(([value, count]) => ({ value, count, active: value === activeVal }));
+            facets.push({
+              key,
+              label: FACET_LABELS[key] || key,
+              entropy,
+              pinned: Boolean(activeVal),
+              options
+            });
+          }
+        }
+        return facets.sort((a, b) => {
+          if (b.entropy !== a.entropy) return b.entropy - a.entropy;
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return FACET_KEYS.indexOf(a.key) - FACET_KEYS.indexOf(b.key);
+        });
+      }
+
+      function computeDiffCards(candidates) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        if (!list.length) return [];
+
+        const varyingAttrs = new Set();
+        for (const attr of ["channels", "pressingType", "label", "catno", "format"]) {
+          const distinct = new Set(list.map(c => String(c[attr] || "").trim()).filter(Boolean));
+          if (distinct.size > 1) varyingAttrs.add(attr);
+        }
+
+        // Token frequency across remaining candidates for >=80% suppression
+        const tokenDocFreq = new Map();
+        const perCandidateTokens = list.map((c) => {
+          const raw = Array.isArray(c.runouts) ? c.runouts : [];
+          const uniq = new Set(raw.map(t => String(t || "").trim()).filter(Boolean));
+          for (const tok of uniq) {
+            tokenDocFreq.set(tok.toLowerCase(), (tokenDocFreq.get(tok.toLowerCase()) || 0) + 1);
+          }
+          return Array.from(uniq);
+        });
+
+        const total = list.length;
+        return list.map((c, idx) => {
+          const diffTraits = [];
+          if (varyingAttrs.has("channels") && c.channels) diffTraits.push(c.channels);
+          if (varyingAttrs.has("pressingType") && c.pressingType && c.pressingType !== "Original / Standard") diffTraits.push(c.pressingType);
+          if (varyingAttrs.has("label") && c.label) diffTraits.push(c.label);
+          if (varyingAttrs.has("catno") && c.catno) diffTraits.push(c.catno);
+
+          const distinctiveRunouts = perCandidateTokens[idx].filter((tok) => {
+            if (total <= 1) return true;
+            const freq = tokenDocFreq.get(tok.toLowerCase()) || 0;
+            return (freq / total) < SHARED_TOKEN_SUPPRESS_RATIO;
+          });
+
+          return {
+            ...c,
+            anchor: [c.year || "Year ?", c.country || "Unknown"].join(" • "),
+            diffTraits,
+            distinctiveRunouts
+          };
+        });
+      }
+
+      async function hydrateStep1(masterId, fetcher) {
+        const mId = String(masterId || "").trim();
+        if (!mId || typeof fetcher !== "function") return [];
+        const res = await fetcher({ action: "master_versions", masterId: mId, format: "Vinyl" });
+        return Array.isArray(res && res.versions) ? res.versions : [];
+      }
+
+      async function hydrateStep2IfNeeded(candidates, fetcher, { forceReleaseId = "", rateLimitGovernor = DiscogsRateLimitGovernor } = {}) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        if (typeof fetcher !== "function") return list;
+        const targets = forceReleaseId
+          ? list.filter(c => String(c.releaseId || c.id) === String(forceReleaseId) && !c.hydrated)
+          : (list.length <= LAZY_HYDRATE_THRESHOLD ? list.filter(c => !c.hydrated) : []);
+        if (!targets.length) return list;
+
+        for (const cand of targets) {
+          if (rateLimitGovernor && typeof rateLimitGovernor.canExecute === "function") {
+            if (!rateLimitGovernor.canExecute("live_scan")) break;
+          }
+          try {
+            const res = await fetcher({ action: "release", releaseId: cand.releaseId || cand.id });
+            if (rateLimitGovernor && typeof rateLimitGovernor.recordRequest === "function") {
+              rateLimitGovernor.recordRequest({ priority: "live_scan", headers: res && res.rateLimit });
+            }
+            const rel = res && res.release;
+            if (rel) {
+              cand.hydrated = true;
+              cand.notes = rel.notes || cand.notes || "";
+              const ids = Array.isArray(rel.identifiers) ? rel.identifiers : [];
+              cand.runouts = ids.map(s => String(s).replace(/^[^:]+:\s*/, "").trim()).filter(Boolean);
+              if (rel.lowestPrice) {
+                const num = Number(String(rel.lowestPrice).replace(/[^0-9.]/g, ""));
+                if (Number.isFinite(num) && num > 0 && cand.medianPrice == null) cand.medianPrice = num;
+              }
+            }
+          } catch (_) {}
+        }
+        return list;
+      }
+
+      return {
+        FACET_KEYS,
+        LAZY_HYDRATE_THRESHOLD,
+        SHARED_TOKEN_SUPPRESS_RATIO,
+        normalizeMatrixToken,
+        computeShannonEntropy,
+        filterCandidates,
+        computeDynamicFacets,
+        computeDiffCards,
+        hydrateStep1,
+        hydrateStep2IfNeeded
+      };
+    }
+
+    const PressingDisambiguator = createPressingDisambiguator();
+
+    // -------------------------------------------------------------------------
+    // 5-Second "Buy / Pass" Decision Screen + Pressing Sheet State
+    // -------------------------------------------------------------------------
+    function formatRelativePassedAge(timestamp, now = Date.now()) {
+      const diffMs = Math.max(0, now - (Number(timestamp) || now));
+      const days = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+      if (days >= 14) return `${Math.round(days / 7)} WKS AGO`;
+      if (days >= 7) return "1 WK AGO";
+      if (days >= 1) return `${days}D AGO`;
+      return "TODAY";
+    }
+
+    function resolveDecisionBanner({ masterId = "", releaseId = "", albumId = "", currentStoreName = "", now = Date.now() } = {}) {
+      const ownership = EndgrooveLocalDB.resolveRecordOwnership({ masterId, releaseId, albumId });
+      const friendPill = ownership.friendWantlistHits && ownership.friendWantlistHits.length > 0
+        ? `★ On ${ownership.friendWantlistHits[0].display_name || ownership.friendWantlistHits[0].handle || "Friend"}'s Wantlist`
+        : "";
+
+      if (ownership.shelfCopies && ownership.shelfCopies.length > 0) {
+        const copy = ownership.shelfCopies[0];
+        const meta = [copy.year, copy.channels, copy.media_condition].filter(Boolean).join(" • ");
+        return {
+          status: "in_shelf",
+          tone: "emerald",
+          label: meta ? `IN YOUR SHELF (${meta})` : "IN YOUR SHELF",
+          friendPill,
+          ownership
+        };
+      }
+      if (ownership.wantlistItem) {
+        return {
+          status: "on_wantlist",
+          tone: "amber",
+          label: "ON YOUR WANTLIST",
+          friendPill,
+          ownership
+        };
+      }
+      if (ownership.lastPassed) {
+        const lp = ownership.lastPassed;
+        const age = formatRelativePassedAge(lp.created_at, now);
+        const sameStore = currentStoreName && lp.store_name && currentStoreName.toLowerCase() === lp.store_name.toLowerCase();
+        const where = sameStore ? "HERE " : (lp.store_name ? `AT ${lp.store_name.toUpperCase()} ` : "");
+        const pricePart = lp.sticker_price != null ? ` ($${Number(lp.sticker_price).toFixed(0)})` : "";
+        return {
+          status: "passed_previously",
+          tone: "rose",
+          label: `PASSED ${where}${age}${pricePart}`,
+          friendPill,
+          ownership
+        };
+      }
+      return {
+        status: "not_in_collection",
+        tone: "zinc",
+        label: "NOT IN COLLECTION",
+        friendPill,
+        ownership
+      };
+    }
+
+    function openDecisionScreen(recordInput = {}, options = {}) {
+      const album = typeof recordInput === "string" ? (ALBUMS[recordInput] || { id: recordInput }) : (recordInput || {});
+      const inputSource = options.inputSource || "camera";
+      const matchedTrack = options.matchedTrack || "";
+      const lowPrice = Number(album.lowPrice ?? album.priceLow ?? (album.medianPrice ? Math.round(album.medianPrice * 0.65) : 0)) || null;
+      const medianPrice = Number(album.medianPrice ?? album.priceMedian ?? 0) || null;
+      const highPrice = Number(album.highPrice ?? album.priceHigh ?? (album.medianPrice ? Math.round(album.medianPrice * 1.5) : 0)) || null;
+
+      state.decisionScreen = {
+        open: true,
+        albumId: album.id || album.album_id || "",
+        masterId: String(album.discogsMasterId || album.discogs_master_id || album.masterId || ""),
+        releaseId: String(album.discogsReleaseId || album.discogs_release_id || album.releaseId || ""),
+        title: album.title || "Vinyl Record",
+        artist: album.artist || "",
+        cover: album.cover || VINYL_FALLBACK_SVG,
+        year: album.year || "",
+        country: album.country || "",
+        channels: album.channels || "",
+        label: album.label || "",
+        catno: album.catalogNo || album.catno || "",
+        runoutSnippet: album.runoutSnippet || (Array.isArray(album.identifiers) && album.identifiers[0]) || "",
+        tracks: Array.isArray(album.tracks) ? album.tracks : [],
+        notes: album.notes || "",
+        lowPrice,
+        medianPrice,
+        highPrice,
+        stickerPrice: options.stickerPrice != null ? Number(options.stickerPrice) : null,
+        editingSticker: false,
+        inputSource,
+        matchedTrack,
+        pressingSelected: inputSource !== "listen" && Boolean(album.discogsReleaseId || album.releaseId || album.year || album.label),
+        overflowOpen: false
+      };
+      if (options.logView !== false) {
+        EndgrooveLocalDB.upsert("bin_log", {
+          log_id: generateLocalUuid(),
+          album_id: state.decisionScreen.albumId,
+          discogs_master_id: state.decisionScreen.masterId,
+          discogs_release_id: state.decisionScreen.releaseId,
+          title: state.decisionScreen.title,
+          artist: state.decisionScreen.artist,
+          triage_action: "viewed",
+          sticker_price: state.decisionScreen.stickerPrice,
+          median_price: state.decisionScreen.medianPrice,
+          store_name: state.storeModeName || StoreLocationResolver.getState().storeName || "",
+          input_source: inputSource,
+          matched_track: matchedTrack,
+          created_at: Date.now()
+        });
+      }
+      render();
+      return state.decisionScreen;
+    }
+
+    function closeDecisionScreen() {
+      if (state.decisionScreen) state.decisionScreen.open = false;
+      render();
+    }
+
+    function updateDecisionStickerPrice(val) {
+      if (!state.decisionScreen) return null;
+      const num = Number(val);
+      state.decisionScreen.stickerPrice = Number.isFinite(num) && num > 0 ? num : null;
+      state.decisionScreen.editingSticker = false;
+      render();
+      return state.decisionScreen.stickerPrice;
+    }
+
+    function handleDecisionAction(action) {
+      const ds = state.decisionScreen;
+      if (!ds || !ds.open) return null;
+      const now = Date.now();
+      const storeName = state.storeModeName || StoreLocationResolver.getState().storeName || "";
+      const pressingSummary = ds.pressingSelected
+        ? [ds.year, ds.country, ds.channels, ds.label].filter(Boolean).join(" • ")
+        : "Any Pressing";
+
+      if (action === "held") {
+        const itemId = generateLocalUuid();
+        EndgrooveLocalDB.upsert("store_session_items", {
+          item_id: itemId,
+          session_id: StoreLocationResolver.getState().sessionId || ("sess_" + now),
+          album_id: ds.albumId,
+          discogs_master_id: ds.masterId,
+          discogs_release_id: ds.releaseId,
+          title: ds.title,
+          artist: ds.artist,
+          year: ds.year,
+          channels: ds.channels,
+          pressing_summary: pressingSummary,
+          sticker_price: ds.stickerPrice,
+          median_price: ds.medianPrice,
+          input_source: ds.inputSource,
+          matched_track: ds.matchedTrack,
+          added_at: now
+        });
+      } else if (action === "want") {
+        const wantId = ds.releaseId || ds.albumId || generateLocalUuid();
+        EndgrooveLocalDB.upsert("wantlist_items", {
+          discogs_release_id: wantId,
+          discogs_master_id: ds.masterId,
+          album_id: ds.albumId,
+          title: ds.title,
+          artist: ds.artist,
+          sync_state: ds.releaseId ? "pending_push" : "local_only",
+          added_at: now
+        });
+        if (ds.releaseId) {
+          DiscogsSyncQueue.enqueueMutation({ type: "wantlist_add", releaseId: ds.releaseId, masterId: ds.masterId });
+        }
+      } else if (action === "bought") {
+        const localId = generateLocalUuid();
+        EndgrooveLocalDB.upsert("shelf_records", {
+          local_id: localId,
+          album_id: ds.albumId,
+          discogs_instance_id: "",
+          discogs_release_id: ds.releaseId,
+          discogs_master_id: ds.masterId,
+          title: ds.title,
+          artist: ds.artist,
+          year: ds.year,
+          channels: ds.channels,
+          media_condition: "VG+",
+          purchase_price: ds.stickerPrice,
+          sync_state: ds.releaseId ? "pending_push" : "local_only",
+          added_at: now,
+          updated_at: now
+        });
+        if (ds.albumId && Array.isArray(state.crateIds) && !state.crateIds.includes(ds.albumId)) {
+          state.crateIds.push(ds.albumId);
+        }
+        if (ds.releaseId) {
+          DiscogsSyncQueue.enqueueMutation({
+            type: "shelf_add",
+            localId,
+            releaseId: ds.releaseId,
+            masterId: ds.masterId,
+            folderId: Number(state.defaultDiscogsFolderId || 1) || 1
+          });
+        }
+      }
+
+      EndgrooveLocalDB.upsert("bin_log", {
+        log_id: generateLocalUuid(),
+        album_id: ds.albumId,
+        discogs_master_id: ds.masterId,
+        discogs_release_id: ds.releaseId,
+        title: ds.title,
+        artist: ds.artist,
+        triage_action: action, // passed | held | want | bought
+        sticker_price: ds.stickerPrice,
+        median_price: ds.medianPrice,
+        store_name: storeName,
+        input_source: ds.inputSource,
+        matched_track: ds.matchedTrack,
+        created_at: now
+      });
+
+      ds.open = false;
+      render();
+      return { action, title: ds.title };
+    }
+
+    function renderDecisionScreenHtml() {
+      const ds = state.decisionScreen;
+      if (!ds || !ds.open) return "";
+      const storeName = state.storeModeName || StoreLocationResolver.getState().storeName || "";
+      const banner = resolveDecisionBanner({
+        masterId: ds.masterId,
+        releaseId: ds.releaseId,
+        albumId: ds.albumId,
+        currentStoreName: storeName
+      });
+      const bannerClasses = banner.tone === "emerald"
+        ? "bg-emerald-500 text-zinc-950"
+        : banner.tone === "amber"
+        ? "bg-amber-400 text-zinc-950"
+        : banner.tone === "rose"
+        ? "bg-rose-500 text-white"
+        : "bg-zinc-800 text-zinc-100";
+
+      const pressingLabel = ds.pressingSelected
+        ? ([ds.year, ds.country, ds.channels, ds.label].filter(Boolean).join(" • ") || "Selected Pressing")
+        : "Any Pressing (Select ▾)";
+
+      const deal = computeDealBadge(ds.stickerPrice, ds.medianPrice);
+      const dealChipClass = deal
+        ? (deal.tone === "emerald" ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300" : deal.tone === "rose" ? "bg-rose-500/20 border-rose-400/40 text-rose-300" : "bg-zinc-800 border-zinc-700 text-zinc-200")
+        : "bg-zinc-900 border-zinc-700 text-amber-300";
+
+      return `
+        <div id="decision-screen-modal" role="dialog" aria-modal="true" aria-label="Buy or Pass Decision" class="fixed inset-0 z-50 bg-zinc-950 flex flex-col">
+          <!-- 1. Full-Width Color-Coded Top Banner -->
+          <div id="decision-top-banner" data-banner-status="${banner.status}" class="w-full px-4 py-2.5 flex items-center justify-between gap-2 ${bannerClasses}">
+            <span class="text-xs font-extrabold uppercase tracking-wider truncate">${escapeHtml(banner.label)}</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="decision-overflow-btn" aria-label="More options" class="px-2 py-0.5 rounded-lg bg-black/15 text-xs font-bold">•••</button>
+              <button type="button" id="close-decision-screen-btn" aria-label="Close" class="px-2 py-0.5 rounded-lg bg-black/15 text-xs font-bold">✕</button>
+            </div>
+          </div>
+          ${banner.friendPill ? `
+            <div id="decision-friend-wantlist-pill" class="px-4 py-1.5 bg-indigo-500/20 border-b border-indigo-400/30 text-[11px] font-semibold text-indigo-200">
+              ${escapeHtml(banner.friendPill)}
+            </div>
+          ` : ""}
+          ${ds.overflowOpen ? `
+            <div id="decision-overflow-menu" class="mx-4 mt-2 p-2 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-2 text-xs">
+              <button type="button" id="decision-add-photos-btn" class="px-3 py-1.5 rounded-lg bg-amber-400/15 text-amber-300 font-semibold">Add Photos</button>
+              ${ds.albumId ? `<button type="button" id="decision-open-story-btn" class="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 font-semibold">Full Story</button>` : ""}
+            </div>
+          ` : ""}
+
+          <div class="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            <!-- 2. Header: Compact Thumbnail, Artist/Title & Tappable Pressing Pill -->
+            <div class="flex items-start gap-3">
+              <img src="${ds.cover || VINYL_FALLBACK_SVG}" alt="${escapeHtml(ds.title)}" class="w-16 h-16 rounded-xl object-cover bg-zinc-800 shrink-0 ring-1 ring-zinc-700" />
+              <div class="min-w-0 flex-1">
+                <h2 class="text-base font-bold text-white leading-tight truncate">${escapeHtml(ds.title)}</h2>
+                <p class="text-xs text-zinc-400 truncate mt-0.5">${escapeHtml(ds.artist)}</p>
+                ${ds.inputSource === "listen" && ds.matchedTrack ? `<p class="text-[11px] text-amber-300 mt-0.5 truncate">Heard: ${escapeHtml(ds.matchedTrack)}</p>` : ""}
+                <button type="button" id="decision-pressing-pill-btn" class="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-100 hover:border-amber-400 transition max-w-full truncate">
+                  <span>${escapeHtml(pressingLabel)}${ds.pressingSelected ? " ▾" : ""}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. Price Strip: Discogs Low / Median / High + Tappable + Sticker $ Chip -->
+            <div id="decision-price-strip" class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2.5">
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div>
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Low</p>
+                  <p class="text-sm font-bold text-zinc-200">${ds.lowPrice ? "$" + ds.lowPrice.toFixed(0) : "—"}</p>
+                </div>
+                <div class="border-x border-zinc-800">
+                  <p class="text-[10px] uppercase tracking-wider text-amber-400 font-semibold">Median</p>
+                  <p class="text-sm font-extrabold text-white">${ds.medianPrice ? "$" + ds.medianPrice.toFixed(0) : "—"}</p>
+                </div>
+                <div>
+                  <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">High</p>
+                  <p class="text-sm font-bold text-zinc-200">${ds.highPrice ? "$" + ds.highPrice.toFixed(0) : "—"}</p>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                ${ds.editingSticker ? `
+                  <div class="flex items-center gap-1.5 flex-1">
+                    <input id="decision-sticker-input" type="number" inputmode="decimal" min="0" step="1" value="${ds.stickerPrice != null ? ds.stickerPrice : ''}" placeholder="Sticker $" class="w-24 px-2.5 py-1 rounded-lg bg-zinc-950 border border-amber-400 text-xs text-white" />
+                    <button type="button" id="decision-sticker-save-btn" class="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 text-xs font-bold">Set</button>
+                  </div>
+                ` : `
+                  <button type="button" id="decision-sticker-toggle-btn" class="px-2.5 py-1 rounded-full border text-xs font-bold transition ${dealChipClass}">
+                    ${ds.stickerPrice != null ? `Sticker $${Number(ds.stickerPrice).toFixed(0)}` : "+ Sticker $"}
+                  </button>
+                `}
+                ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+$' : '-$'}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">Tap to compare vs. Median</span>`}
+              </div>
+            </div>
+
+            <!-- 4. Quick Spec Row -->
+            <div id="decision-quick-spec-row" class="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800/80 text-[11px]">
+              <div class="min-w-0">
+                <p class="text-[9.5px] uppercase text-zinc-500 font-semibold">Cat #</p>
+                <p class="font-mono text-zinc-200 truncate">${escapeHtml(ds.catno || "—")}</p>
+              </div>
+              <div class="min-w-0">
+                <p class="text-[9.5px] uppercase text-zinc-500 font-semibold">Label</p>
+                <p class="text-zinc-200 truncate">${escapeHtml(ds.label || "—")}</p>
+              </div>
+              <div class="min-w-0">
+                <p class="text-[9.5px] uppercase text-zinc-500 font-semibold">Runout</p>
+                <p class="font-mono text-zinc-200 truncate">${escapeHtml(ds.runoutSnippet || "—")}</p>
+              </div>
+            </div>
+
+            <!-- Below the Fold: Tracklist & Discogs Notes -->
+            ${ds.tracks.length ? `
+              <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
+                <h3 class="text-[11px] uppercase tracking-wider font-bold text-zinc-400">Tracklist</h3>
+                <div class="space-y-1">
+                  ${ds.tracks.slice(0, 12).map(tr => `
+                    <div class="flex items-center justify-between text-xs text-zinc-300">
+                      <span class="truncate"><span class="font-mono text-zinc-500 mr-1.5">${escapeHtml(tr.side || "")}</span>${escapeHtml(tr.title || "")}</span>
+                      <span class="text-zinc-500 font-mono text-[11px] shrink-0">${escapeHtml(tr.length || "")}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
+            ${ds.notes ? `
+              <div class="pt-2 border-t border-zinc-800/80">
+                <h3 class="text-[11px] uppercase tracking-wider font-bold text-zinc-400 mb-1">Discogs Notes</h3>
+                <p class="text-xs text-zinc-400 leading-relaxed">${escapeHtml(ds.notes)}</p>
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- 5. Sticky Bottom Bar (Thumb Zone): Pass | Hold | Want | Bought -->
+          <div id="decision-sticky-bar" class="px-3 py-3 bg-zinc-950 border-t border-zinc-800 grid grid-cols-4 gap-2">
+            <button type="button" data-decision-action="passed" class="py-3 rounded-xl bg-zinc-900 hover:bg-rose-500/20 border border-zinc-700 text-zinc-200 font-bold text-xs transition">Pass</button>
+            <button type="button" data-decision-action="held" class="py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-white font-bold text-xs transition">Hold</button>
+            <button type="button" data-decision-action="want" class="py-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-bold text-xs transition">Want</button>
+            <button type="button" data-decision-action="bought" class="py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs transition">Bought</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Diff-Only Pressing Disambiguation Sheet UI
+    // -------------------------------------------------------------------------
+    function openPressingDisambiguationSheet({ masterId = "", candidates = [] } = {}) {
+      state.pressingSheet = {
+        open: true,
+        masterId: String(masterId || (state.decisionScreen && state.decisionScreen.masterId) || ""),
+        allCandidates: Array.isArray(candidates) ? candidates.slice() : [],
+        query: "",
+        activeFilters: {},
+        loading: false
+      };
+      render();
+      return state.pressingSheet;
+    }
+
+    function closePressingDisambiguationSheet() {
+      if (state.pressingSheet) state.pressingSheet.open = false;
+      render();
+    }
+
+    function selectPressingCandidate(releaseId) {
+      const ps = state.pressingSheet;
+      if (!ps) return null;
+      const picked = ps.allCandidates.find(c => String(c.releaseId || c.id) === String(releaseId));
+      if (picked && state.decisionScreen) {
+        state.decisionScreen.releaseId = String(picked.releaseId || picked.id);
+        state.decisionScreen.year = picked.year || state.decisionScreen.year;
+        state.decisionScreen.country = picked.country || state.decisionScreen.country;
+        state.decisionScreen.channels = picked.channels || state.decisionScreen.channels;
+        state.decisionScreen.label = picked.label || state.decisionScreen.label;
+        state.decisionScreen.catno = picked.catno || state.decisionScreen.catno;
+        if (picked.medianPrice != null) state.decisionScreen.medianPrice = picked.medianPrice;
+        if (Array.isArray(picked.runouts) && picked.runouts[0]) state.decisionScreen.runoutSnippet = picked.runouts[0];
+        state.decisionScreen.pressingSelected = true;
+      }
+      ps.open = false;
+      render();
+      return picked || null;
+    }
+
+    function renderPressingDisambiguationSheetHtml() {
+      const ps = state.pressingSheet;
+      if (!ps || !ps.open) return "";
+      const filtered = PressingDisambiguator.filterCandidates(ps.allCandidates, {
+        query: ps.query,
+        activeFilters: ps.activeFilters
+      });
+      const facets = PressingDisambiguator.computeDynamicFacets(filtered, ps.activeFilters);
+      const cards = PressingDisambiguator.computeDiffCards(filtered);
+
+      return `
+        <div id="pressing-disambiguation-sheet" role="dialog" aria-modal="true" aria-label="Select Pressing" class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end justify-center">
+          <div class="w-full max-w-md max-h-[85vh] bg-zinc-950 border-t border-zinc-800 rounded-t-3xl flex flex-col overflow-hidden">
+            <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <span class="text-sm font-bold text-white">Select Pressing (${cards.length})</span>
+              <button type="button" id="close-pressing-sheet-btn" class="text-xs font-semibold text-zinc-400">Done</button>
+            </div>
+            <div class="p-3 border-b border-zinc-800/80 space-y-2.5">
+              <input id="pressing-matrix-filter-input" type="text" value="${escapeHtml(ps.query || "")}" placeholder="Matrix / Runout or Cat # (e.g. RVG, BLP 1577)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500" />
+              ${facets.length ? `
+                <div id="pressing-facet-chips" class="flex flex-wrap gap-1.5">
+                  ${facets.map(f => f.options.slice(0, 4).map(opt => `
+                    <button type="button" data-facet-key="${escapeHtml(f.key)}" data-facet-val="${escapeHtml(opt.value)}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${opt.active ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-900 text-zinc-200 border-zinc-700'}">
+                      ${escapeHtml(opt.value)} (${opt.count})
+                    </button>
+                  `).join("")).join("")}
+                </div>
+              ` : ""}
+            </div>
+            <div class="flex-1 overflow-y-auto p-3 space-y-2">
+              ${cards.map(c => `
+                <button type="button" data-pick-pressing-id="${escapeHtml(c.releaseId || c.id)}" class="w-full text-left p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-amber-400/60 transition flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-white">${escapeHtml(c.anchor)}</p>
+                    ${c.diffTraits.length ? `<p class="text-[11px] text-amber-300 mt-0.5 truncate">${escapeHtml(c.diffTraits.join(" • "))}</p>` : ""}
+                    ${c.distinctiveRunouts.length ? `<p class="text-[10.5px] font-mono text-zinc-400 mt-0.5 truncate">${escapeHtml(c.distinctiveRunouts.slice(0, 2).join(" / "))}</p>` : ""}
+                  </div>
+                  <span class="text-xs font-bold text-zinc-200 shrink-0">${c.medianPrice != null ? "$" + Number(c.medianPrice).toFixed(0) : "—"}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Store Picker Modal (for 📍 Add Store ▾)
+    // -------------------------------------------------------------------------
+    function openStorePickerModal() {
+      state.storePickerOpen = true;
+      render();
+    }
+
+    function closeStorePickerModal() {
+      state.storePickerOpen = false;
+      render();
+    }
+
+    function renderStorePickerModalHtml() {
+      if (!state.storePickerOpen) return "";
+      const loc = StoreLocationResolver.getState();
+      return `
+        <div id="store-picker-modal" role="dialog" aria-modal="true" aria-label="Select Record Store" class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end justify-center">
+          <div class="w-full max-w-md bg-zinc-950 border-t border-zinc-800 rounded-t-3xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-white">📍 Record Store</span>
+              <button type="button" id="close-store-picker-btn" class="text-xs font-semibold text-zinc-400">Close</button>
+            </div>
+            <div class="flex gap-2">
+              <input id="custom-store-name-input" type="text" value="${escapeHtml(state.storeModeName || loc.storeName || "")}" placeholder="Enter store name..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white" />
+              <button type="button" id="save-custom-store-btn" class="px-3.5 py-2 rounded-xl bg-amber-400 text-zinc-950 text-xs font-bold">Save</button>
+            </div>
+            ${loc.nearbyStores.length ? `
+              <div class="space-y-1">
+                <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Nearby Shops</p>
+                ${loc.nearbyStores.slice(0, 4).map(s => `
+                  <button type="button" data-pick-store-name="${escapeHtml(s.name)}" class="w-full text-left px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-200 flex items-center justify-between">
+                    <span>${escapeHtml(s.name)}</span>
+                    <span class="text-zinc-500">${Number.isFinite(s.distanceMeters) ? Math.round(s.distanceMeters) + "m" : ""}</span>
+                  </button>
+                `).join("")}
+              </div>
+            ` : ""}
+            ${loc.recentStores.length ? `
+              <div class="space-y-1">
+                <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Recent Stores</p>
+                <div class="flex flex-wrap gap-1.5">
+                  ${loc.recentStores.map(name => `
+                    <button type="button" data-pick-store-name="${escapeHtml(name)}" class="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-xs text-zinc-200">${escapeHtml(name)}</button>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Secondary 4-Stage <CaptureStudio/> Modal (camera -> review <-> crop_editor -> submitting)
+    // -------------------------------------------------------------------------
+    function createCaptureStudioController() {
+      const SLOTS = ["front", "back", "label", "surface", "extra"];
+      const DEFAULT_CORNERS = [
+        { x: 0.08, y: 0.08 },
+        { x: 0.92, y: 0.08 },
+        { x: 0.92, y: 0.92 },
+        { x: 0.08, y: 0.92 }
+      ];
+
+      let studio = {
+        open: false,
+        albumId: "",
+        stage: "camera", // camera | review | crop_editor | submitting
+        activeSlotIndex: 0,
+        editingSlot: null,
+        torchRequested: false,
+        captures: {} // slot -> { dataUrl, corners, glareReduced, quadDetected }
+      };
+
+      function getState() {
+        return {
+          ...studio,
+          activeSlot: SLOTS[studio.activeSlotIndex] || "extra",
+          captures: { ...studio.captures }
+        };
+      }
+
+      function open(albumId = "") {
+        studio = {
+          open: true,
+          albumId: String(albumId || ""),
+          stage: "camera",
+          activeSlotIndex: 0,
+          editingSlot: null,
+          torchRequested: false,
+          captures: {}
+        };
+        return getState();
+      }
+
+      function close() {
+        studio.open = false;
+        studio.torchRequested = false;
+        return getState();
+      }
+
+      function selectSlot(slot) {
+        const idx = SLOTS.indexOf(slot);
+        if (idx === -1) return getState();
+        studio.activeSlotIndex = idx;
+        studio.torchRequested = slot === "surface";
+        return getState();
+      }
+
+      function captureFrame({ dataUrl = "", rgba = null, width = 0, height = 0, corners = null } = {}) {
+        const slot = SLOTS[studio.activeSlotIndex] || "extra";
+        let detectedCorners = Array.isArray(corners) && corners.length === 4 ? corners : null;
+        let quadDetected = false;
+        let glareReduced = false;
+
+        if (!detectedCorners && rgba && width > 0 && height > 0 && typeof detectRecordQuad === "function") {
+          try {
+            const q = detectRecordQuad(rgba, width, height);
+            if (q && q.corners && q.corners.length === 4) {
+              detectedCorners = q.corners;
+              quadDetected = true;
+            }
+          } catch (_) {}
+        }
+        if (rgba && width > 0 && height > 0 && typeof reduceSpecularGlare === "function") {
+          try {
+            reduceSpecularGlare(rgba, width, height);
+            glareReduced = true;
+          } catch (_) {}
+        }
+
+        studio.captures[slot] = {
+          slot,
+          dataUrl: String(dataUrl || ""),
+          corners: detectedCorners || DEFAULT_CORNERS.map(pt => ({ ...pt })),
+          quadDetected,
+          glareReduced
+        };
+
+        // Auto-advance slot
+        if (studio.activeSlotIndex < SLOTS.length - 1) {
+          studio.activeSlotIndex += 1;
+        }
+        studio.torchRequested = SLOTS[studio.activeSlotIndex] === "surface";
+        return getState();
+      }
+
+      function goToReview() {
+        studio.stage = "review";
+        studio.editingSlot = null;
+        studio.torchRequested = false;
+        return getState();
+      }
+
+      function openCropEditor(slot) {
+        if (!studio.captures[slot]) return getState();
+        studio.stage = "crop_editor";
+        studio.editingSlot = slot;
+        return getState();
+      }
+
+      function updateCropCorners(slot, corners) {
+        if (!studio.captures[slot] || !Array.isArray(corners) || corners.length !== 4) return getState();
+        studio.captures[slot] = {
+          ...studio.captures[slot],
+          corners: corners.map(pt => ({ x: Number(pt.x), y: Number(pt.y) }))
+        };
+        studio.stage = "review";
+        studio.editingSlot = null;
+        return getState();
+      }
+
+      function submit() {
+        studio.stage = "submitting";
+        studio.torchRequested = false;
+        const submittedSlots = Object.keys(studio.captures);
+        const result = { albumId: studio.albumId, count: submittedSlots.length, slots: submittedSlots };
+        studio.open = false;
+        return result;
+      }
+
+      return {
+        SLOTS,
+        getState,
+        open,
+        close,
+        selectSlot,
+        captureFrame,
+        goToReview,
+        openCropEditor,
+        updateCropCorners,
+        submit
+      };
+    }
+
+    const CaptureStudioController = createCaptureStudioController();
+
+    function renderCaptureStudioModalHtml() {
+      const cs = CaptureStudioController.getState();
+      if (!cs.open) return "";
+      const capturedCount = Object.keys(cs.captures).length;
+      return `
+        <div id="capture-studio-modal" role="dialog" aria-modal="true" aria-label="Capture Studio" data-studio-stage="${cs.stage}" class="fixed inset-0 z-[65] bg-zinc-950 flex flex-col">
+          <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+            <span class="text-sm font-bold text-white">Capture Studio • ${escapeHtml(cs.stage)}</span>
+            <button type="button" id="close-capture-studio-btn" class="text-xs font-semibold text-zinc-400">Close</button>
+          </div>
+          <div class="px-4 py-2 border-b border-zinc-800/80 flex items-center gap-1.5 overflow-x-auto">
+            ${CaptureStudioController.SLOTS.map(slot => `
+              <button type="button" data-studio-slot="${slot}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${cs.activeSlot === slot ? 'bg-amber-400 text-zinc-950 border-amber-400' : (cs.captures[slot] ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' : 'bg-zinc-900 text-zinc-400 border-zinc-700')}">
+                ${slot}${cs.captures[slot] ? " ✓" : ""}
+              </button>
+            `).join("")}
+          </div>
+          <div class="flex-1 p-4 flex flex-col justify-between">
+            ${cs.stage === "camera" ? `
+              <div class="flex-1 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col items-center justify-center text-center p-6 space-y-2">
+                <p class="text-sm font-bold text-white uppercase tracking-wider">Slot: ${escapeHtml(cs.activeSlot)}</p>
+                <p class="text-xs text-zinc-400">${cs.torchRequested ? "Auto-torch enabled for surface inspection" : "Passive live edge detection ready"}</p>
+              </div>
+              <div class="pt-4 flex items-center justify-between gap-2">
+                <button type="button" id="studio-capture-btn" class="flex-1 py-3 rounded-xl bg-amber-400 text-zinc-950 font-bold text-xs">Capture ${escapeHtml(cs.activeSlot)}</button>
+                ${capturedCount > 0 ? `<button type="button" id="studio-review-btn" class="px-4 py-3 rounded-xl bg-zinc-800 text-white font-bold text-xs">Review (${capturedCount})</button>` : ""}
+              </div>
+            ` : cs.stage === "review" ? `
+              <div class="space-y-2 flex-1 overflow-y-auto">
+                ${Object.values(cs.captures).map(cap => `
+                  <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between">
+                    <span class="text-xs font-bold text-white uppercase">${escapeHtml(cap.slot)}</span>
+                    <button type="button" data-studio-crop-slot="${escapeHtml(cap.slot)}" class="px-2.5 py-1 rounded-lg bg-zinc-800 text-amber-300 text-xs font-semibold">Edit 4-Corner Crop</button>
+                  </div>
+                `).join("")}
+              </div>
+              <button type="button" id="studio-submit-btn" class="mt-4 w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs">Save ${capturedCount} Photo${capturedCount === 1 ? "" : "s"}</button>
+            ` : `
+              <div class="flex-1 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col items-center justify-center p-6 text-center space-y-2">
+                <p class="text-sm font-bold text-white">4-Corner Crop Editor (${escapeHtml(cs.editingSlot || "")})</p>
+                <p class="text-xs text-zinc-400">Non-destructive corner handles ready.</p>
+                <button type="button" id="studio-crop-done-btn" class="mt-3 px-4 py-2 rounded-xl bg-amber-400 text-zinc-950 font-bold text-xs">Apply Crop</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
     function render() {
       applyTheme();
       const viewport = document.getElementById("app-viewport");
@@ -28989,7 +30243,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
+      viewport.innerHTML = viewHtml + renderDecisionScreenHtml() + renderPressingDisambiguationSheetHtml() + renderStorePickerModalHtml() + renderCaptureStudioModalHtml() + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);
@@ -29037,6 +30291,118 @@
         });
       }
       ListToolbarController.syncSelectionChrome();
+
+      // Phase 3 bindings: Thumb Camera|Listen toggle, Decision Screen, Pressing Sheet, Activity Cart, CaptureStudio
+      document.querySelectorAll("[data-thumb-scan-mode]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.scanMode = btn.dataset.thumbScanMode === "sound" ? "sound" : "cover";
+          render();
+        });
+      });
+      const actStoreBtn = document.getElementById("activity-store-pill-btn");
+      if (actStoreBtn) actStoreBtn.addEventListener("click", () => openStorePickerModal());
+      const closeStoreBtn = document.getElementById("close-store-picker-btn");
+      if (closeStoreBtn) closeStoreBtn.addEventListener("click", () => closeStorePickerModal());
+      const saveCustomStoreBtn = document.getElementById("save-custom-store-btn");
+      if (saveCustomStoreBtn) {
+        saveCustomStoreBtn.addEventListener("click", () => {
+          const inp = document.getElementById("custom-store-name-input");
+          const val = inp ? inp.value.trim() : "";
+          StoreLocationResolver.selectStoreManually(val);
+          state.storeModeName = val;
+          closeStorePickerModal();
+        });
+      }
+      document.querySelectorAll("[data-pick-store-name]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.pickStoreName || "";
+          StoreLocationResolver.selectStoreManually(val);
+          state.storeModeName = val;
+          closeStorePickerModal();
+        });
+      });
+      document.querySelectorAll("[data-in-hand-putback]").forEach(btn => {
+        btn.addEventListener("click", () => putBackInHandItem(btn.dataset.inHandPutback));
+      });
+      const checkoutBtn = document.getElementById("in-hand-checkout-btn");
+      if (checkoutBtn) checkoutBtn.addEventListener("click", () => checkoutInHandCart());
+      document.querySelectorAll("[data-open-decision-item]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const it = EndgrooveLocalDB.getByKey("store_session_items", btn.dataset.openDecisionItem);
+          if (it) openDecisionScreen(it, { inputSource: it.input_source || "camera", stickerPrice: it.sticker_price, logView: false });
+        });
+      });
+      document.querySelectorAll("[data-open-decision-log]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const entry = EndgrooveLocalDB.getByKey("bin_log", btn.dataset.openDecisionLog);
+          if (entry) openDecisionScreen(entry, { inputSource: entry.input_source || "camera", matchedTrack: entry.matched_track || "", stickerPrice: entry.sticker_price, logView: false });
+        });
+      });
+      const closeDecBtn = document.getElementById("close-decision-screen-btn");
+      if (closeDecBtn) closeDecBtn.addEventListener("click", () => closeDecisionScreen());
+      const decOverflowBtn = document.getElementById("decision-overflow-btn");
+      if (decOverflowBtn) decOverflowBtn.addEventListener("click", () => { if (state.decisionScreen) { state.decisionScreen.overflowOpen = !state.decisionScreen.overflowOpen; render(); } });
+      const decAddPhotosBtn = document.getElementById("decision-add-photos-btn");
+      if (decAddPhotosBtn) decAddPhotosBtn.addEventListener("click", () => { CaptureStudioController.open(state.decisionScreen ? state.decisionScreen.albumId : ""); render(); });
+      const decStickerToggle = document.getElementById("decision-sticker-toggle-btn");
+      if (decStickerToggle) decStickerToggle.addEventListener("click", () => { if (state.decisionScreen) { state.decisionScreen.editingSticker = true; render(); } });
+      const decStickerSave = document.getElementById("decision-sticker-save-btn");
+      if (decStickerSave) {
+        decStickerSave.addEventListener("click", () => {
+          const inp = document.getElementById("decision-sticker-input");
+          updateDecisionStickerPrice(inp ? inp.value : "");
+        });
+      }
+      const decPressingPill = document.getElementById("decision-pressing-pill-btn");
+      if (decPressingPill) decPressingPill.addEventListener("click", () => openPressingDisambiguationSheet({ masterId: state.decisionScreen ? state.decisionScreen.masterId : "" }));
+      document.querySelectorAll("[data-decision-action]").forEach(btn => {
+        btn.addEventListener("click", () => handleDecisionAction(btn.dataset.decisionAction));
+      });
+      const closePsBtn = document.getElementById("close-pressing-sheet-btn");
+      if (closePsBtn) closePsBtn.addEventListener("click", () => closePressingDisambiguationSheet());
+      const psInput = document.getElementById("pressing-matrix-filter-input");
+      if (psInput) {
+        psInput.addEventListener("input", (e) => {
+          if (state.pressingSheet) { state.pressingSheet.query = e.target.value; render(); }
+        });
+      }
+      document.querySelectorAll("[data-facet-key]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (!state.pressingSheet) return;
+          const k = btn.dataset.facetKey;
+          const v = btn.dataset.facetVal;
+          if (state.pressingSheet.activeFilters[k] === v) delete state.pressingSheet.activeFilters[k];
+          else state.pressingSheet.activeFilters[k] = v;
+          render();
+        });
+      });
+      document.querySelectorAll("[data-pick-pressing-id]").forEach(btn => {
+        btn.addEventListener("click", () => selectPressingCandidate(btn.dataset.pickPressingId));
+      });
+      const closeCsBtn = document.getElementById("close-capture-studio-btn");
+      if (closeCsBtn) closeCsBtn.addEventListener("click", () => { CaptureStudioController.close(); render(); });
+      document.querySelectorAll("[data-studio-slot]").forEach(btn => {
+        btn.addEventListener("click", () => { CaptureStudioController.selectSlot(btn.dataset.studioSlot); render(); });
+      });
+      const csCapBtn = document.getElementById("studio-capture-btn");
+      if (csCapBtn) csCapBtn.addEventListener("click", () => { CaptureStudioController.captureFrame({}); render(); });
+      const csRevBtn = document.getElementById("studio-review-btn");
+      if (csRevBtn) csRevBtn.addEventListener("click", () => { CaptureStudioController.goToReview(); render(); });
+      document.querySelectorAll("[data-studio-crop-slot]").forEach(btn => {
+        btn.addEventListener("click", () => { CaptureStudioController.openCropEditor(btn.dataset.studioCropSlot); render(); });
+      });
+      const csCropDone = document.getElementById("studio-crop-done-btn");
+      if (csCropDone) {
+        csCropDone.addEventListener("click", () => {
+          const st = CaptureStudioController.getState();
+          if (st.editingSlot && st.captures[st.editingSlot]) {
+            CaptureStudioController.updateCropCorners(st.editingSlot, st.captures[st.editingSlot].corners);
+            render();
+          }
+        });
+      }
+      const csSubBtn = document.getElementById("studio-submit-btn");
+      if (csSubBtn) csSubBtn.addEventListener("click", () => { CaptureStudioController.submit(); render(); });
 
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();

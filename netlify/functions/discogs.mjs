@@ -919,6 +919,99 @@ export async function handleDiscogsRequest(req, options = {}) {
       return Response.json({ ...relPayload, cached: false });
     }
 
+    if (action === "master_versions") {
+      const masterId = String(body.masterId || body.master_id || "").trim();
+      if (!masterId) {
+        return Response.json({ error: "Missing masterId" }, { status: 400 });
+      }
+      const forceRefresh = Boolean(body.forceRefresh);
+      const formatFilter = String(body.format || "Vinyl").trim() || "Vinyl";
+      const page = Math.max(1, Number(body.page) || 1);
+      const perPage = Math.min(100, Math.max(1, Number(body.perPage || body.per_page) || 100));
+      const mvCacheKey = `discogs:master_versions:v1:${masterId}:${normalizeCacheToken(formatFilter)}:p${page}`;
+      const cacheStore = await openSharedCacheStore(req.url, options.cacheStore || null);
+      if (!forceRefresh) {
+        const hit = await readCacheEntry(cacheStore, mvCacheKey, { useMemoryL1: !options.cacheStore });
+        if (hit.hit && hit.value && hit.value.ok) {
+          return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+        }
+      }
+      const mvHeaders = { ...headers };
+      if (!mvHeaders["Authorization"]) {
+        const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
+        const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
+        if (ck && cs) mvHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
+      }
+      const url = `https://api.discogs.com/masters/${encodeURIComponent(masterId)}/versions?format=${encodeURIComponent(formatFilter)}&per_page=${perPage}&page=${page}`;
+      const res = await fetch(url, { headers: mvHeaders });
+      const rateLimit = extractDiscogsRateLimit(res);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return Response.json(
+          { error: data.message || `Discogs master versions lookup failed (${res.status})`, rateLimit },
+          { status: res.status }
+        );
+      }
+      const rawVersions = Array.isArray(data.versions) ? data.versions : [];
+      const versions = rawVersions.map((v) => {
+        const fmt = String(v.format || "");
+        const majorFormats = Array.isArray(v.major_formats) ? v.major_formats : [];
+        const yearStr = v.released ? String(v.released).slice(0, 4) : "";
+        const yearNum = /^\d{4}$/.test(yearStr) ? Number(yearStr) : null;
+        const decade = yearNum ? `${Math.floor(yearNum / 10) * 10}s` : "";
+        const fmtLower = fmt.toLowerCase();
+        const channels = fmtLower.includes("mono")
+          ? "Mono"
+          : fmtLower.includes("stereo")
+          ? "Stereo"
+          : fmtLower.includes("quad")
+          ? "Quad"
+          : "";
+        const pressingType = fmtLower.includes("reissue") || fmtLower.includes("repress")
+          ? "Reissue"
+          : fmtLower.includes("promo")
+          ? "Promo"
+          : fmtLower.includes("club")
+          ? "Club"
+          : fmtLower.includes("180g") || fmtLower.includes("180 g")
+          ? "180g"
+          : fmtLower.includes("limited")
+          ? "Limited"
+          : "Original / Standard";
+        return {
+          id: String(v.id || ""),
+          releaseId: String(v.id || ""),
+          masterId,
+          title: String(v.title || ""),
+          year: yearStr,
+          decade,
+          country: String(v.country || "").trim(),
+          label: String(v.label || "").trim(),
+          catno: String(v.catno && v.catno !== "none" ? v.catno : "").trim(),
+          format: fmt,
+          majorFormats,
+          channels,
+          pressingType,
+          thumb: v.thumb && !String(v.thumb).includes("spacer.gif") ? String(v.thumb) : "",
+          stats: v.stats || null,
+          hydrated: false,
+          runouts: [],
+          notes: "",
+          medianPrice: null
+        };
+      });
+      const payload = {
+        ok: true,
+        masterId,
+        format: formatFilter,
+        pagination: data.pagination || { page, pages: 1, items: versions.length },
+        versions,
+        rateLimit
+      };
+      await writeCacheEntry(cacheStore, mvCacheKey, payload, { ttlMs: CACHE_TTL_MS.DISCOGS_RELEASE, useMemoryL1: !options.cacheStore });
+      return Response.json({ ...payload, cached: false });
+    }
+
     return Response.json({ error: "Unknown action" }, { status: 400 });
   } catch (err) {
     return Response.json({ error: err.message || "Discogs proxy error" }, { status: 502 });
