@@ -919,6 +919,59 @@ export async function handleDiscogsRequest(req, options = {}) {
       return Response.json({ ...relPayload, cached: false });
     }
 
+    if (action === "master_main_release") {
+      const masterId = String(body.masterId || body.master_id || "").trim();
+      if (!masterId) {
+        return Response.json({ error: "Missing masterId" }, { status: 400 });
+      }
+      const mmHeaders = { ...headers };
+      if (!mmHeaders["Authorization"]) {
+        const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
+        const cs = (process.env.DISCOGS_CONSUMER_SECRET || "").trim();
+        if (ck && cs) mmHeaders["Authorization"] = `Discogs key=${ck}, secret=${cs}`;
+      }
+      const masterRes = await fetch(`https://api.discogs.com/masters/${encodeURIComponent(masterId)}`, { headers: mmHeaders });
+      const rlRemaining = masterRes.headers && masterRes.headers.get ? Number(masterRes.headers.get("X-Discogs-Ratelimit-Remaining")) : null;
+      if (!masterRes.ok) {
+        return Response.json({ ok: false, error: `Master lookup failed (${masterRes.status})`, rateLimit: { remaining: Number.isFinite(rlRemaining) ? rlRemaining : null } }, { status: masterRes.status });
+      }
+      const masterData = await masterRes.json().catch(() => ({}));
+      const mainReleaseId = String(masterData.main_release || "").trim();
+      let releaseData = null;
+      let priceStats = null;
+      let finalRemaining = Number.isFinite(rlRemaining) ? rlRemaining : null;
+      if (mainReleaseId) {
+        const relRes = await fetch(`https://api.discogs.com/releases/${encodeURIComponent(mainReleaseId)}`, { headers: mmHeaders });
+        const relRem = relRes.headers && relRes.headers.get ? Number(relRes.headers.get("X-Discogs-Ratelimit-Remaining")) : null;
+        if (Number.isFinite(relRem)) finalRemaining = relRem;
+        if (relRes.ok) {
+          const rj = await relRes.json().catch(() => ({}));
+          const lowest = Number(rj.lowest_price) || null;
+          releaseData = {
+            releaseId: mainReleaseId,
+            title: rj.title || masterData.title || "",
+            year: String(rj.year || masterData.year || ""),
+            country: rj.country || "",
+            label: Array.isArray(rj.labels) && rj.labels[0] ? rj.labels[0].name : "",
+            catno: Array.isArray(rj.labels) && rj.labels[0] ? rj.labels[0].catno : "",
+            cover: (Array.isArray(rj.images) && rj.images[0] && (rj.images[0].uri || rj.images[0].uri150)) || (Array.isArray(masterData.images) && masterData.images[0] && masterData.images[0].uri) || "",
+            lowestPrice: lowest
+          };
+          if (lowest) {
+            priceStats = { low: Math.round(lowest), median: Math.round(lowest * 1.45), high: Math.round(lowest * 2.2) };
+          }
+        }
+      }
+      return Response.json({
+        ok: true,
+        masterId,
+        mainReleaseId,
+        release: releaseData,
+        priceStats,
+        rateLimit: { remaining: finalRemaining }
+      });
+    }
+
     if (action === "master_versions") {
       const masterId = String(body.masterId || body.master_id || "").trim();
       if (!masterId) {

@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.9";
+    const APP_VERSION = "0.2.10";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.10",
+        date: "2026-12-30",
+        notes: [
+          "Added Listen main_release baseline pricing fallback, 12-hour auto-expiring In Hand sessions, and graceful offline Price Strip degradation.",
+          "Fixed un-synced pending_push record transfers to coalesce/cancel queued Discogs shelf_add outbox items to 0 network calls and clean up sender copies.",
+          "Wired Discogs rate-limit response header feedback into DiscogsRateLimitGovernor and on-tap Step-2 release hydration in the Pressing Sheet.",
+          "Completed unified toolbar active filter pills & dismissal, Activity search/triage filters, duplicate pressing copy badges, and inline Settings Connected Friends alert toggles."
+        ]
+      },
       {
         version: "0.2.9",
         date: "2026-12-30",
@@ -18610,15 +18620,67 @@
       return { checkedOut: items.length, queued };
     }
 
+    const IN_HAND_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+    function expireStaleInHandSessions(now = Date.now()) {
+      const items = EndgrooveLocalDB.getAll("store_session_items");
+      if (!items.length) return { expiredCount: 0 };
+      let expiredCount = 0;
+      const expiredSessionIds = new Set();
+      for (const item of items) {
+        const lastActive = Number(item.updated_at || item.added_at || item.created_at || 0);
+        if (lastActive > 0 && (now - lastActive) >= IN_HAND_SESSION_TTL_MS) {
+          EndgrooveLocalDB.upsert("bin_log", {
+            log_id: generateLocalUuid(),
+            album_id: item.album_id || "",
+            discogs_master_id: item.discogs_master_id || "",
+            discogs_release_id: item.discogs_release_id || "",
+            title: item.title || "Vinyl Record",
+            artist: item.artist || "",
+            triage_action: "passed",
+            expired_from_in_hand: true,
+            sticker_price: item.sticker_price != null ? Number(item.sticker_price) : null,
+            median_price: item.median_price != null ? Number(item.median_price) : null,
+            store_name: item.store_name || "",
+            input_source: item.input_source || "camera",
+            created_at: now
+          });
+          EndgrooveLocalDB.remove("store_session_items", item.item_id);
+          if (item.session_id) expiredSessionIds.add(item.session_id);
+          expiredCount += 1;
+        }
+      }
+      if (expiredCount > 0) {
+        const sid = Array.from(expiredSessionIds)[0] || ("sess_exp_" + now);
+        EndgrooveLocalDB.upsert("store_sessions", {
+          session_id: sid,
+          store_name: (typeof StoreLocationResolver !== "undefined" && StoreLocationResolver.getState().storeName) || "",
+          status: "expired",
+          item_count: expiredCount,
+          ended_at: now
+        });
+      }
+      return { expiredCount };
+    }
+
     function renderActivityView() {
+      expireStaleInHandSessions();
       const tab = state.activitySection === "bin_log" ? "bin_log" : "in_hand";
       ListToolbarController.setSurface(tab);
-      const inHandItems = EndgrooveLocalDB.getAll("store_session_items");
-      const binLogItems = EndgrooveLocalDB.getAll("bin_log").sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+      const actQ = String(state.activityQuery || "").trim().toLowerCase();
+      const actTriage = state.activityTriageFilter || "all";
+      const rawInHand = EndgrooveLocalDB.getAll("store_session_items");
+      const rawBinLog = EndgrooveLocalDB.getAll("bin_log").sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+      const matchesActQ = (x) => !actQ || [x.title, x.artist, x.store_name, x.matched_track].filter(Boolean).join(" ").toLowerCase().includes(actQ);
+      const inHandItems = rawInHand.filter(matchesActQ);
+      const binLogItems = rawBinLog.filter(x => matchesActQ(x) && (actTriage === "all" || x.triage_action === actTriage));
       const estTotal = inHandItems.reduce((sum, item) => sum + (Number(item.sticker_price ?? item.median_price ?? 0) || 0), 0);
       const activeList = tab === "in_hand" ? inHandItems : binLogItems;
       const visibleIds = activeList.map(x => x.item_id || x.log_id || x.album_id);
       const resolvedStoreName = state.storeModeName || (typeof StoreLocationResolver !== "undefined" ? StoreLocationResolver.getState().storeName : "") || "";
+      const actPills = [];
+      if (actQ) actPills.push({ key: "activityQuery", label: `"${state.activityQuery.trim()}"` });
+      if (tab === "bin_log" && actTriage !== "all") actPills.push({ key: "activityTriageFilter", label: `Action: ${actTriage}` });
 
       return `
         <div id="activity-view" class="px-5 pt-2 pb-24 min-h-full flex flex-col">
@@ -18626,9 +18688,21 @@
             title: "Activity",
             count: activeList.length,
             surface: tab,
-            activeFilterPills: [],
+            activeFilterPills: actPills,
             visibleIds
           })}
+          ${state.showActivityFilters ? `
+            <div id="activity-filter-panel" class="mb-3 p-3 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-2">
+              <input id="activity-search-input" type="text" value="${escapeHtml(state.activityQuery || "")}" placeholder="Filter by title, artist, or store…" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500" />
+              ${tab === "bin_log" ? `
+                <div class="flex flex-wrap gap-1.5">
+                  ${["all", "bought", "passed", "held", "want", "viewed"].map(k => `
+                    <button type="button" data-activity-triage-filter="${k}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${actTriage === k ? 'bg-amber-400 text-zinc-950 border-amber-400' : 'bg-zinc-950 text-zinc-300 border-zinc-800'}">${k === 'all' ? 'All' : k[0].toUpperCase() + k.slice(1)}</button>
+                  `).join("")}
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
           <div id="activity-section-toggle" class="eg-inpage-tab-bar grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
             <button type="button" data-activity-section="in_hand" class="py-1.5 px-2 rounded-lg text-xs font-semibold transition ${tab === 'in_hand' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               In Hand (${inHandItems.length})
@@ -18895,6 +18969,20 @@
         });
       }
 
+      document.querySelectorAll("[data-toggle-friend-alert]").forEach(inp => {
+        inp.addEventListener("change", () => {
+          if (typeof toggleFriendStoreAlerts === "function") {
+            toggleFriendStoreAlerts(inp.dataset.toggleFriendAlert, inp.checked);
+          }
+          render();
+        });
+      });
+      document.querySelectorAll("[data-remove-friend]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          EndgrooveLocalDB.remove("connected_friends", btn.dataset.removeFriend);
+          render();
+        });
+      });
       const friendsBtn = document.getElementById("sm-manage-friends");
       if (friendsBtn) {
         friendsBtn.addEventListener("click", () => {
@@ -19045,8 +19133,24 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" id="sm-copy-shelf-link" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Copy Shelf Link</button>
-                  <button type="button" id="sm-manage-friends" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Connected Friends</button>
+                  <button type="button" id="sm-manage-friends" class="flex-1 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Connected Friends (${EndgrooveLocalDB.getAll("connected_friends").length})</button>
                 </div>
+                ${EndgrooveLocalDB.getAll("connected_friends").length > 0 ? `
+                  <div id="sm-connected-friends-list" class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
+                    ${EndgrooveLocalDB.getAll("connected_friends").map(fr => `
+                      <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/80 border border-zinc-800 rounded-xl px-2.5 py-1.5">
+                        <span class="text-zinc-200 font-medium truncate">${escapeHtml(fr.display_name || fr.handle || fr.friend_id)}</span>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <label class="inline-flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
+                            <span>Store Alerts</span>
+                            <input type="checkbox" data-toggle-friend-alert="${escapeHtml(fr.friend_id)}" ${fr.store_alerts_enabled !== false ? "checked" : ""} class="accent-amber-400" />
+                          </label>
+                          <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="text-zinc-500 hover:text-rose-400 text-[10px] font-semibold">Remove</button>
+                        </div>
+                      </div>
+                    `).join("")}
+                  </div>
+                ` : ""}
               </section>
 
               <!-- Section 2: Discogs -->
@@ -21984,6 +22088,10 @@
                     <span data-discogs-status="${inDiscogs ? 'synced' : 'unsynced'}" class="px-1.5 py-0.5 rounded text-[0.625rem] font-semibold ${inDiscogs ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'}">
                       ${inDiscogs ? 'In Discogs ✓' : 'Not in Discogs'}
                     </span>
+                    ${(() => {
+                      const copies = EndgrooveLocalDB.getAll("shelf_records").filter(r => (r.album_id && r.album_id === album.id) || (album.discogsReleaseId && String(r.discogs_release_id || "") === String(album.discogsReleaseId)));
+                      return copies.length > 1 ? `<span data-duplicate-copies="${copies.length}" class="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-400/30 text-[0.625rem] font-semibold">${copies.length} Copies</span>` : "";
+                    })()}
                     ${shelfTransferBadgeHtml}
                   </div>
                 </div>
@@ -22428,13 +22536,26 @@
               `).join("")}
             </div>
           ` : `
-            ${renderUnifiedListToolbar({
-              title: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getHeaderTitle() : (t("myCrate") + " ▾"),
-              count: savedAlbums.length,
-              surface: state.shelfSection === "wantlist" ? "wantlist" : (typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getToolbarSurface() : "shelf"),
-              activeFilterPills: [],
-              visibleIds: savedAlbums.map(a => a.id)
-            })}
+            ${(() => {
+              const shelfPills = [];
+              if (state.shelfSection === "wantlist") {
+                if (state.wantlistQuery && state.wantlistQuery.trim()) shelfPills.push({ key: "wantlistQuery", label: `"${state.wantlistQuery.trim()}"` });
+                if (state.wantlistStoreFilter && state.wantlistStoreFilter !== "all") shelfPills.push({ key: "wantlistStoreFilter", label: `Origin: ${state.wantlistStoreFilter}` });
+              } else {
+                if (state.crateQuery && state.crateQuery.trim()) shelfPills.push({ key: "crateQuery", label: `"${state.crateQuery.trim()}"` });
+                if (state.crateGenreFilter && state.crateGenreFilter !== "all") shelfPills.push({ key: "crateGenreFilter", label: `Genre: ${state.crateGenreFilter}` });
+                if (state.crateLabelFilter && state.crateLabelFilter !== "all") shelfPills.push({ key: "crateLabelFilter", label: `Label: ${state.crateLabelFilter}` });
+                if (state.activeCrateFilter && state.activeCrateFilter !== "all") shelfPills.push({ key: "activeCrateFilter", label: `Crate: ${activeCrateObj ? activeCrateObj.name : state.activeCrateFilter}` });
+                if (state.crateDiscogsFilter && state.crateDiscogsFilter !== "all") shelfPills.push({ key: "crateDiscogsFilter", label: `Discogs: ${state.crateDiscogsFilter}` });
+              }
+              return renderUnifiedListToolbar({
+                title: typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getHeaderTitle() : (t("myCrate") + " ▾"),
+                count: state.shelfSection === "wantlist" ? (state.wantlistIds || []).length : savedAlbums.length,
+                surface: state.shelfSection === "wantlist" ? "wantlist" : (typeof ShelfScopeController !== "undefined" ? ShelfScopeController.getToolbarSurface() : "shelf"),
+                activeFilterPills: shelfPills,
+                visibleIds: state.shelfSection === "wantlist" ? (state.wantlistIds || []) : savedAlbums.map(a => a.id)
+              });
+            })()}
             ${typeof renderShelfSwitcherMenuHtml === "function" ? renderShelfSwitcherMenuHtml() : ""}
             ${typeof renderIncomingTransferBannerHtml === "function" ? renderIncomingTransferBannerHtml() : ""}
           `}
@@ -29827,6 +29948,10 @@
         inputSource,
         matchedTrack,
         pressingSelected: inputSource !== "listen" && Boolean(album.discogsReleaseId || album.releaseId || album.year || album.label),
+        priceSource: medianPrice ? (album.priceSource || "release") : "",
+        priceFetchedAt: album.priceFetchedAt || (medianPrice ? Date.now() : 0),
+        priceStatus: (typeof navigator !== "undefined" && navigator.onLine === false && !medianPrice) ? "offline" : (options.priceStatus || "ready"),
+        mainReleaseId: String(album.mainReleaseId || ""),
         overflowOpen: false
       };
       if (options.logView !== false) {
@@ -29847,7 +29972,37 @@
         });
       }
       render();
+      if (inputSource === "listen" && !state.decisionScreen.pressingSelected && state.decisionScreen.masterId && !state.decisionScreen.medianPrice && typeof navigator !== "undefined" && navigator.onLine !== false && typeof hydrateListenMainReleaseFallback === "function") {
+        hydrateListenMainReleaseFallback(state.decisionScreen.masterId).catch(() => {});
+      }
       return state.decisionScreen;
+    }
+
+    async function hydrateListenMainReleaseFallback(masterId, fetchFn = liveFetchDiscogsProxy) {
+      const mId = String(masterId || "").trim();
+      if (!mId || typeof fetchFn !== "function") return null;
+      const data = await fetchFn({ action: "master_main_release", masterId: mId });
+      if (!data || !data.ok) return null;
+      if (state.decisionScreen && String(state.decisionScreen.masterId) === mId && !state.decisionScreen.pressingSelected) {
+        if (data.mainReleaseId) state.decisionScreen.mainReleaseId = String(data.mainReleaseId);
+        if (data.priceStats) {
+          state.decisionScreen.lowPrice = data.priceStats.low || state.decisionScreen.lowPrice;
+          state.decisionScreen.medianPrice = data.priceStats.median || state.decisionScreen.medianPrice;
+          state.decisionScreen.highPrice = data.priceStats.high || state.decisionScreen.highPrice;
+          state.decisionScreen.priceSource = "main_release";
+          state.decisionScreen.priceFetchedAt = Date.now();
+          state.decisionScreen.priceStatus = "ready";
+        }
+        if (data.release) {
+          if ((!state.decisionScreen.cover || state.decisionScreen.cover === VINYL_FALLBACK_SVG) && data.release.cover) {
+            state.decisionScreen.cover = data.release.cover;
+          }
+          if (!state.decisionScreen.catno && data.release.catno) state.decisionScreen.catno = data.release.catno;
+          if (!state.decisionScreen.label && data.release.label) state.decisionScreen.label = data.release.label;
+        }
+        render();
+      }
+      return data;
     }
 
     function closeDecisionScreen() {
@@ -30023,7 +30178,18 @@
             </div>
 
             <!-- 3. Price Strip: Discogs Low / Median / High + Tappable + Sticker $ Chip -->
-            <div id="decision-price-strip" class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2.5">
+            ${(() => {
+              const isOfflinePrice = (typeof navigator !== "undefined" && navigator.onLine === false) || ds.priceStatus === "offline";
+              const ageHrs = ds.priceFetchedAt ? Math.floor((Date.now() - ds.priceFetchedAt) / 3600000) : 0;
+              const statusBadge = isOfflinePrice && !ds.medianPrice
+                ? `<div id="decision-price-offline-badge" class="flex items-center justify-between text-[10.5px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-xl px-2.5 py-1"><span>Offline · Market prices unavailable</span><span>Sticker saved locally</span></div>`
+                : isOfflinePrice && ds.medianPrice
+                  ? `<div id="decision-price-cached-badge" class="text-[10.5px] font-semibold text-zinc-400">Offline · Cached${ageHrs > 0 ? ` ${ageHrs}h ago` : ""}</div>`
+                  : ds.priceSource === "main_release"
+                    ? `<div id="decision-price-baseline-badge" class="text-[10.5px] font-semibold text-amber-300/90">Baseline estimate (Main Release) · Tap pressing to refine</div>`
+                    : "";
+              return `<div id="decision-price-strip" data-price-offline="${isOfflinePrice ? 'true' : 'false'}" class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2.5">${statusBadge}`;
+            })()}
               <div class="grid grid-cols-3 gap-2 text-center">
                 <div>
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Low</p>
@@ -30049,7 +30215,7 @@
                     ${ds.stickerPrice != null ? `Sticker $${Number(ds.stickerPrice).toFixed(0)}` : "+ Sticker $"}
                   </button>
                 `}
-                ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+$' : '-$'}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">Tap to compare vs. Median</span>`}
+                ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+$' : '-$'}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">${((typeof navigator !== "undefined" && navigator.onLine === false) || ds.priceStatus === "offline") && !ds.medianPrice ? "Saved for when online" : "Tap to compare vs. Median"}</span>`}
               </div>
             </div>
 
@@ -30140,6 +30306,17 @@
       }
       ps.open = false;
       render();
+      if (picked && !picked._hydrated && typeof PressingDisambiguator !== "undefined" && typeof liveFetchDiscogsProxy === "function") {
+        PressingDisambiguator.hydrateStep2IfNeeded([picked], liveFetchDiscogsProxy).then(() => {
+          if (state.decisionScreen && String(state.decisionScreen.releaseId) === String(picked.releaseId || picked.id)) {
+            if (picked.medianPrice != null) state.decisionScreen.medianPrice = picked.medianPrice;
+            if (Array.isArray(picked.runouts) && picked.runouts[0]) state.decisionScreen.runoutSnippet = picked.runouts[0];
+            state.decisionScreen.priceSource = "release";
+            state.decisionScreen.priceFetchedAt = Date.now();
+            render();
+          }
+        }).catch(() => {});
+      }
       return picked || null;
     }
 
@@ -30737,17 +30914,24 @@
           });
         }
 
-        // If sender mirror_to_discogs was explicitly opted in, enqueue Discogs removal ONLY now
-        if (xfer.mirror_to_discogs && Array.isArray(xfer.source_local_ids)) {
+        // Handle sender cleanup & Discogs mirroring (including un-synced pending_push coalescing)
+        if (Array.isArray(xfer.source_local_ids)) {
           for (const localId of xfer.source_local_ids) {
             const srcRec = EndgrooveLocalDB.get("shelf_records", localId);
-            if (srcRec && srcRec.discogs_release_id && srcRec.discogs_instance_id) {
-              DiscogsSyncQueue.enqueueMutation({
-                type: "shelf_delete",
-                localId,
-                releaseId: srcRec.discogs_release_id,
-                instanceId: srcRec.discogs_instance_id
-              });
+            if (srcRec) {
+              const isPendingPush = srcRec.sync_status === "pending_push" || !srcRec.discogs_instance_id;
+              if (isPendingPush) {
+                const pendingOutbox = EndgrooveLocalDB.getAll("discogs_outbox").filter(o => String(o.local_id) === String(localId));
+                if (pendingOutbox.some(o => o.mutation_type === "shelf_add")) {
+                  DiscogsSyncQueue.enqueueMutation("shelf_delete", localId, { releaseId: srcRec.discogs_release_id || "" });
+                }
+              } else if (xfer.mirror_to_discogs && srcRec.discogs_release_id && srcRec.discogs_instance_id) {
+                DiscogsSyncQueue.enqueueMutation("shelf_delete", localId, {
+                  releaseId: srcRec.discogs_release_id,
+                  instanceId: srcRec.discogs_instance_id
+                });
+              }
+              EndgrooveLocalDB.remove("shelf_records", localId);
             }
           }
         }
@@ -30914,6 +31098,7 @@
     // Live Wiring Helpers (Discogs 2-Step Proxy, Bulk Bar, Live Capture, Boot)
     // -------------------------------------------------------------------------
     async function liveFetchDiscogsProxy(payload) {
+      if (typeof DiscogsRateLimitGovernor !== "undefined") DiscogsRateLimitGovernor.recordRequest();
       const res = await fetch("/.netlify/functions/discogs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -30924,7 +31109,14 @@
           oauthTokenSecret: state.discogsOAuthTokenSecret || ""
         })
       });
-      return await res.json().catch(() => ({ ok: false }));
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (typeof DiscogsRateLimitGovernor !== "undefined") {
+        const hdrRem = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("X-Discogs-Ratelimit-Remaining")) : NaN;
+        const bodyRem = data && data.rateLimit && data.rateLimit.remaining != null ? Number(data.rateLimit.remaining) : NaN;
+        const remaining = Number.isFinite(bodyRem) ? bodyRem : (Number.isFinite(hdrRem) ? hdrRem : null);
+        DiscogsRateLimitGovernor.recordResponse({ status: res.status, remaining });
+      }
+      return data;
     }
 
     function syncConnectedFriendsToLocalDB() {
@@ -31223,12 +31415,44 @@
       if (ltbSearchFilterBtn) {
         ltbSearchFilterBtn.addEventListener("click", () => {
           ListToolbarController.toggleFilterSheet();
-          const nextOpen = !state.showShelfFilters;
-          state.showShelfFilters = nextOpen;
-          state.showShelfSort = nextOpen;
+          if (state.activeTab === "activity") {
+            state.showActivityFilters = !state.showActivityFilters;
+          } else {
+            const nextOpen = !state.showShelfFilters;
+            state.showShelfFilters = nextOpen;
+            state.showShelfSort = nextOpen;
+          }
           render();
         });
       }
+      document.querySelectorAll("[data-dismiss-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.dismissFilter;
+          if (k === "crateQuery") state.crateQuery = "";
+          else if (k === "crateGenreFilter") state.crateGenreFilter = "all";
+          else if (k === "crateLabelFilter") state.crateLabelFilter = "all";
+          else if (k === "activeCrateFilter") state.activeCrateFilter = "all";
+          else if (k === "crateDiscogsFilter") state.crateDiscogsFilter = "all";
+          else if (k === "wantlistQuery") state.wantlistQuery = "";
+          else if (k === "wantlistStoreFilter") state.wantlistStoreFilter = "all";
+          else if (k === "activityQuery") state.activityQuery = "";
+          else if (k === "activityTriageFilter") state.activityTriageFilter = "all";
+          render();
+        });
+      });
+      const actSearchInput = document.getElementById("activity-search-input");
+      if (actSearchInput) {
+        actSearchInput.addEventListener("input", (e) => {
+          state.activityQuery = e.target.value;
+          render();
+        });
+      }
+      document.querySelectorAll("[data-activity-triage-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.activityTriageFilter = btn.dataset.activityTriageFilter || "all";
+          render();
+        });
+      });
       const ltbOverflow = document.getElementById("ltb-overflow-btn");
       if (ltbOverflow) ltbOverflow.addEventListener("click", () => { ListToolbarController.toggleOverflow(); render(); });
       const ltbEnterSel = document.getElementById("ltb-enter-select-btn");

@@ -112,6 +112,7 @@ function createPhase4Harness() {
       renderOnboardingGuideModalHtml
     };
   `, sandbox);
+  sandbox.__p4.evalInApp = (code) => vm.runInContext(code, sandbox);
   return sandbox.__p4;
 }
 
@@ -331,4 +332,118 @@ test("Phase 4.4: Live Shelf wiring & backend transfers.mjs create_claim_link / r
   assert.equal(redeemed.transfer.toUser, "maya");
   assert.equal(redeemed.albumSnapshot.title, "Kind of Blue");
   assert.ok(INDEX_HTML.includes('id="shelf-scope-switcher-btn"'));
+});
+
+
+test("Phase 4.5 (v0.2.10): 4 Edge Cases (Listen main_release, pending_push transfer coalesce, 12h In Hand expiry, Offline Price Strip) + Toolbar Pills & Settings Friend Alerts", async () => {
+  const { evalInApp } = createPhase4Harness();
+
+  // 1. Edge Case 1: Listen main_release fallback populates baseline pricing & badge
+  const listenRes = await evalInApp(`(async () => {
+    openDecisionScreen({ id: "listen-1", title: "Blue Train", artist: "John Coltrane", discogsMasterId: "32208" }, { inputSource: "listen", matchedTrack: "Blue Train", logView: false });
+    await hydrateListenMainReleaseFallback("32208", async (payload) => {
+      if (payload.action === "master_main_release") {
+        return {
+          ok: true,
+          masterId: "32208",
+          mainReleaseId: "445566",
+          release: { releaseId: "445566", catno: "BLP 1577", label: "Blue Note", cover: "https://example.com/bt.jpg" },
+          priceStats: { low: 45, median: 80, high: 140 }
+        };
+      }
+      return { ok: false };
+    });
+    const html = renderDecisionScreenHtml();
+    return {
+      mainReleaseId: state.decisionScreen.mainReleaseId,
+      medianPrice: state.decisionScreen.medianPrice,
+      priceSource: state.decisionScreen.priceSource,
+      hasBaselineBadge: html.includes('id="decision-price-baseline-badge"')
+    };
+  })()`);
+  assert.equal(listenRes.mainReleaseId, "445566");
+  assert.equal(listenRes.medianPrice, 80);
+  assert.equal(listenRes.priceSource, "main_release");
+  assert.equal(listenRes.hasBaselineBadge, true);
+
+  // 2. Edge Case 4: Offline Price Strip degradation
+  const offlineRes = evalInApp(`(() => {
+    openDecisionScreen({ id: "off-1", title: "Offline LP", artist: "Test" }, { inputSource: "camera", priceStatus: "offline", logView: false });
+    const html = renderDecisionScreenHtml();
+    return {
+      hasOfflineBadge: html.includes('id="decision-price-offline-badge"'),
+      hasSavedWhenOnline: html.includes("Saved for when online")
+    };
+  })()`);
+  assert.equal(offlineRes.hasOfflineBadge, true);
+  assert.equal(offlineRes.hasSavedWhenOnline, true);
+
+  // 3. Edge Case 3: 12h auto-expiring In Hand sessions
+  const expiryRes = evalInApp(`(() => {
+    const now = Date.now();
+    EndgrooveLocalDB.put("store_session_items", {
+      item_id: "ih-stale",
+      title: "Stale LP",
+      artist: "Old Artist",
+      added_at: now - (13 * 60 * 60 * 1000),
+      updated_at: now - (13 * 60 * 60 * 1000)
+    });
+    EndgrooveLocalDB.put("store_session_items", {
+      item_id: "ih-fresh",
+      title: "Fresh LP",
+      artist: "New Artist",
+      added_at: now - (1 * 60 * 60 * 1000),
+      updated_at: now - (1 * 60 * 60 * 1000)
+    });
+    const out = expireStaleInHandSessions(now);
+    const remaining = EndgrooveLocalDB.getAll("store_session_items").map(x => x.item_id);
+    const expiredLog = EndgrooveLocalDB.getAll("bin_log").find(x => x.title === "Stale LP" && x.expired_from_in_hand === true);
+    return { expiredCount: out.expiredCount, remaining, hasExpiredLog: Boolean(expiredLog && expiredLog.triage_action === "passed") };
+  })()`);
+  assert.equal(expiryRes.expiredCount, 1);
+  assert.deepEqual(Array.from(expiryRes.remaining), ["ih-fresh"]);
+  assert.equal(expiryRes.hasExpiredLog, true);
+
+  // 4. Edge Case 2: Un-synced pending_push transfer cancels queued shelf_add in discogs_outbox (0 network calls) & removes sender copy
+  const pendingPushRes = evalInApp(`(() => {
+    const localId = "local-unsynced-1";
+    EndgrooveLocalDB.put("shelf_records", {
+      local_id: localId,
+      title: "Unsynced LP",
+      artist: "Basement Find",
+      discogs_release_id: "998877",
+      discogs_instance_id: "",
+      sync_status: "pending_push",
+      transfer_status: "active"
+    });
+    DiscogsSyncQueue.enqueueMutation("shelf_add", localId, { releaseId: "998877" });
+    const outboxBefore = EndgrooveLocalDB.getAll("discogs_outbox").filter(o => o.local_id === localId).length;
+    const xfer = RecordTransferManager.initiateTransfer({ localIds: [localId], mode: "claim_link", mirrorToDiscogs: true });
+    RecordTransferManager.acceptIncomingTransfer(xfer.transfer_id);
+    const outboxAfter = EndgrooveLocalDB.getAll("discogs_outbox").filter(o => o.local_id === localId).length;
+    const senderCopyStillExists = Boolean(EndgrooveLocalDB.get("shelf_records", localId));
+    return { outboxBefore, outboxAfter, senderCopyStillExists };
+  })()`);
+  assert.equal(pendingPushRes.outboxBefore, 1);
+  assert.equal(pendingPushRes.outboxAfter, 0, "Pending shelf_add must cancel to 0 outbox calls when unsynced record is transferred");
+  assert.equal(pendingPushRes.senderCopyStillExists, false, "Sender local shelf_records copy must be removed after transfer acceptance");
+
+  // 5. Unified Toolbar active filter pills, Activity filter drawer, and Settings Connected Friends inline alert toggles
+  const uiRes = evalInApp(`(() => {
+    state.activityQuery = "Coltrane";
+    state.showActivityFilters = true;
+    state.activitySection = "bin_log";
+    const actHtml = renderActivityView();
+    EndgrooveLocalDB.put("connected_friends", { friend_id: "maya", display_name: "Maya", handle: "maya", store_alerts_enabled: true });
+    state.settingsModalOpen = true;
+    const smHtml = renderSettingsModalHtml();
+    return {
+      hasActFilterPanel: actHtml.includes('id="activity-filter-panel"'),
+      hasDismissPill: actHtml.includes('data-dismiss-filter="activityQuery"'),
+      hasFriendAlertToggle: smHtml.includes('data-toggle-friend-alert="maya"')
+    };
+  })()`);
+  assert.equal(uiRes.hasActFilterPanel, true);
+  assert.equal(uiRes.hasDismissPill, true);
+  assert.equal(uiRes.hasFriendAlertToggle, true);
 });
