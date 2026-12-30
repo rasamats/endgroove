@@ -2348,6 +2348,88 @@
       font-weight: 600;
     }
 
+    /* Day Mode Navigation & In-Page Tab Style Variants (Option A Underline / Option B Recessed) */
+    body.theme-day:is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar {
+      background: rgba(255, 255, 255, 0.96) !important;
+      border-top: 1px solid #d4dae3 !important;
+      box-shadow: 0 -10px 26px rgba(15, 23, 42, 0.08);
+    }
+    body.theme-day:is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn {
+      position: relative;
+      border-radius: 12px;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    body.theme-day:is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: rgba(180, 83, 9, 0.09);
+      font-weight: 600;
+    }
+    body.theme-day:is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+      content: "";
+      position: absolute;
+      top: -9px;
+      left: 26%;
+      right: 26%;
+      height: 2.5px;
+      border-radius: 999px;
+      background: #b45309;
+    }
+    /* Day Option A: Clean borderless underline in-page tabs */
+    body.theme-day.night-tabs-underline .eg-inpage-tab-bar {
+      background: transparent !important;
+      border: 0 !important;
+      border-bottom: 1px solid #d4dae3 !important;
+      border-radius: 0 !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+    }
+    body.theme-day.night-tabs-underline .eg-inpage-tab-bar > button {
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      color: #647082 !important;
+      padding-top: 0.5rem;
+      padding-bottom: 0.625rem;
+      position: relative;
+    }
+    body.theme-day.night-tabs-underline .eg-inpage-tab-bar > button:hover {
+      color: #18181b !important;
+    }
+    body.theme-day.night-tabs-underline .eg-inpage-tab-bar > button.eg-inpage-tab-active {
+      color: #18181b !important;
+      font-weight: 600;
+    }
+    body.theme-day.night-tabs-underline .eg-inpage-tab-bar > button.eg-inpage-tab-active::after {
+      content: "";
+      position: absolute;
+      left: 14%;
+      right: 14%;
+      bottom: -1px;
+      height: 2.5px;
+      border-radius: 999px;
+      background: #18181b;
+    }
+    /* Day Option B: Subtle recessed track + crisp white lifted pill */
+    body.theme-day.night-tabs-recessed .eg-inpage-tab-bar {
+      background: #e2e7ef !important;
+      border: 1px solid #cfd6e1 !important;
+      box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+    body.theme-day.night-tabs-recessed .eg-inpage-tab-bar > button {
+      color: #647082 !important;
+    }
+    body.theme-day.night-tabs-recessed .eg-inpage-tab-bar > button:hover {
+      color: #18181b !important;
+    }
+    body.theme-day.night-tabs-recessed .eg-inpage-tab-bar > button.eg-inpage-tab-active {
+      background: #ffffff !important;
+      color: #18181b !important;
+      border: 1px solid rgba(15, 23, 42, 0.1) !important;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1) !important;
+      font-weight: 600;
+    }
+
     /* iOS 26 Liquid Glass scroll-edge blur guard: opaque fixed top strip (>=12px, no backdrop-filter) */
     #ios-top-edge-guard {
       display: none;
@@ -2578,7 +2660,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.95";
+    const APP_VERSION = "0.1.96";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2627,6 +2709,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.96",
+        date: "2026-12-29",
+        notes: [
+          "Extended Option A (Underline Tabs) and Option B (Recessed Pill) + elevated bottom dock to Day mode so you can compare all tab styles in both Day and Night views."
+        ]
+      },
       {
         version: "0.1.95",
         date: "2026-12-29",
@@ -8311,8 +8400,8 @@
       const isDay = resolveIsDayTheme();
       document.body.classList.toggle("theme-day", isDay);
       const nightStyle = ["current", "underline", "recessed"].includes(state.nightTabStyle) ? state.nightTabStyle : "current";
-      document.body.classList.toggle("night-tabs-underline", !isDay && nightStyle === "underline");
-      document.body.classList.toggle("night-tabs-recessed", !isDay && nightStyle === "recessed");
+      document.body.classList.toggle("night-tabs-underline", nightStyle === "underline");
+      document.body.classList.toggle("night-tabs-recessed", nightStyle === "recessed");
       document.body.classList.toggle("ux-custom", activeStyle !== "classic");
       const isDeck = Boolean(styleDef && styleDef.skeuo);
       document.body.classList.toggle("ux-skeuo", isDeck);
@@ -8366,7 +8455,7 @@
       } catch (e) {}
       applyTheme();
       const labelMap = { current: "Current", underline: "Option A · Underline", recessed: "Option B · Recessed" };
-      showToast(`Night Tabs: ${labelMap[style] || style}`);
+      showToast(`Tabs & Nav: ${labelMap[style] || style}`);
       render();
     }
 
@@ -22698,7 +22787,7 @@
               <!-- Night View Navigation & In-Page Tabs Style Selector -->
               <div id="settings-night-tab-style" class="mt-3.5 pt-3.5 border-t border-zinc-800/80">
                 <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">Night Tabs Style</span>
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">Tabs &amp; Nav Style</span>
                   <span class="text-[10.5px] font-medium text-amber-400">${state.nightTabStyle === 'underline' ? 'Option A · Underline' : (state.nightTabStyle === 'recessed' ? 'Option B · Recessed' : 'Current')}</span>
                 </div>
                 <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 gap-1">
@@ -22715,7 +22804,7 @@
                     `;
                   }).join('')}
                 </div>
-                <p class="text-[11px] text-zinc-400 mt-2 leading-snug">${state.nightTabStyle === 'underline' ? 'Option A: Borderless white underline sub-tabs + elevated obsidian bottom dock with amber top-bar glow.' : (state.nightTabStyle === 'recessed' ? 'Option B: Deep black recessed tab tray with a lifted white pill + elevated obsidian bottom dock.' : 'Current: Classic dark charcoal tab bars and bottom navigation bar.')}</p>
+                <p class="text-[11px] text-zinc-400 mt-2 leading-snug">${state.nightTabStyle === 'underline' ? 'Option A: Borderless underline sub-tabs + elevated bottom dock with amber top-bar indicator (Day &amp; Night).' : (state.nightTabStyle === 'recessed' ? 'Option B: Recessed tab tray with a lifted active pill + elevated bottom dock (Day &amp; Night).' : 'Current: Classic segmented tab bars and bottom navigation bar.')}</p>
               </div>
 
               ${UX_STYLES_ENABLED ? renderUxStyleSettingsSection() : ""}
