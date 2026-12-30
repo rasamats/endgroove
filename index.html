@@ -2642,7 +2642,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.4";
+    const APP_VERSION = "0.2.5";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2691,13 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.5",
+        date: "2026-12-30",
+        notes: [
+          "Wired all interactive controls inside the 4-section Settings modal (Account/Sign In, Shelf Visibility, Copy Shelf Link, Connected Friends, Discogs Sync Now & Full Reconcile, Mirror Transfers, Start Screen, Currency, Export CSV/JSON, Clear Offline Cache, backdrop dismiss, and persistent preferences)"
+        ]
+      },
       {
         version: "0.2.4",
         date: "2026-12-30",
@@ -18755,6 +18762,262 @@
       return Boolean(state.settingsDebugUnlocked);
     }
 
+    const SETTINGS_V2_STORAGE_KEY = "endgroove_settings_v2";
+
+    function loadSettingsModalPrefs() {
+      try {
+        const raw = localStorage.getItem(SETTINGS_V2_STORAGE_KEY);
+        if (!raw) return;
+        const prefs = JSON.parse(raw);
+        if (prefs.profileVisibility) {
+          state.profileVisibility = prefs.profileVisibility;
+          state.profilePublic = prefs.profileVisibility !== "private";
+        }
+        if (typeof prefs.mirrorTransfersToDiscogs === "boolean") {
+          state.mirrorTransfersToDiscogs = prefs.mirrorTransfersToDiscogs;
+        }
+        if (prefs.startScreenPreference === "scan" || prefs.startScreenPreference === "shelf") {
+          state.startScreenPreference = prefs.startScreenPreference;
+        }
+        if (prefs.currencyPreference) {
+          state.currencyPreference = prefs.currencyPreference;
+        }
+      } catch (_) {}
+    }
+
+    function saveSettingsModalPrefs() {
+      try {
+        localStorage.setItem(SETTINGS_V2_STORAGE_KEY, JSON.stringify({
+          profileVisibility: state.profileVisibility || (state.profilePublic ? "friends" : "private"),
+          mirrorTransfersToDiscogs: Boolean(state.mirrorTransfersToDiscogs),
+          startScreenPreference: state.startScreenPreference || "scan",
+          currencyPreference: state.currencyPreference || "USD"
+        }));
+      } catch (_) {}
+    }
+
+    function exportShelfToJson() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        version: APP_VERSION,
+        shelf_records: EndgrooveLocalDB.getAll("shelf_records"),
+        wantlist_items: EndgrooveLocalDB.getAll("wantlist_items"),
+        bin_log: EndgrooveLocalDB.getAll("bin_log"),
+        crateIds: Array.isArray(state.crateIds) ? state.crateIds : [],
+        wantlistIds: Array.isArray(state.wantlistIds) ? state.wantlistIds : []
+      };
+      const jsonStr = JSON.stringify(payload, null, 2);
+      try {
+        if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "endgroove-backup.json";
+          document.body.appendChild && document.body.appendChild(a);
+          a.click && a.click();
+          a.remove && a.remove();
+          setTimeout(() => URL.revokeObjectURL && URL.revokeObjectURL(url), 1000);
+        }
+      } catch (_) {}
+      if (typeof showToast === "function") showToast("Exported JSON backup");
+      return payload;
+    }
+
+    function clearOfflineCaches() {
+      let cleared = 0;
+      try {
+        if (EndgrooveLocalDB.liveScanCache && typeof EndgrooveLocalDB.liveScanCache.clear === "function") {
+          EndgrooveLocalDB.liveScanCache.clear();
+          cleared += 1;
+        }
+      } catch (_) {}
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /^(endgroove_cache_|eg_story_cache_|eg_price_cache_)/i.test(k)) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach(k => { localStorage.removeItem(k); cleared += 1; });
+      } catch (_) {}
+      if (typeof showToast === "function") showToast("Offline cache cleared");
+      return cleared;
+    }
+
+    function bindSettingsModalEvents() {
+      document.querySelectorAll("#open-settings-modal-btn").forEach(btn => {
+        btn.addEventListener("click", () => openSettingsModal());
+      });
+      const modalEl = document.getElementById("settings-modal");
+      if (!modalEl) return;
+
+      // Dismiss on backdrop click
+      modalEl.addEventListener("click", (e) => {
+        if (e.target === modalEl) closeSettingsModal();
+      });
+
+      const closeSmBtn = document.getElementById("close-settings-modal-btn");
+      if (closeSmBtn) closeSmBtn.addEventListener("click", () => closeSettingsModal());
+
+      const authBtn = document.getElementById("sm-auth-btn");
+      if (authBtn) {
+        authBtn.addEventListener("click", () => {
+          state.settingsModalOpen = false;
+          if (state.authUser) {
+            state.activeTab = "settings";
+            render();
+          } else if (typeof openAuthModal === "function") {
+            openAuthModal("signin");
+          } else {
+            state.authModalOpen = true;
+            render();
+          }
+        });
+      }
+
+      const visSel = document.getElementById("sm-visibility-select");
+      if (visSel) {
+        visSel.addEventListener("change", (e) => {
+          const val = String(e.target.value || "private");
+          state.profileVisibility = val;
+          state.profilePublic = val !== "private";
+          saveSettingsModalPrefs();
+          if (typeof showToast === "function") showToast(`Shelf visibility: ${val}`);
+          render();
+        });
+      }
+
+      const copyLinkBtn = document.getElementById("sm-copy-shelf-link");
+      if (copyLinkBtn) {
+        copyLinkBtn.addEventListener("click", async () => {
+          const url = typeof getPublicProfileUrl === "function"
+            ? getPublicProfileUrl()
+            : (location && location.origin ? location.origin : "https://endgroove.netlify.app");
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              await navigator.clipboard.writeText(url);
+            }
+          } catch (_) {}
+          if (typeof showToast === "function") showToast("Shelf link copied");
+        });
+      }
+
+      const friendsBtn = document.getElementById("sm-manage-friends");
+      if (friendsBtn) {
+        friendsBtn.addEventListener("click", () => {
+          state.settingsModalOpen = false;
+          state.activeTab = "social";
+          render();
+        });
+      }
+
+      const syncNowBtn = document.getElementById("sm-discogs-sync-now");
+      if (syncNowBtn) {
+        syncNowBtn.addEventListener("click", async () => {
+          const connected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
+          if (!connected) {
+            if (typeof startDiscogsOAuth === "function") {
+              state.settingsModalOpen = false;
+              render();
+              startDiscogsOAuth();
+            } else if (typeof showToast === "function") {
+              showToast("Connect Discogs in All Preferences first");
+            }
+            return;
+          }
+          if (typeof showToast === "function") showToast("Syncing with Discogs…");
+          try {
+            if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
+          } catch (_) {}
+          render();
+        });
+      }
+
+      const reconcileBtn = document.getElementById("sm-discogs-reconcile");
+      if (reconcileBtn) {
+        reconcileBtn.addEventListener("click", async () => {
+          const connected = Boolean(state.discogsUsername || state.discogsToken || state.discogsOAuthToken);
+          if (!connected) {
+            if (typeof showToast === "function") showToast("Connect Discogs first to reconcile");
+            return;
+          }
+          if (typeof showToast === "function") showToast("Running full Discogs reconcile…");
+          try {
+            if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
+            if (typeof importDiscogsWantlist === "function") await importDiscogsWantlist();
+          } catch (_) {}
+          render();
+        });
+      }
+
+      const mirrorCb = document.getElementById("sm-mirror-transfers");
+      if (mirrorCb) {
+        mirrorCb.addEventListener("change", (e) => {
+          state.mirrorTransfersToDiscogs = Boolean(e.target.checked);
+          saveSettingsModalPrefs();
+          if (typeof showToast === "function") {
+            showToast(state.mirrorTransfersToDiscogs ? "Transfers will mirror to Discogs" : "Transfers kept local only");
+          }
+        });
+      }
+
+      const startSel = document.getElementById("sm-start-screen");
+      if (startSel) {
+        startSel.addEventListener("change", (e) => {
+          state.startScreenPreference = e.target.value === "shelf" ? "shelf" : "scan";
+          saveSettingsModalPrefs();
+          if (typeof showToast === "function") showToast(`Start screen: ${state.startScreenPreference === "shelf" ? "Shelf" : "Scan"}`);
+        });
+      }
+
+      const currSel = document.getElementById("sm-currency");
+      if (currSel) {
+        currSel.addEventListener("change", (e) => {
+          state.currencyPreference = String(e.target.value || "USD");
+          saveSettingsModalPrefs();
+          if (typeof showToast === "function") showToast(`Currency: ${state.currencyPreference}`);
+        });
+      }
+
+      const expCsvBtn = document.getElementById("sm-export-csv");
+      if (expCsvBtn) {
+        expCsvBtn.addEventListener("click", () => {
+          if (typeof exportShelfToCsv === "function") exportShelfToCsv();
+        });
+      }
+
+      const expJsonBtn = document.getElementById("sm-export-json");
+      if (expJsonBtn) {
+        expJsonBtn.addEventListener("click", () => exportShelfToJson());
+      }
+
+      const clearCacheBtn = document.getElementById("sm-clear-cache");
+      if (clearCacheBtn) {
+        clearCacheBtn.addEventListener("click", () => {
+          clearOfflineCaches();
+          render();
+        });
+      }
+
+      const legacyPrefsBtn = document.getElementById("sm-full-settings-legacy");
+      if (legacyPrefsBtn) {
+        legacyPrefsBtn.addEventListener("click", () => {
+          state.settingsModalOpen = false;
+          state.activeTab = "settings";
+          render();
+        });
+      }
+
+      const verFooterBtn = document.getElementById("settings-version-footer");
+      if (verFooterBtn) {
+        verFooterBtn.addEventListener("click", () => handleSettingsVersionFooterTap());
+      }
+    }
+
+    loadSettingsModalPrefs();
+
     function renderSettingsModalHtml() {
       if (!state.settingsModalOpen) return "";
       const pendingSync = DiscogsSyncQueue.getPendingCount();
@@ -18767,7 +19030,7 @@
       const versionStr = typeof formatVersionDisplay === "function" ? formatVersionDisplay() : ("v" + APP_VERSION);
 
       return `
-        <div id="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center">
+        <div id="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" class="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center">
           <div class="w-full max-w-[430px] max-h-[92dvh] bg-[#0c0c0f] border-t sm:border border-zinc-800 sm:rounded-3xl rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 shrink-0">
               <h2 class="text-base font-bold text-white">Settings</h2>
@@ -30741,25 +31004,11 @@
       });
 
       updateTabBar();
+      bindSettingsModalEvents();
       bindEvents();
-      attachLiveCameraVideo();
+      try { attachLiveCameraVideo(); } catch (_) {}
 
-      // Phase 2 bindings: Settings modal, Activity tabs, Unified ListToolbar
-      document.querySelectorAll("#open-settings-modal-btn").forEach(btn => {
-        btn.addEventListener("click", () => openSettingsModal());
-      });
-      const closeSmBtn = document.getElementById("close-settings-modal-btn");
-      if (closeSmBtn) closeSmBtn.addEventListener("click", () => closeSettingsModal());
-      const verFooterBtn = document.getElementById("settings-version-footer");
-      if (verFooterBtn) verFooterBtn.addEventListener("click", () => handleSettingsVersionFooterTap());
-      const legacyPrefsBtn = document.getElementById("sm-full-settings-legacy");
-      if (legacyPrefsBtn) {
-        legacyPrefsBtn.addEventListener("click", () => {
-          state.settingsModalOpen = false;
-          state.activeTab = "settings";
-          render();
-        });
-      }
+      // Phase 2 bindings: Activity tabs, Unified ListToolbar
       document.querySelectorAll("[data-activity-section]").forEach(btn => {
         btn.addEventListener("click", () => {
           state.activitySection = btn.dataset.activitySection === "bin_log" ? "bin_log" : "in_hand";

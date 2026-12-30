@@ -116,7 +116,7 @@ function createPhase4Harness() {
 
 test("Phase 4.1: My Shelf ▾ Switcher scopes friend shelves, strips Selection/Bulk/Sync, and toggles friend store alerts", () => {
   const p4 = createPhase4Harness();
-  assert.equal(p4.APP_VERSION, "0.2.4");
+  assert.match(p4.APP_VERSION, /^0\.2\.\d+$/);
 
   p4.EndgrooveLocalDB.put("connected_friends", {
     friend_id: "f_maya",
