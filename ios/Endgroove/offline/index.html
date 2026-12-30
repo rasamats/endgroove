@@ -2225,9 +2225,119 @@
     }
 
     /* Viewfinder recognition target states: subtle dashed while searching, bright solid when locked */
-    .vf-target-searching { opacity: 0.48; transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
-    .vf-target-locked { opacity: 1; transform: scale(1.01); transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
+    .vf-target-searching { opacity: 0.56; transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
+    .vf-target-locked { opacity: 1; transform: scale(0.985); transition: opacity 180ms ease, transform 180ms ease, border-color 180ms ease; }
     #live-vf-stage.vf-square-max { width: 100%; aspect-ratio: 1 / 1; max-width: 100%; }
+    .vf-corner-piece { transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
+    .vf-corner-locked {
+      border-color: #34d399 !important;
+      border-style: solid !important;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.55);
+    }
+    @keyframes vfLaserSweep {
+      0%, 100% { transform: translateY(-22px); opacity: 0.65; }
+      50% { transform: translateY(22px); opacity: 1; }
+    }
+    .vf-laser-sweep { animation: vfLaserSweep 1.6s ease-in-out infinite; }
+    .vf-laser-locked {
+      animation: none !important;
+      transform: translateY(-50%) !important;
+      background-color: #34d399 !important;
+      box-shadow: 0 0 14px rgba(52, 211, 153, 0.95) !important;
+    }
+    .vf-reticle-box-locked {
+      border-color: #34d399 !important;
+      border-style: solid !important;
+      box-shadow: 0 0 22px rgba(52, 211, 153, 0.35) !important;
+    }
+    .vf-ring-deadwax {
+      border-color: #34d399 !important;
+      border-style: solid !important;
+      box-shadow: 0 0 28px rgba(52, 211, 153, 0.48), inset 0 0 18px rgba(52, 211, 153, 0.18) !important;
+    }
+
+    /* Night View Navigation & In-Page Tab Style Variants (Current / Option A Underline / Option B Recessed) */
+    body:not(.theme-day):is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar {
+      background: #060608 !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: 0 -14px 32px rgba(0, 0, 0, 0.85);
+    }
+    body:not(.theme-day):is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn {
+      position: relative;
+      border-radius: 12px;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    body:not(.theme-day):is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
+      background: rgba(251, 191, 36, 0.11);
+      font-weight: 600;
+    }
+    body:not(.theme-day):is(.night-tabs-underline, .night-tabs-recessed) .phone-shell > nav.glass-bar .tab-btn.text-amber-400::before {
+      content: "";
+      position: absolute;
+      top: -9px;
+      left: 26%;
+      right: 26%;
+      height: 2.5px;
+      border-radius: 999px;
+      background: #fbbf24;
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.78);
+    }
+    /* Option A: Clean borderless underline in-page tabs */
+    body:not(.theme-day).night-tabs-underline .eg-inpage-tab-bar {
+      background: transparent !important;
+      border: 0 !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+      border-radius: 0 !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+    }
+    body:not(.theme-day).night-tabs-underline .eg-inpage-tab-bar > button {
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      color: #71717a !important;
+      padding-top: 0.5rem;
+      padding-bottom: 0.625rem;
+      position: relative;
+    }
+    body:not(.theme-day).night-tabs-underline .eg-inpage-tab-bar > button:hover {
+      color: #d4d4d8 !important;
+    }
+    body:not(.theme-day).night-tabs-underline .eg-inpage-tab-bar > button.eg-inpage-tab-active {
+      color: #ffffff !important;
+      font-weight: 600;
+    }
+    body:not(.theme-day).night-tabs-underline .eg-inpage-tab-bar > button.eg-inpage-tab-active::after {
+      content: "";
+      position: absolute;
+      left: 14%;
+      right: 14%;
+      bottom: -1px;
+      height: 2.5px;
+      border-radius: 999px;
+      background: #fafaf9;
+    }
+    /* Option B: Deep recessed track + rim-lit lifted neutral pill */
+    body:not(.theme-day).night-tabs-recessed .eg-inpage-tab-bar {
+      background: rgba(0, 0, 0, 0.72) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
+    }
+    body:not(.theme-day).night-tabs-recessed .eg-inpage-tab-bar > button {
+      color: #71717a !important;
+    }
+    body:not(.theme-day).night-tabs-recessed .eg-inpage-tab-bar > button:hover {
+      color: #d4d4d8 !important;
+    }
+    body:not(.theme-day).night-tabs-recessed .eg-inpage-tab-bar > button.eg-inpage-tab-active {
+      background: linear-gradient(180deg, #3f3f46 0%, #2e2e34 100%) !important;
+      color: #ffffff !important;
+      border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55) !important;
+      font-weight: 600;
+    }
 
     /* iOS 26 Liquid Glass scroll-edge blur guard: opaque fixed top strip (>=12px, no backdrop-filter) */
     #ios-top-edge-guard {
@@ -2459,7 +2569,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.1.93";
+    const APP_VERSION = "0.1.94";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2508,6 +2618,15 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.1.94",
+        date: "2026-12-29",
+        notes: [
+          "Added Night View Navigation & Tabs style selector in Settings -> Appearance (Current, Option A Underline Tabs, Option B Recessed Pill) with an elevated obsidian bottom dock",
+          "Centered the 'Vision Ready • Align Jacket' viewfinder status pill when idle",
+          "Added live real-time viewfinder recognition feedback: per-corner emerald lock for square jackets, live decoded barcode badge & sweeping laser lock, and live center-label ring + deadwax sharpness feedback"
+        ]
+      },
       {
         version: "0.1.93",
         date: "2026-12-29",
@@ -4006,6 +4125,7 @@
       deckSpinning: true,
       deckPitch: 0,
       themeMode: "auto", // 'day' | 'night' | 'auto'
+      nightTabStyle: "current", // 'current' | 'underline' | 'recessed'
       uxStyle: "classic", // 'classic' | 'hifi' | 'editorial' | 'midnight' | 'crate' | 'swiss' | 'kissa'
       language: "auto", // 'auto' or any ISO client system language code
       langQuery: "",
@@ -8173,6 +8293,9 @@
       const styleDef = UX_STYLE_MAP[activeStyle];
       const isDay = resolveIsDayTheme();
       document.body.classList.toggle("theme-day", isDay);
+      const nightStyle = ["current", "underline", "recessed"].includes(state.nightTabStyle) ? state.nightTabStyle : "current";
+      document.body.classList.toggle("night-tabs-underline", !isDay && nightStyle === "underline");
+      document.body.classList.toggle("night-tabs-recessed", !isDay && nightStyle === "recessed");
       document.body.classList.toggle("ux-custom", activeStyle !== "classic");
       const isDeck = Boolean(styleDef && styleDef.skeuo);
       document.body.classList.toggle("ux-skeuo", isDeck);
@@ -8215,6 +8338,18 @@
       } catch (e) {}
       applyTheme();
       showToast(`${t("appearance")}: ${t("theme" + mode[0].toUpperCase() + mode.slice(1))}`);
+      render();
+    }
+
+    function setNightTabStyle(style) {
+      if (!["current", "underline", "recessed"].includes(style)) return;
+      state.nightTabStyle = style;
+      try {
+        localStorage.setItem("endgroove_night_tab_style_v1", style);
+      } catch (e) {}
+      applyTheme();
+      const labelMap = { current: "Current", underline: "Option A · Underline", recessed: "Option B · Recessed" };
+      showToast(`Night Tabs: ${labelMap[style] || style}`);
       render();
     }
 
@@ -8410,6 +8545,8 @@
     try {
       const savedTheme = localStorage.getItem("endgroove_theme_v1");
       if (savedTheme && ["day", "night", "auto"].includes(savedTheme)) state.themeMode = savedTheme;
+      const savedNightTabStyle = localStorage.getItem("endgroove_night_tab_style_v1");
+      if (savedNightTabStyle && ["current", "underline", "recessed"].includes(savedNightTabStyle)) state.nightTabStyle = savedNightTabStyle;
       if (UX_STYLES_ENABLED) {
         const savedUxStyle = localStorage.getItem(UX_STYLE_STORAGE_KEY);
         if (savedUxStyle && UX_STYLE_MAP[savedUxStyle]) state.uxStyle = savedUxStyle;
@@ -14991,8 +15128,8 @@
         const lapMean = count ? lapSum / count : 0;
         const sharpness = count ? Math.max(0, (lapSqSum / count) - (lapMean * lapMean)) : 0;
 
-        const minLuma = mode === "pressing" ? 42 : 48;
-        const minSharpness = mode === "barcode" ? 110 : (mode === "pressing" ? 90 : 85);
+        const minLuma = (mode === "pressing" || mode === "label") ? 42 : 48;
+        const minSharpness = mode === "barcode" ? 110 : ((mode === "pressing" || mode === "label") ? 90 : 85);
 
         // Check low light BEFORE motion so high-ISO grain in dark rooms shows the flash prompt instead of a shake warning
         if (meanLuma < minLuma) {
@@ -15034,7 +15171,7 @@
           if (!barcodeRecent && !hasBarcodeStripes) {
             return { status: "no_target", label: "Center barcode stripes inside frame", locked: false, score: sharpness, motionDelta, stripeRatio, gray };
           }
-        } else if (mode === "pressing") {
+        } else if (mode === "pressing" || mode === "label") {
           // Verify concentric round center label + surrounding darker deadwax ring inside circular guide
           const cx = w * 0.5;
           const cy = h * 0.5;
@@ -15075,17 +15212,89 @@
           }
           const radialCoverage = raysWithEdge / totalRays;
           if (ringContrast < 18 || radialCoverage < 0.58) {
-            return { status: "no_target", label: "Center round label & deadwax in circle", locked: false, score: sharpness, motionDelta, ringContrast, radialCoverage, gray };
+            return { status: "no_target", label: "Center round label & deadwax in circle", locked: false, score: sharpness, motionDelta, ringContrast, radialCoverage, deadwaxCrisp: false, gray };
           }
+          // Measure etched micro-contrast specifically inside the outer deadwax annulus (0.48R .. 0.78R)
+          let dwGradSum = 0, dwCnt = 0;
+          for (let y = 2; y < h - 2; y += 2) {
+            const dy = y - cy;
+            const row = y * w;
+            for (let x = 2; x < w - 2; x += 2) {
+              const r = Math.hypot(x - cx, dy);
+              if (r >= maxR * 0.48 && r <= maxR * 0.78) {
+                const idx = row + x;
+                const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+                const gy = Math.abs(gray[idx + w] - gray[idx - w]);
+                dwGradSum += (gx + gy) * 0.5;
+                dwCnt++;
+              }
+            }
+          }
+          const deadwaxDetail = dwCnt ? dwGradSum / dwCnt : 0;
+          const deadwaxCrisp = deadwaxDetail >= 9.5;
+          const pressingLabel = state.cameraAutoCapture
+            ? (deadwaxCrisp ? "Label & deadwax crisp ✓ · Auto-snapping…" : "Label locked · Auto-snapping…")
+            : (deadwaxCrisp ? "Label centered · Deadwax crisp ✓ — tap to snap" : "Label centered · Tilt slightly for deadwax");
+          return { status: "good", label: pressingLabel, locked: true, score: sharpness, motionDelta, ringContrast, radialCoverage, deadwaxCrisp, gray };
         } else {
           if (lumaStdDev < 16 || motionDelta > 24.0) {
-            return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, gray };
+            return { status: "blur", label: "Frame full sleeve & hold steady", locked: false, score: sharpness, motionDelta, corners: { tl: false, tr: false, br: false, bl: false }, gray };
           }
+          // Lightweight 4-side square jacket fill detection along the outer guide inset
+          const bandMin = Math.floor(w * 0.05);
+          const bandMax = Math.floor(w * 0.24);
+          const spanStart = Math.floor(w * 0.22);
+          const spanEnd = Math.floor(w * 0.78);
+          let topHits = 0, botHits = 0, leftHits = 0, rightHits = 0;
+          const spanLen = Math.max(1, spanEnd - spanStart);
+          for (let x = spanStart; x < spanEnd; x++) {
+            let maxTop = 0, maxBot = 0;
+            for (let y = bandMin; y < bandMax; y++) {
+              const gt = Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+              if (gt > maxTop) maxTop = gt;
+              const yb = h - 1 - y;
+              const gb = Math.abs(gray[(yb + 1) * w + x] - gray[(yb - 1) * w + x]);
+              if (gb > maxBot) maxBot = gb;
+            }
+            if (maxTop >= 14) topHits++;
+            if (maxBot >= 14) botHits++;
+          }
+          for (let y = spanStart; y < spanEnd; y++) {
+            let maxLeft = 0, maxRight = 0;
+            const row = y * w;
+            for (let x = bandMin; x < bandMax; x++) {
+              const gl = Math.abs(gray[row + x + 1] - gray[row + x - 1]);
+              if (gl > maxLeft) maxLeft = gl;
+              const xr = w - 1 - x;
+              const gr = Math.abs(gray[row + xr + 1] - gray[row + xr - 1]);
+              if (gr > maxRight) maxRight = gr;
+            }
+            if (maxLeft >= 14) leftHits++;
+            if (maxRight >= 14) rightHits++;
+          }
+          const topOk = (topHits / spanLen) >= 0.42;
+          const botOk = (botHits / spanLen) >= 0.42;
+          const leftOk = (leftHits / spanLen) >= 0.42;
+          const rightOk = (rightHits / spanLen) >= 0.42;
+          const sidesDetected = (topOk ? 1 : 0) + (botOk ? 1 : 0) + (leftOk ? 1 : 0) + (rightOk ? 1 : 0);
+          const corners = {
+            tl: topOk || leftOk,
+            tr: topOk || rightOk,
+            br: botOk || rightOk,
+            bl: botOk || leftOk
+          };
+          if (sidesDetected < 3) {
+            return { status: "no_target", label: "Fill the corner guides with the square jacket", locked: false, score: sharpness, motionDelta, sidesDetected, corners, gray };
+          }
+          const coverLabel = state.cameraAutoCapture
+            ? "Square jacket locked ✓ · Auto-snapping…"
+            : "Square jacket locked ✓ — tap to snap";
+          return { status: "good", label: coverLabel, locked: true, score: sharpness, motionDelta, sidesDetected, corners: { tl: true, tr: true, br: true, bl: true }, gray };
         }
 
         const readyLabel = state.cameraAutoCapture
           ? "Locked · Holding to auto-snap…"
-          : (mode === "barcode" ? "Barcode locked — tap to snap" : (mode === "pressing" ? "Label & deadwax locked — tap to snap" : "Good light & focus — tap to snap"));
+          : (mode === "barcode" ? "Barcode locked ✓ — tap to snap" : (mode === "pressing" ? "Label & deadwax locked — tap to snap" : "Square jacket locked ✓ — tap to snap"));
         return { status: "good", label: readyLabel, locked: true, score: sharpness, motionDelta, gray };
       } catch (e) {
         return { status: "idle", label: "", locked: false, score: 0, motionDelta: 0 };
@@ -15135,19 +15344,59 @@
             stage.classList.toggle("ring-emerald-400/40", q.locked);
           }
 
+          // Live reticle feedback (zero full re-render)
+          const cornerWrap = document.getElementById("vf-corner-brackets");
+          if (cornerWrap) {
+            cornerWrap.classList.toggle("vf-target-locked", Boolean(q.locked));
+            cornerWrap.classList.toggle("vf-target-searching", !q.locked);
+            const cMap = q.corners || { tl: q.locked, tr: q.locked, br: q.locked, bl: q.locked };
+            cornerWrap.querySelectorAll("[data-vf-corner]").forEach(el => {
+              const key = el.getAttribute("data-vf-corner");
+              el.classList.toggle("vf-corner-locked", Boolean(q.locked || (cMap && cMap[key])));
+            });
+          }
+          const pressingWrap = document.getElementById("pressing-circle-reticle");
+          if (pressingWrap) {
+            pressingWrap.classList.toggle("vf-target-locked", Boolean(q.locked));
+            pressingWrap.classList.toggle("vf-target-searching", !q.locked);
+            const ringEl = document.getElementById("pressing-outer-ring");
+            if (ringEl) {
+              ringEl.classList.toggle("vf-reticle-box-locked", Boolean(q.locked));
+              ringEl.classList.toggle("vf-ring-deadwax", Boolean(q.locked && q.deadwaxCrisp));
+            }
+          }
+          const barcodeWrap = document.getElementById("barcode-reticle");
+          if (barcodeWrap) {
+            barcodeWrap.classList.toggle("vf-target-locked", Boolean(q.locked));
+            barcodeWrap.classList.toggle("vf-target-searching", !q.locked);
+            const bBox = document.getElementById("barcode-target-box");
+            const bLaser = document.getElementById("barcode-laser-line");
+            if (bBox) bBox.classList.toggle("vf-reticle-box-locked", Boolean(q.locked));
+            if (bLaser) {
+              bLaser.classList.toggle("vf-laser-locked", Boolean(q.locked));
+              bLaser.classList.toggle("vf-laser-sweep", !q.locked);
+            }
+          }
+
+          const autoBar = document.getElementById("vf-auto-progress");
           if (q.locked) {
             liveQualityGoodStreak++;
+            if (autoBar) {
+              autoBar.style.width = state.cameraAutoCapture ? `${Math.min(100, liveQualityGoodStreak * 25)}%` : "0%";
+            }
             if (!liveQualityWasLocked && liveQualityGoodStreak >= 2) {
               liveQualityWasLocked = true;
               triggerNativeHaptic("medium");
             }
             if (state.cameraAutoCapture && liveQualityGoodStreak >= 4) {
               liveQualityGoodStreak = 0;
+              if (autoBar) autoBar.style.width = "0%";
               captureLiveCameraFrame();
             }
           } else {
             liveQualityGoodStreak = 0;
             liveQualityWasLocked = false;
+            if (autoBar) autoBar.style.width = "0%";
           }
         } catch (e) {}
       }, 220);
@@ -15202,11 +15451,23 @@
           if (rawVal && rawVal.length >= 8) {
             liveBarcodeDetectedAt = Date.now();
             state.barcodeQuery = rawVal;
-            stopLiveCamera(true);
             triggerNativeHaptic("success");
-            showToast(`Detected barcode ${rawVal}`);
-            render();
-            searchCatalogManual(rawVal, { barcode: true });
+            const bBox = document.getElementById("barcode-target-box");
+            const bLaser = document.getElementById("barcode-laser-line");
+            const bPill = document.getElementById("vf-barcode-decoded-pill");
+            if (bBox) bBox.classList.add("vf-reticle-box-locked");
+            if (bLaser) { bLaser.classList.add("vf-laser-locked"); bLaser.classList.remove("vf-laser-sweep"); }
+            if (bPill) {
+              bPill.textContent = `✓ ${rawVal}`;
+              bPill.classList.remove("hidden");
+            }
+            stopLiveBarcodeLoop();
+            setTimeout(() => {
+              stopLiveCamera(true);
+              showToast(`Detected barcode ${rawVal}`);
+              render();
+              searchCatalogManual(rawVal, { barcode: true });
+            }, 340);
           }
         } catch (e) {}
         busy = false;
@@ -16471,20 +16732,20 @@
 
           <!-- Lookup Top Mode Bar: Scan | Listen | Search | Upload + compact Tip button -->
           <div class="flex items-center gap-1.5 mb-4">
-            <div id="scan-mode-bar" class="flex-1 min-w-0 grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
-              <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <div id="scan-mode-bar" class="eg-inpage-tab-bar flex-1 min-w-0 grid grid-cols-4 gap-0.5 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+              <button type="button" data-scan-mode="${isCoverMode || isPressingMode || isBarcodeMode ? state.scanMode : 'cover'}" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${(isCoverMode || isPressingMode || isBarcodeMode) ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="scan" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("scanMode")}</span>
               </button>
-              <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <button type="button" data-scan-mode="sound" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSoundMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("listenMode")}</span>
               </button>
-              <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <button type="button" data-scan-mode="search" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isSearchMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("searchMode")}</span>
               </button>
-              <button type="button" id="photo-library-btn" data-scan-mode="upload" aria-label="Upload photo or audio file" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+              <button type="button" id="photo-library-btn" data-scan-mode="upload" aria-label="Upload photo or audio file" class="scan-mode-btn flex items-center justify-center gap-1 text-center leading-tight py-1.5 px-1 text-[11px] font-medium rounded-lg transition ${isUploadMode ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
                 <i data-lucide="upload" class="w-3.5 h-3.5 shrink-0"></i>
                 <span>${t("uploadMode")}</span>
               </button>
@@ -16666,19 +16927,20 @@
                 </div>
               `)}
 
+              ${state.cameraLive ? `<div class="absolute top-0 inset-x-0 h-1 bg-transparent z-30 pointer-events-none"><div id="vf-auto-progress" class="h-full bg-emerald-400 transition-all duration-200" style="width:0%"></div></div>` : ''}
               ${!hasPreview ? (isCoverMode ? `
-                <!-- Cover Art Corner Brackets (Equal square inset in dead & live modes; brighten when locked) -->
+                <!-- Cover Art Corner Brackets (Equal square inset in dead & live modes; light up emerald per-corner when square jacket fills frame) -->
                 <div id="vf-corner-brackets" class="absolute inset-6 aspect-square m-auto pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
-                  <div class="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tl-xl"></div>
-                  <div class="absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tr-xl"></div>
-                  <div class="absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-bl-xl"></div>
-                  <div class="absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-br-xl"></div>
+                  <div data-vf-corner="tl" class="vf-corner-piece absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tl-xl"></div>
+                  <div data-vf-corner="tr" class="vf-corner-piece absolute top-0 right-0 w-8 h-8 border-t-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-tr-xl"></div>
+                  <div data-vf-corner="bl" class="vf-corner-piece absolute bottom-0 left-0 w-8 h-8 border-b-2 border-l-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-bl-xl"></div>
+                  <div data-vf-corner="br" class="vf-corner-piece absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/75 border-dashed' : 'border-amber-400'} rounded-br-xl"></div>
                 </div>
                 ${!state.cameraLive ? `<div id="cover-vf-guide" class="sr-only" aria-hidden="true"></div>` : ''}
               ` : (isPressingMode ? `
-                <!-- Circular Center-Label & Deadwax Reticle (Identical square center in dead & live modes; brightens when locked) -->
+                <!-- Circular Center-Label & Deadwax Reticle (Identical square center in dead & live modes; turns emerald when label & deadwax lock) -->
                 <div id="pressing-circle-reticle" class="absolute inset-0 flex items-center justify-center p-6 pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
-                  <div class="w-56 h-56 max-w-full max-h-full aspect-square rounded-full border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.18)]">
+                  <div id="pressing-outer-ring" class="w-56 h-56 max-w-full max-h-full aspect-square rounded-full border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.18)] transition-all">
                     <div class="w-24 h-24 rounded-full border border-dashed border-amber-400/75 flex flex-col items-center justify-center px-2 text-center">
                       <span class="w-3 h-3 rounded-full border-2 border-amber-400/90"></span>
                       ${state.cameraLive ? `<span class="mt-1.5 text-[8.5px] font-mono uppercase tracking-wider text-amber-300">Label</span>` : ''}
@@ -16686,18 +16948,19 @@
                   </div>
                 </div>
               ` : `
-                <!-- Horizontal Barcode Target & Laser Scanline (Clean — no background SVG bars) -->
-                <div id="barcode-reticle" class="absolute inset-0 flex items-center justify-center p-6 pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
-                  <div class="relative w-full max-w-[280px] h-28 rounded-2xl border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex flex-col items-center justify-center overflow-hidden">
-                    <div class="absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.95)]"></div>
+                <!-- Horizontal Barcode Target & Laser Scanline (Sweeps while searching, locks emerald & shows decoded digits on hit) -->
+                <div id="barcode-reticle" class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 pointer-events-none ${state.cameraLive ? (state.cameraQuality && state.cameraQuality.locked ? 'vf-target-locked' : 'vf-target-searching') : ''}">
+                  <div id="barcode-target-box" class="relative w-full max-w-[280px] h-28 rounded-2xl border-2 ${state.cameraLive && !(state.cameraQuality && state.cameraQuality.locked) ? 'border-amber-400/70 border-dashed' : 'border-amber-400'} flex flex-col items-center justify-center overflow-hidden transition-all">
+                    <div id="barcode-laser-line" class="absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.95)] ${state.cameraLive ? 'vf-laser-sweep' : ''}"></div>
                     <span class="absolute bottom-1.5 text-[9.5px] font-mono uppercase tracking-widest text-amber-300">UPC / EAN-13</span>
                   </div>
+                  <div id="vf-barcode-decoded-pill" class="hidden px-3 py-1 rounded-full bg-emerald-950/90 border border-emerald-400/70 text-emerald-300 font-mono text-[11px] font-bold tracking-wider shadow-lg"></div>
                 </div>
               `)) : ''}
 
               <!-- Top Vision Status Pill & Live Camera Controls -->
-              <div class="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
-                <div class="vf-pill pointer-events-auto px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap">
+              <div class="absolute top-3 inset-x-3 flex items-center ${state.cameraLive ? 'justify-between' : 'justify-center'} gap-2 pointer-events-none">
+                <div id="vf-vision-status-pill" class="vf-pill pointer-events-auto px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10.5px] font-medium text-zinc-200 flex items-center justify-center text-center gap-1.5 whitespace-nowrap">
                   ${state.cameraLive ? `
                     <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
                     <span class="font-semibold text-emerald-300">LIVE</span>
@@ -18759,14 +19022,14 @@
 
           <!-- iOS 4-Way Segmented Control: Pressing | Story | Creators | Tracks -->
           <div class="sticky top-0 z-20 px-5 py-3 bg-[#0c0c0f] border-b border-zinc-800/60">
-            <div class="grid grid-cols-4 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[11px] font-medium gap-0.5">
+            <div class="eg-inpage-tab-bar grid grid-cols-4 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[11px] font-medium gap-0.5">
               ${[
                 { id: "pressing", label: t("segPressing") },
                 { id: "story", label: t("segStory") },
                 { id: "personnel", label: t("segWhoPlays") },
                 { id: "tracks", label: t("segTracks") || "Tracks" }
               ].map(seg => `
-                <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 px-1 rounded-lg truncate transition ${(state.storySection === seg.id || (seg.id === "pressing" && state.storySection === "discogs")) ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 px-1 rounded-lg truncate transition ${(state.storySection === seg.id || (seg.id === "pressing" && state.storySection === "discogs")) ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
                   ${seg.label}
                 </button>
               `).join('')}
@@ -20302,16 +20565,16 @@
           </div>
 
           <!-- Shelf | Wantlist | Recent Top Switcher -->
-          <div id="shelf-section-toggle" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
-            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection !== 'wantlist' && state.shelfSection !== 'recent' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+          <div id="shelf-section-toggle" class="eg-inpage-tab-bar grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
+            <button type="button" data-shelf-section="shelf" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection !== 'wantlist' && state.shelfSection !== 'recent' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="library" class="w-3.5 h-3.5 shrink-0"></i>
               <span class="truncate">Shelf (${state.crateIds.length})</span>
             </button>
-            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-shelf-section="wantlist" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'wantlist' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="bookmark" class="w-3.5 h-3.5 shrink-0"></i>
               <span class="truncate">Wantlist (${(state.wantlistIds || []).length})</span>
             </button>
-            <button type="button" data-shelf-section="recent" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'recent' ? 'bg-amber-400 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-shelf-section="recent" class="shelf-section-btn flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition ${state.shelfSection === 'recent' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <i data-lucide="history" class="w-3.5 h-3.5 shrink-0"></i>
               <span class="truncate">Recent (${(state.recentHistory || []).length})</span>
             </button>
@@ -21624,14 +21887,14 @@
           </div>
 
           <!-- Community Section Switcher: Feed | Collectors | Transfers -->
-          <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
-            <button type="button" data-social-section="feed" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${isFeed ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+          <div class="eg-inpage-tab-bar grid grid-cols-3 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+            <button type="button" data-social-section="feed" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${isFeed ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               Feed (${posts.length})
             </button>
-            <button type="button" data-social-section="people" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${state.socialSection === 'people' ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-social-section="people" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition ${state.socialSection === 'people' ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               Collectors (${users.length})
             </button>
-            <button type="button" data-social-section="transfers" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition flex items-center justify-center gap-1 ${isTransfers ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+            <button type="button" data-social-section="transfers" class="social-sec-btn py-1.5 text-xs font-medium rounded-lg transition flex items-center justify-center gap-1 ${isTransfers ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
               <span>Transfers</span>
               ${transferActionCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-amber-400 text-zinc-950 text-[9.5px] font-bold">${transferActionCount}</span>` : ''}
             </button>
@@ -22425,6 +22688,29 @@
                 }).join('')}
               </div>
               <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">${themeHint}</p>
+
+              <!-- Night View Navigation & In-Page Tabs Style Selector -->
+              <div id="settings-night-tab-style" class="mt-3.5 pt-3.5 border-t border-zinc-800/80">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">Night Tabs Style</span>
+                  <span class="text-[10.5px] font-medium text-amber-400">${state.nightTabStyle === 'underline' ? 'Option A · Underline' : (state.nightTabStyle === 'recessed' ? 'Option B · Recessed' : 'Current')}</span>
+                </div>
+                <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 gap-1">
+                  ${[
+                    { id: "current", label: "Current" },
+                    { id: "underline", label: "Option A" },
+                    { id: "recessed", label: "Option B" }
+                  ].map(opt => {
+                    const active = (state.nightTabStyle || "current") === opt.id;
+                    return `
+                      <button type="button" data-night-tab-style="${opt.id}" class="night-tab-style-btn flex items-center justify-center py-2 px-1.5 rounded-lg text-[11px] font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                        <span>${opt.label}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+                <p class="text-[11px] text-zinc-400 mt-2 leading-snug">${state.nightTabStyle === 'underline' ? 'Option A: Borderless white underline sub-tabs + elevated obsidian bottom dock with amber top-bar glow.' : (state.nightTabStyle === 'recessed' ? 'Option B: Deep black recessed tab tray with a lifted white pill + elevated obsidian bottom dock.' : 'Current: Classic dark charcoal tab bars and bottom navigation bar.')}</p>
+              </div>
 
               ${UX_STYLES_ENABLED ? renderUxStyleSettingsSection() : ""}
             </div>
@@ -26178,6 +26464,10 @@
 
       document.querySelectorAll(".theme-mode-btn").forEach(btn => {
         btn.addEventListener("click", () => setThemeMode(btn.dataset.themeMode));
+      });
+
+      document.querySelectorAll(".night-tab-style-btn").forEach(btn => {
+        btn.addEventListener("click", () => setNightTabStyle(btn.dataset.nightTabStyle));
       });
 
       document.querySelectorAll(".ux-style-btn").forEach(btn => {

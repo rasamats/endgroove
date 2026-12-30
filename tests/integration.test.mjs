@@ -8069,8 +8069,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.93", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.93-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.1.94", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.1.94-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8097,7 +8097,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.93"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.94"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8216,8 +8216,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.93"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "93"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.1.94"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "94"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10849,4 +10849,9 @@ test("v0.1.92: Lookup tab header, iOS 26 top blur fix, and Record View multi-pho
   assert.strictEqual(res.afterRemoveCount, 1, "Deleting a record photo updates stored count cleanly");
   assert.ok(html.includes('${recentItems.length} of ${recentAll.length} shown'), "Recent view uses same X of Y shown counter as Shelf & Wantlist");
   assert.ok(!html.includes('up to ${state.historyMaxCount} records'), "Recent view removes Last N weeks / up to M records label");
+  assert.ok(html.includes('id="settings-night-tab-style"'), "Settings -> Appearance renders Night Tabs Style selector");
+  assert.ok(html.includes('data-night-tab-style="underline"') || html.includes('setNightTabStyle'), "Night Tabs Style supports Current, Option A (underline), and Option B (recessed)");
+  assert.ok(html.includes('night-tabs-underline') && html.includes('night-tabs-recessed'), "CSS rules for both Night View tab options are present");
+  assert.ok(html.includes("state.cameraLive ? 'justify-between' : 'justify-center'"), "Vision Ready • Align Jacket pill centers horizontally when idle");
+  assert.ok(html.includes('data-vf-corner="tl"') && html.includes('id="vf-barcode-decoded-pill"') && html.includes('deadwaxCrisp'), "Live viewfinder provides real-time square jacket corner lock, barcode decoded badge, and deadwax sharpness feedback");
 });
