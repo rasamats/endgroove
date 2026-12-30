@@ -2645,7 +2645,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.13";
+    const APP_VERSION = "0.2.14";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2694,6 +2694,17 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.14",
+        date: "2026-12-30",
+        label: "Discogs Sync Adapter, Multi-Copy Delete Guard & Global Currency",
+        notes: [
+          "Added DiscogsSyncQueue outbox & incremental-pull adapters (executeDiscogsOutboxItem / fetchDiscogsIncrementalPage) mapping local mutations to discogs.mjs actions + username without double-counting rate limits.",
+          "Protected Discogs collections against accidental multi-copy deletion: discogs.mjs now returns 409 Conflict if multiple copies exist and instance_id is omitted, plus folder-move fallback on 404.",
+          "Wired Shelf Visibility changes in Settings to cloud sync, reset pending friend-remove confirmation on modal close, and wired formatCurrencySymbol() across Decision Screen, In Hand, Bin Log, and price toasts.",
+          "Expanded pure-JS QR encoder to Version 9 (230 bytes) with safe length-header clamping, added 8–15s timeouts to all remaining discogs.mjs and chat.mjs fetches, and supported regional countryCode on Tidal."
+        ]
+      },
       {
         version: "0.2.13",
         date: "2026-12-30",
@@ -12377,9 +12388,9 @@
         return { tone: "emerald", label: `Great deal (−$${Math.abs(diff).toFixed(0)} vs Discogs)` };
       }
       if (pct >= 0.18) {
-        return { tone: "rose", label: `Above median (+$${diff.toFixed(0)} vs Discogs)` };
+        return { tone: "rose", label: `Above median (+${formatCurrencySymbol()}${diff.toFixed(0)} vs Discogs)` };
       }
-      return { tone: "amber", label: `Fair price (${diff >= 0 ? "+" : "−"}$${Math.abs(diff).toFixed(0)} vs Discogs)` };
+      return { tone: "amber", label: `Fair price (${diff >= 0 ? "+" : "−"}${formatCurrencySymbol()}${Math.abs(diff).toFixed(0)} vs Discogs)` };
     }
 
     function refreshNativeAudioRoute() {
@@ -18779,8 +18790,8 @@
                     ? (deal.tone === "emerald" ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30" : deal.tone === "rose" ? "bg-rose-500/15 text-rose-300 border-rose-400/30" : "bg-zinc-800 text-zinc-300 border-zinc-700")
                     : "";
                   const priceLabel = item.sticker_price != null
-                    ? "$" + Number(item.sticker_price).toFixed(0)
-                    : (item.median_price != null ? "~$" + Number(item.median_price).toFixed(0) : "—");
+                    ? formatCurrencySymbol() + Number(item.sticker_price).toFixed(0)
+                    : (item.median_price != null ? "~" + formatCurrencySymbol() + Number(item.median_price).toFixed(0) : "—");
                   return `
                     <div data-list-row-id="${escapeHtml(item.item_id)}" data-in-hand-row="${escapeHtml(item.item_id)}" class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2.5">
                       <button type="button" data-open-decision-item="${escapeHtml(item.item_id)}" class="min-w-0 flex-1 text-left">
@@ -18798,7 +18809,7 @@
               </div>
               <div class="sticky bottom-2 mt-4 pt-2">
                 <button type="button" id="in-hand-checkout-btn" class="w-full py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm shadow-xl transition">
-                  Checkout (${inHandItems.length}) • Est. $${estTotal.toFixed(0)}
+                  Checkout (${inHandItems.length}) • Est. ${formatCurrencySymbol()}${estTotal.toFixed(0)}
                 </button>
               </div>
             `}
@@ -18862,6 +18873,8 @@
 
     function closeSettingsModal() {
       state.settingsModalOpen = false;
+      state.pendingRemoveFriendId = "";
+      settingsVersionTapCount = 0;
       render();
     }
 
@@ -19020,6 +19033,7 @@
           state.profileVisibility = val;
           state.profilePublic = val !== "private";
           saveSettingsModalPrefs();
+          if (typeof persistCrate === "function") persistCrate();
           if (typeof showToast === "function") showToast(`Shelf visibility: ${val}`);
           render();
         });
@@ -19131,7 +19145,7 @@
           if (typeof showToast === "function") showToast("Syncing pending changes with Discogs…");
           try {
             if (DiscogsSyncQueue.getPendingCount() > 0) {
-              await DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
+              await DiscogsSyncQueue.drainOutbox({ executor: executeDiscogsOutboxItem });
             }
             if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
           } catch (_) {
@@ -19157,7 +19171,7 @@
           if (typeof showToast === "function") showToast("Running full Discogs reconcile…");
           try {
             if (DiscogsSyncQueue.getPendingCount() > 0) {
-              await DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
+              await DiscogsSyncQueue.drainOutbox({ executor: executeDiscogsOutboxItem });
             }
             if (typeof importDiscogsCollection === "function") await importDiscogsCollection();
             if (typeof importDiscogsWantlist === "function") await importDiscogsWantlist();
@@ -28066,7 +28080,7 @@
             storeName: storeEl ? storeEl.value : ""
           });
           state.showPurchasePriceEditor = false;
-          showToast(priceVal ? `Saved purchase price ($${Number(priceVal).toFixed(2)}) & added to Shelf` : "Marked as bought & added to Shelf");
+          showToast(priceVal ? `Saved purchase price (${formatCurrencySymbol()}${Number(priceVal).toFixed(2)}) & added to Shelf` : "Marked as bought & added to Shelf");
           render();
         });
       }
@@ -28095,7 +28109,7 @@
             return;
           }
           setAlbumPurchaseInfo(aid, { price: priceVal, source: "store", storeName: state.storeName || "" });
-          showToast(`Bought at ${state.storeName || "store"} for $${Number(priceVal).toFixed(2)} · Added to Shelf`);
+          showToast(`Bought at ${state.storeName || "store"} for ${formatCurrencySymbol()}${Number(priceVal).toFixed(2)} · Added to Shelf`);
           render();
         });
       }
@@ -30137,7 +30151,7 @@
         const age = formatRelativePassedAge(lp.created_at, now);
         const sameStore = currentStoreName && lp.store_name && currentStoreName.toLowerCase() === lp.store_name.toLowerCase();
         const where = sameStore ? "HERE " : (lp.store_name ? `AT ${lp.store_name.toUpperCase()} ` : "");
-        const pricePart = lp.sticker_price != null ? ` ($${Number(lp.sticker_price).toFixed(0)})` : "";
+        const pricePart = lp.sticker_price != null ? ` (${formatCurrencySymbol()}${Number(lp.sticker_price).toFixed(0)})` : "";
         return {
           status: "passed_previously",
           tone: "rose",
@@ -30436,7 +30450,7 @@
                 </div>
                 <div class="border-x border-zinc-800">
                   <p class="text-[10px] uppercase tracking-wider text-amber-400 font-semibold">Median</p>
-                  <p class="text-sm font-extrabold text-white">${ds.medianPrice ? "$" + ds.medianPrice.toFixed(0) : "—"}</p>
+                  <p class="text-sm font-extrabold text-white">${ds.medianPrice ? formatCurrencySymbol() + ds.medianPrice.toFixed(0) : "—"}</p>
                 </div>
                 <div>
                   <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">High</p>
@@ -30451,7 +30465,7 @@
                   </div>
                 ` : `
                   <button type="button" id="decision-sticker-toggle-btn" class="px-2.5 py-1 rounded-full border text-xs font-bold transition ${dealChipClass}">
-                    ${ds.stickerPrice != null ? `Sticker $${Number(ds.stickerPrice).toFixed(0)}` : "+ Sticker $"}
+                    ${ds.stickerPrice != null ? `Sticker ${formatCurrencySymbol()}${Number(ds.stickerPrice).toFixed(0)}` : `+ Sticker ${formatCurrencySymbol()}`}
                   </button>
                 `}
                 ${deal ? `<span id="decision-price-delta" class="text-xs font-bold ${deal.tone === 'emerald' ? 'text-emerald-400' : deal.tone === 'rose' ? 'text-rose-400' : 'text-zinc-300'}">${deal.diff >= 0 ? '+$' : '-$'}${Math.abs(deal.diff).toFixed(0)} (${escapeHtml(deal.label)})</span>` : `<span class="text-[11px] text-zinc-500">${((typeof navigator !== "undefined" && navigator.onLine === false) || ds.priceStatus === "offline") && !ds.medianPrice ? "Saved for when online" : "Tap to compare vs. Median"}</span>`}
@@ -31354,8 +31368,9 @@
     // -------------------------------------------------------------------------
     // Live Wiring Helpers (Discogs 2-Step Proxy, Bulk Bar, Live Capture, Boot)
     // -------------------------------------------------------------------------
-    async function liveFetchDiscogsProxy(payload) {
-      if (typeof DiscogsRateLimitGovernor !== "undefined") DiscogsRateLimitGovernor.recordRequest();
+    async function liveFetchDiscogsProxy(payload, opts = {}) {
+      const trackGov = !opts.skipGovernorRecord && typeof DiscogsRateLimitGovernor !== "undefined";
+      if (trackGov) DiscogsRateLimitGovernor.recordRequest();
       const res = await fetch("/.netlify/functions/discogs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -31367,13 +31382,52 @@
         })
       });
       const data = await res.json().catch(() => ({ ok: false }));
-      if (typeof DiscogsRateLimitGovernor !== "undefined") {
-        const hdrRem = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("X-Discogs-Ratelimit-Remaining")) : NaN;
-        const bodyRem = data && data.rateLimit && data.rateLimit.remaining != null ? Number(data.rateLimit.remaining) : NaN;
-        const remaining = Number.isFinite(bodyRem) ? bodyRem : (Number.isFinite(hdrRem) ? hdrRem : null);
+      const hdrRem = res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("X-Discogs-Ratelimit-Remaining")) : NaN;
+      const bodyRem = data && data.rateLimit && data.rateLimit.remaining != null ? Number(data.rateLimit.remaining) : NaN;
+      const remaining = Number.isFinite(bodyRem) ? bodyRem : (Number.isFinite(hdrRem) ? hdrRem : null);
+      if (trackGov) {
         DiscogsRateLimitGovernor.recordResponse({ status: res.status, remaining });
       }
-      return data;
+      return { ...data, status: res.status, rateLimit: { ...(data && data.rateLimit ? data.rateLimit : {}), remaining } };
+    }
+
+    async function executeDiscogsOutboxItem(item, payload = {}) {
+      const username = String(state.discogsUsername || "").trim();
+      const p = payload && typeof payload === "object" ? payload : {};
+      const releaseId = String(p.releaseId || p.discogs_release_id || "").trim();
+      const instanceId = String(p.instanceId || p.discogs_instance_id || "").trim();
+      const folderId = Number(p.folderId || p.discogs_folder_id || state.defaultDiscogsFolderId || 1) || 1;
+      const mut = String(item && item.mutation_type || "").trim();
+      const actionMap = {
+        shelf_add: "add",
+        shelf_delete: "remove",
+        condition_update: "update_condition",
+        wantlist_add: "wantlist_add",
+        wantlist_remove: "wantlist_remove"
+      };
+      const action = actionMap[mut];
+      if (!action || !username || !releaseId) {
+        return { ok: false, status: 400, error: "Missing Discogs username, releaseId, or unsupported mutation_type" };
+      }
+      const reqBody = { action, username, releaseId, folderId };
+      if (instanceId) reqBody.instanceId = instanceId;
+      if (mut === "condition_update") {
+        if (p.mediaCondition != null) reqBody.mediaCondition = p.mediaCondition;
+        if (p.sleeveCondition != null) reqBody.sleeveCondition = p.sleeveCondition;
+        if (p.notes != null) reqBody.notes = p.notes;
+      }
+      return liveFetchDiscogsProxy(reqBody, { skipGovernorRecord: true });
+    }
+
+    async function fetchDiscogsIncrementalPage(opts = {}) {
+      const username = String(state.discogsUsername || "").trim();
+      if (!username) return { ok: false, status: 400, error: "Missing Discogs username" };
+      return liveFetchDiscogsProxy({
+        action: "import",
+        username,
+        page: Number(opts.page || 1) || 1,
+        perPage: Number(opts.perPage || 100) || 100
+      }, { skipGovernorRecord: true });
     }
 
     function isAnyModalOpen() {
@@ -31517,7 +31571,8 @@
         [5, 134, 26, 1, [6, 30]],
         [6, 172, 18, 2, [6, 34]],
         [7, 196, 20, 2, [6, 22, 38]],
-        [8, 242, 24, 2, [6, 24, 42]]
+        [8, 242, 24, 2, [6, 24, 42]],
+        [9, 292, 30, 2, [6, 26, 46]]
       ];
       let spec = SPECS[SPECS.length - 1];
       for (const s of SPECS) {
@@ -31531,9 +31586,10 @@
       // Build Byte-mode bit stream
       const bits = [];
       const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+      const encBytes = bytes.slice(0, Math.min(255, dataCw - 2));
       pushBits(0b0100, 4); // Byte mode indicator
-      pushBits(Math.min(bytes.length, 255), 8);
-      for (const b of bytes.slice(0, dataCw - 2)) pushBits(b, 8);
+      pushBits(encBytes.length, 8);
+      for (const b of encBytes) pushBits(b, 8);
       pushBits(0, Math.min(4, dataCw * 8 - bits.length));
       while (bits.length % 8 !== 0) bits.push(0);
       const dataBytes = [];
@@ -32002,7 +32058,7 @@
         } catch (_) {}
         try {
           if (DiscogsSyncQueue.getPendingCount() > 0) {
-            DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy });
+            DiscogsSyncQueue.drainOutbox({ executor: executeDiscogsOutboxItem });
           }
         } catch (_) {}
       });
@@ -32670,7 +32726,7 @@
     try { checkIncomingClaimLinkOnBoot(); } catch (_) {}
     try {
       if (hasAnyDiscogsCredential() && DiscogsSyncQueue.shouldRunIncrementalPull()) {
-        DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: liveFetchDiscogsProxy }).catch(() => {});
+        DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: fetchDiscogsIncrementalPage }).catch(() => {});
       }
     } catch (_) {}
     if (canCallCloudApi()) {

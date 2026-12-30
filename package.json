@@ -1,6 +1,6 @@
 {
   "name": "endgroove",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "type": "module",
   "dependencies": {
     "@netlify/blobs": "^8.0.0",

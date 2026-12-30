@@ -476,7 +476,7 @@ async function resolveTidalAlbum(artist, title, trackTitles = [], singleTrackTit
   };
   const searchQuery = singleTrackTitle ? `${artist} ${singleTrackTitle}` : `${artist} ${title}`;
   const q = encodeURIComponent(searchQuery);
-  const res = await fetch(`https://openapi.tidal.com/v2/searchResults/${q}?countryCode=US&include=albums,tracks`, { headers, signal: makeTimeoutSignal(8000) });
+  const res = await fetch(`https://openapi.tidal.com/v2/searchResults/${q}?countryCode=${encodeURIComponent(String(countryCode || "US").toUpperCase())}&include=albums,tracks`, { headers, signal: makeTimeoutSignal(8000) });
   if (!res.ok) {
     const key = normKey(singleTrackTitle);
     return {

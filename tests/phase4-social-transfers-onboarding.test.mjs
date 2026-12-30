@@ -621,8 +621,8 @@ test("Phase 4.7: Adversarial security, rate-limit recovery, local QR & UX regres
 test("Phase 4.8: External sync/QR fixes & Settings dialog overhaul (v0.2.13)", () => {
   const html = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
   const streamSrc = fs.readFileSync(path.join(process.cwd(), "netlify/functions/stream-resolve.mjs"), "utf8");
-  assert.ok(html.includes("DiscogsSyncQueue.drainOutbox({ executor: liveFetchDiscogsProxy })"));
-  assert.ok(html.includes("DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: liveFetchDiscogsProxy })"));
+  assert.ok(html.includes("DiscogsSyncQueue.drainOutbox({ executor: executeDiscogsOutboxItem })"));
+  assert.ok(html.includes("DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: fetchDiscogsIncrementalPage })"));
   assert.ok(streamSrc.includes("AbortSignal.timeout"));
   assert.ok(streamSrc.includes("SOCS="));
 
@@ -684,4 +684,35 @@ test("Phase 4.8: External sync/QR fixes & Settings dialog overhaul (v0.2.13)", (
   assert.equal(res.hasEditableFolder, true);
   assert.equal(res.hasDiscogsConnect, true);
   assert.equal(res.noHardcodedObsidian, true);
+});
+
+
+test("Phase 4.9: v0.2.14 Discogs sync adapter, multi-copy remove 409 guard, QR V9, currency & Settings cleanup", async () => {
+  const html = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+  const discogsSrc = fs.readFileSync(path.join(process.cwd(), "netlify/functions/discogs.mjs"), "utf8");
+
+  // 1. Outbox & incremental pull adapters map to discogs.mjs actions without double-counting governor
+  assert.ok(html.includes("async function executeDiscogsOutboxItem(item, payload = {})"));
+  assert.ok(html.includes("async function fetchDiscogsIncrementalPage(opts = {})"));
+  assert.ok(html.includes("DiscogsSyncQueue.drainOutbox({ executor: executeDiscogsOutboxItem })"));
+  assert.ok(html.includes("DiscogsSyncQueue.runIncrementalLaunchPull({ fetcher: fetchDiscogsIncrementalPage })"));
+  assert.ok(html.includes("skipGovernorRecord: true"));
+
+  // 2. Multi-copy remove 409 guard in discogs.mjs
+  assert.ok(discogsSrc.includes("if (copies.length > 1 && body.allowFirstCopyFallback !== true)"));
+  assert.ok(discogsSrc.includes("status: 409"));
+  assert.ok(discogsSrc.includes("ambiguousCopies: copies.length"));
+
+  // 3. Settings visibility sync + closeSettingsModal cleanup
+  assert.ok(html.includes('state.pendingRemoveFriendId = "";'));
+  assert.ok(html.includes("settingsVersionTapCount = 0;"));
+  assert.ok(html.includes('if (typeof persistCrate === "function") persistCrate();'));
+
+  // 4. Currency symbol wired across Decision Screen & In Hand
+  assert.ok(html.includes('${ds.medianPrice ? formatCurrencySymbol() + ds.medianPrice.toFixed(0) : "—"}'));
+  assert.ok(html.includes('Checkout (${inHandItems.length}) • Est. ${formatCurrencySymbol()}${estTotal.toFixed(0)}'));
+
+  // 5. QR Version 9 (230 bytes) + safe length clamp
+  assert.ok(html.includes("[9, 292, 30, 2, [6, 26, 46]]"));
+  assert.ok(html.includes("const encBytes = bytes.slice(0, Math.min(255, dataCw - 2));"));
 });

@@ -1,3 +1,9 @@
+function makeDiscogsTimeoutSignal(ms = 8000) {
+  return (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function")
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 import {
   CACHE_TTL_MS,
   hashCacheKey,
@@ -229,7 +235,7 @@ export async function handleDiscogsRequest(req, options = {}) {
   try {
     if (action === "identity") {
       if (!authHeader) return Response.json({ error: "Missing Discogs credentials" }, { status: 400 });
-      const res = await fetch("https://api.discogs.com/oauth/identity", { headers });
+      const res = await fetch("https://api.discogs.com/oauth/identity", { headers, signal: makeDiscogsTimeoutSignal(8000) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return Response.json({ error: data.message || `Invalid Discogs credentials (${res.status})` }, { status: res.status });
@@ -255,7 +261,7 @@ export async function handleDiscogsRequest(req, options = {}) {
         try {
           const checkRes = await fetch(
             `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-            { method: "GET", headers: makeFreshHeaders() }
+            { method: "GET", headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
           );
           if (checkRes.ok) {
             const checkData = await checkRes.json().catch(() => ({}));
@@ -278,7 +284,7 @@ export async function handleDiscogsRequest(req, options = {}) {
 
       const res = await fetch(
         `https://api.discogs.com/users/${u}/collection/folders/${fid}/releases/${rid}`,
-        { method: "POST", headers: makeFreshHeaders() }
+        { method: "POST", headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -301,11 +307,11 @@ export async function handleDiscogsRequest(req, options = {}) {
       let resolvedFolderId = Number(folderId) || 1;
       let resolvedInstanceId = instanceId ? String(instanceId).trim() : "";
 
-      // Auto-lookup the first matching collection instance when instanceId isn't provided
+      // Auto-lookup collection instance when instanceId isn't provided — NEVER guess if user owns multiple copies!
       if (!resolvedInstanceId) {
         const lookupRes = await fetch(
           `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-          { headers }
+          { headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
         );
         if (!lookupRes.ok) {
           const errData = await lookupRes.json().catch(() => ({}));
@@ -316,6 +322,12 @@ export async function handleDiscogsRequest(req, options = {}) {
         if (copies.length === 0) {
           return Response.json({ ok: true, alreadyRemoved: true, removedInstanceId: null });
         }
+        if (copies.length > 1 && body.allowFirstCopyFallback !== true) {
+          return Response.json({
+            error: "Multiple copies of this release exist in your Discogs collection — specify exact instance_id to avoid deleting the wrong copy.",
+            ambiguousCopies: copies.length
+          }, { status: 409 });
+        }
         const firstCopy = copies[0];
         resolvedInstanceId = String(firstCopy.instance_id || "");
         if (firstCopy.folder_id != null) resolvedFolderId = Number(firstCopy.folder_id) || 1;
@@ -325,10 +337,30 @@ export async function handleDiscogsRequest(req, options = {}) {
       }
 
       const iid = encodeURIComponent(resolvedInstanceId);
-      const res = await fetch(
+      let res = await fetch(
         `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}`,
-        { method: "DELETE", headers: makeFreshHeaders() }
+        { method: "DELETE", headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
       );
+      // If user moved this exact instance to another Discogs folder, look up its actual folder_id and retry once
+      if (res.status === 404 && resolvedInstanceId) {
+        try {
+          const reLookup = await fetch(
+            `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
+            { headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
+          );
+          if (reLookup.ok) {
+            const rlData = await reLookup.json().catch(() => ({}));
+            const match = (Array.isArray(rlData.releases) ? rlData.releases : []).find(c => String(c?.instance_id || "") === resolvedInstanceId);
+            if (match && match.folder_id != null && Number(match.folder_id) !== resolvedFolderId) {
+              resolvedFolderId = Number(match.folder_id) || 1;
+              res = await fetch(
+                `https://api.discogs.com/users/${u}/collection/folders/${resolvedFolderId}/releases/${rid}/instances/${iid}`,
+                { method: "DELETE", headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
+              );
+            }
+          }
+        } catch {}
+      }
       if (!res.ok && res.status !== 204) {
         const data = await res.json().catch(() => ({}));
         return Response.json({ error: data.message || `Discogs remove failed (${res.status})` }, { status: res.status });
@@ -352,7 +384,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const lookupInstanceAndFolder = async () => {
         const lookupRes = await fetch(
           `https://api.discogs.com/users/${u}/collection/releases/${rid}`,
-          { headers: makeFreshHeaders() }
+          { headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
         );
         if (!lookupRes.ok) {
           const ld = await lookupRes.json().catch(() => ({}));
@@ -403,7 +435,7 @@ export async function handleDiscogsRequest(req, options = {}) {
 
       const resolveCustomFieldIds = async () => {
         try {
-          const fieldsRes = await fetch(`https://api.discogs.com/users/${u}/collection/fields`, { headers: makeFreshHeaders() });
+          const fieldsRes = await fetch(`https://api.discogs.com/users/${u}/collection/fields`, { headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) });
           if (!fieldsRes.ok) return null;
           const fieldsData = await fieldsRes.json().catch(() => ({}));
           const fields = Array.isArray(fieldsData.fields) ? fieldsData.fields : [];
@@ -493,7 +525,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       let res = null;
       let retryAfterSec = 0;
       for (let attempt = 0; attempt < 3; attempt++) {
-        res = await fetch(targetUrl, { headers: importHeaders });
+        res = await fetch(targetUrl, { headers: importHeaders, signal: makeDiscogsTimeoutSignal(8000) });
         if (res.status !== 429) break;
         const raHdr = Number(res.headers.get("retry-after") || res.headers.get("Retry-After") || 0);
         retryAfterSec = Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (attempt + 1) * 1.5;
@@ -604,7 +636,7 @@ export async function handleDiscogsRequest(req, options = {}) {
       const u = encodeURIComponent(username);
       const res = await fetch(
         `https://api.discogs.com/users/${u}/wants?page=${Number(page) || 1}&per_page=${Math.min(Number(perPage) || 100, 100)}&sort=added&sort_order=desc`,
-        { headers: makeFreshHeaders() }
+        { headers: makeFreshHeaders(), signal: makeDiscogsTimeoutSignal(8000) }
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -658,7 +690,7 @@ export async function handleDiscogsRequest(req, options = {}) {
         params.set("format", "vinyl");
       }
 
-      const res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders });
+      const res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders, signal: makeDiscogsTimeoutSignal(8000) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return Response.json({ ok: true, suggestions: [] });
@@ -742,12 +774,12 @@ export async function handleDiscogsRequest(req, options = {}) {
         }
       }
 
-      let res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders });
+      let res = await fetch(`https://api.discogs.com/database/search?${params.toString()}`, { headers: searchHeaders, signal: makeDiscogsTimeoutSignal(8000) });
       let data = await res.json().catch(() => ({}));
 
       if (res.ok && barcode && (!data.results || data.results.length === 0)) {
         const fallbackParams = new URLSearchParams({ q: barcode, type: "release", format: "vinyl", per_page: "12" });
-        const fbRes = await fetch(`https://api.discogs.com/database/search?${fallbackParams.toString()}`, { headers: searchHeaders });
+        const fbRes = await fetch(`https://api.discogs.com/database/search?${fallbackParams.toString()}`, { headers: searchHeaders, signal: makeDiscogsTimeoutSignal(8000) });
         if (fbRes.ok) {
           res = fbRes;
           data = await fbRes.json().catch(() => ({}));
