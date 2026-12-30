@@ -1,6 +1,38 @@
 import crypto from "node:crypto";
 import { openScopedBlobStore } from "./lib/blob-store.mjs";
 import { dispatchPushToUser } from "./notifications.mjs";
+import { verifyToken } from "./auth.mjs";
+
+function extractAuthenticatedHandle(req) {
+  const authHeader = (req && req.headers && typeof req.headers.get === "function")
+    ? (req.headers.get("authorization") || "")
+    : "";
+  const token = String(authHeader).replace(/^Bearer\s+/i, "").trim();
+  if (!token) return { provided: false, valid: false, handle: "" };
+  const verified = verifyToken(token);
+  if (!verified) return { provided: true, valid: false, handle: "" };
+  const raw = verified.username || verified.handle || verified.sub || "";
+  const handle = cleanHandle(raw);
+  return { provided: true, valid: Boolean(handle), handle };
+}
+
+function timingSafeTokenEqual(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  if (!sa || !sb) return false;
+  const ba = Buffer.from(sa, "utf8");
+  const bb = Buffer.from(sb, "utf8");
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function stripSecretsForListing(ticket) {
+  if (!ticket || typeof ticket !== "object") return ticket;
+  const copy = { ...ticket };
+  delete copy.claimToken;
+  delete copy.claimUrl;
+  return copy;
+}
 
 const TRANSFERS_KEY = "all_transfers";
 
@@ -28,7 +60,15 @@ function sanitizeAlbumSnapshot(alb) {
   };
 }
 
-export async function handleTransfersRequest(req, { transferStore: injectedTransferStore, shelfStore: injectedShelfStore, pushStore: injectedPushStore = null, pushTransport = null, pushEnv = process.env, storeFactory = null } = {}) {
+export async function handleTransfersRequest(req, { transferStore: injectedTransferStore, shelfStore: injectedShelfStore, pushStore: injectedPushStore = null, pushTransport = null, pushEnv = process.env, storeFactory = null, requireAuth = undefined } = {}) {
+  const enforceAuth = typeof requireAuth === "boolean" ? requireAuth : !injectedTransferStore;
+  const auth = extractAuthenticatedHandle(req);
+  if (auth.provided && !auth.valid) {
+    return Response.json({ error: "Invalid or expired authorization token" }, { status: 401 });
+  }
+  if (enforceAuth && !auth.valid) {
+    return Response.json({ error: "Authentication required" }, { status: 401 });
+  }
   const url = new URL(req.url);
   const transferStore = await openScopedBlobStore("endgroove-transfers", {
     reqUrl: req.url,
@@ -42,12 +82,16 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
   });
 
   if (req.method === "GET") {
-    const user = cleanHandle(url.searchParams.get("user") || "");
+    const user = cleanHandle(url.searchParams.get("user") || auth.handle || "");
     if (!user) return Response.json({ error: "Missing user" }, { status: 400 });
+    if (auth.valid && auth.handle !== user) {
+      return Response.json({ error: "Forbidden: cannot view another collector's transfers" }, { status: 403 });
+    }
     const raw = (await transferStore.get(TRANSFERS_KEY, { type: "json" })) || [];
     const list = (Array.isArray(raw) ? raw : [])
       .filter(t => t && (t.fromUser === user || t.toUser === user))
-      .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+      .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0))
+      .map(stripSecretsForListing);
     return Response.json({ ok: true, transfers: list.slice(0, 100) });
   }
 
@@ -65,7 +109,8 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
 
     if (action === "create") {
       const type = String(body.type || "offer").toLowerCase() === "ask" ? "ask" : "offer";
-      const initiator = cleanHandle(body.initiator || body.username || "");
+      const initiator = cleanHandle(body.initiator || body.username || body.fromUser || auth.handle || "");
+      if (auth.valid && initiator && auth.handle !== initiator) return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
       const counterparty = cleanHandle(body.counterparty || body.targetUser || "");
       if (!initiator || !counterparty) {
         return Response.json({ error: "Both initiator and counterparty handles are required" }, { status: 400 });
@@ -124,7 +169,8 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
 
     if (action === "respond") {
       const transferId = String(body.transferId || "").trim();
-      const actor = cleanHandle(body.actor || body.username || "");
+      const actor = cleanHandle(body.actor || body.username || auth.handle || "");
+      if (auth.valid && actor && auth.handle !== actor) return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
       const decision = String(body.decision || "").trim().toLowerCase();
       if (!transferId || !actor || !["accept", "decline", "cancel"].includes(decision)) {
         return Response.json({ error: "Missing transferId, actor, or valid decision" }, { status: 400 });
@@ -229,7 +275,8 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
 
     if (action === "reconcile") {
       const transferId = String(body.transferId || "").trim();
-      const actor = cleanHandle(body.actor || body.username || "");
+      const actor = cleanHandle(body.actor || body.username || auth.handle || "");
+      if (auth.valid && actor && auth.handle !== actor) return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
       const side = String(body.side || "").trim().toLowerCase();
       const result = String(body.result || "done").trim().toLowerCase() === "skipped" ? "skipped" : "done";
       if (!transferId || !actor || !["remove", "add"].includes(side)) {
@@ -264,7 +311,8 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
     }
 
     if (action === "delete") {
-      const actor = cleanHandle(body.user || body.actor || "");
+      const actor = cleanHandle(body.user || body.actor || auth.handle || "");
+      if (auth.valid && actor && auth.handle !== actor) return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
       const ids = Array.isArray(body.transferIds)
         ? body.transferIds.map(x => String(x || "").trim()).filter(Boolean)
         : (body.transferId ? [String(body.transferId).trim()] : []);
@@ -283,39 +331,52 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
     }
 
     if (action === "create_claim_link") {
-      const initiator = cleanHandle(body.initiator || body.username || "");
+      const initiator = cleanHandle(body.initiator || body.username || body.fromUser || auth.handle || "");
+      if (auth.valid && initiator && auth.handle !== initiator) {
+        return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
+      }
       if (!initiator) {
         return Response.json({ error: "Initiator handle is required" }, { status: 400 });
       }
-      const baseSnap = sanitizeAlbumSnapshot(body.album);
-      if (!baseSnap) {
+      const rawInputs = Array.isArray(body.albums) && body.albums.length
+        ? body.albums.slice(0, 50)
+        : (body.album ? [body.album] : (body.record ? [body.record] : []));
+      const safeSnapshots = [];
+      for (const rawAlb of rawInputs) {
+        const baseSnap = sanitizeAlbumSnapshot(rawAlb);
+        if (!baseSnap) continue;
+        const snap = { ...baseSnap };
+        delete snap.playHistory;
+        delete snap.play_history;
+        delete snap.purchasePrice;
+        delete snap.purchase_price;
+        delete snap.storeName;
+        delete snap.store_name;
+        delete snap.pendingCoords;
+        delete snap.pending_coords;
+        if (body.includePersonalNotes && rawAlb && (rawAlb.personalNotes || rawAlb.personal_notes)) {
+          snap.personalNotes = String(rawAlb.personalNotes || rawAlb.personal_notes).slice(0, 500);
+        } else {
+          delete snap.personalNotes;
+          delete snap.personal_notes;
+        }
+        if (body.includeCustomTags && rawAlb && Array.isArray(rawAlb.customTags)) {
+          snap.customTags = rawAlb.customTags.slice(0, 20).map(x => String(x || "").trim()).filter(Boolean);
+        } else {
+          delete snap.customTags;
+          delete snap.custom_tags;
+        }
+        safeSnapshots.push(snap);
+      }
+      if (!safeSnapshots.length) {
         return Response.json({ error: "Missing album details for transfer" }, { status: 400 });
       }
-      const safeSnapshot = { ...baseSnap };
-      delete safeSnapshot.playHistory;
-      delete safeSnapshot.play_history;
-      delete safeSnapshot.purchasePrice;
-      delete safeSnapshot.purchase_price;
-      delete safeSnapshot.storeName;
-      delete safeSnapshot.store_name;
-      delete safeSnapshot.pendingCoords;
-      delete safeSnapshot.pending_coords;
-      if (body.includePersonalNotes && body.album && (body.album.personalNotes || body.album.personal_notes)) {
-        safeSnapshot.personalNotes = String(body.album.personalNotes || body.album.personal_notes).slice(0, 500);
-      } else {
-        delete safeSnapshot.personalNotes;
-        delete safeSnapshot.personal_notes;
-      }
-      if (body.includeCustomTags && body.album && Array.isArray(body.album.customTags)) {
-        safeSnapshot.customTags = body.album.customTags.slice(0, 20).map(x => String(x || "").trim()).filter(Boolean);
-      } else {
-        delete safeSnapshot.customTags;
-        delete safeSnapshot.custom_tags;
-      }
+      const safeSnapshot = safeSnapshots[0];
       const now = Date.now();
       const id = `xfer_${now}_${crypto.randomBytes(4).toString("hex")}`;
-      const claimToken = crypto.randomBytes(8).toString("hex");
-      const origin = String(body.origin || "https://endgroove.netlify.app").replace(/\/$/, "");
+      const claimToken = crypto.randomBytes(16).toString("hex");
+      const rawOrigin = String(body.origin || "https://endgroove.netlify.app").trim();
+      const origin = /^https?:\/\//i.test(rawOrigin) ? rawOrigin.replace(/\/$/, "") : "https://endgroove.netlify.app";
       const claimUrl = `${origin}/?claim=${encodeURIComponent(id)}&t=${encodeURIComponent(claimToken)}`;
       const ticket = {
         id,
@@ -325,6 +386,7 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
         toUser: "",
         albumId: safeSnapshot.id,
         albumSnapshot: safeSnapshot,
+        albumSnapshots: safeSnapshots,
         releaseId: (safeSnapshot.discogs && safeSnapshot.discogs.releaseId) || "",
         claimToken,
         claimUrl,
@@ -335,13 +397,16 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
       };
       const next = [ticket, ...list].slice(0, 300);
       await transferStore.setJSON(TRANSFERS_KEY, next);
-      return Response.json({ ok: true, transfer: ticket, claimUrl });
+      return Response.json({ ok: true, transfer: stripSecretsForListing(ticket), claimUrl });
     }
 
     if (action === "redeem_claim") {
       const transferId = String(body.transferId || "").trim();
       const claimToken = String(body.claimToken || body.token || "").trim();
-      const claimer = cleanHandle(body.claimer || body.username || "");
+      const claimer = cleanHandle(body.claimer || body.username || auth.handle || "");
+      if (auth.valid && claimer && auth.handle !== claimer) {
+        return Response.json({ error: "Forbidden: actor mismatch" }, { status: 403 });
+      }
       if (!transferId || !claimToken || !claimer) {
         return Response.json({ error: "Missing transferId, claimToken, or claimer" }, { status: 400 });
       }
@@ -353,7 +418,7 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
       if (ticket.status !== "pending") {
         return Response.json({ error: `Transfer is already ${ticket.status}` }, { status: 409 });
       }
-      if (!ticket.claimToken || ticket.claimToken !== claimToken) {
+      if (!timingSafeTokenEqual(ticket.claimToken, claimToken)) {
         return Response.json({ error: "Invalid claim token" }, { status: 403 });
       }
       if (ticket.fromUser === claimer) {
@@ -363,7 +428,15 @@ export async function handleTransfersRequest(req, { transferStore: injectedTrans
       const next = list.slice();
       next[idx] = updated;
       await transferStore.setJSON(TRANSFERS_KEY, next);
-      return Response.json({ ok: true, transfer: updated, albumSnapshot: updated.albumSnapshot });
+      const snapshots = Array.isArray(updated.albumSnapshots) && updated.albumSnapshots.length
+        ? updated.albumSnapshots
+        : (updated.albumSnapshot ? [updated.albumSnapshot] : []);
+      return Response.json({
+        ok: true,
+        transfer: stripSecretsForListing(updated),
+        albumSnapshot: snapshots[0] || null,
+        albumSnapshots: snapshots
+      });
     }
 
     return Response.json({ error: "Unknown transfers action" }, { status: 400 });

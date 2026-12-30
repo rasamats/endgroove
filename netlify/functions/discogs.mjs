@@ -924,6 +924,15 @@ export async function handleDiscogsRequest(req, options = {}) {
       if (!masterId) {
         return Response.json({ error: "Missing masterId" }, { status: 400 });
       }
+      const forceRefresh = Boolean(body.forceRefresh);
+      const mmCacheKey = `discogs:master_main_release:v1:${masterId}`;
+      const cacheStore = await openSharedCacheStore(req.url, options.cacheStore || null);
+      if (!forceRefresh) {
+        const hit = await readCacheEntry(cacheStore, mmCacheKey, { useMemoryL1: !options.cacheStore });
+        if (hit.hit && hit.value && hit.value.ok) {
+          return Response.json({ ...hit.value, cached: true, cachedAt: hit.cachedAt });
+        }
+      }
       const mmHeaders = { ...headers };
       if (!mmHeaders["Authorization"]) {
         const ck = (process.env.DISCOGS_CONSUMER_KEY || "").trim();
@@ -958,18 +967,20 @@ export async function handleDiscogsRequest(req, options = {}) {
             lowestPrice: lowest
           };
           if (lowest) {
-            priceStats = { low: Math.round(lowest), median: Math.round(lowest * 1.45), high: Math.round(lowest * 2.2) };
+            priceStats = { low: Math.round(lowest), median: null, high: null, source: "discogs_lowest_listing" };
           }
         }
       }
-      return Response.json({
+      const resultPayload = {
         ok: true,
         masterId,
         mainReleaseId,
         release: releaseData,
         priceStats,
         rateLimit: { remaining: finalRemaining }
-      });
+      };
+      await writeCacheEntry(cacheStore, mmCacheKey, resultPayload, { ttlMs: 1000 * 60 * 60 * 12, useMemoryL1: !options.cacheStore });
+      return Response.json(resultPayload);
     }
 
     if (action === "master_versions") {

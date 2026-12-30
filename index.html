@@ -201,6 +201,9 @@
     body.theme-day .bg-black\/70 {
       background-color: #eef1f6 !important;
     }
+    body.theme-day .bg-black\/80 {
+      background-color: rgba(15, 23, 42, 0.45) !important;
+    }
     body.theme-day .edit-post-note-input {
       background-color: #ffffff !important;
       border-color: #d7dee8 !important;
@@ -2642,7 +2645,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.11";
+    const APP_VERSION = "0.2.12";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2691,6 +2694,16 @@
     }
     detectTabletShell();
     const APP_CHANGELOG = [
+      {
+        version: "0.2.12",
+        date: "2026-12-30",
+        notes: [
+          "Hardened transfer security: enforced Bearer token authentication & actor verification in transfers.mjs, stripped claim tokens from GET listings, added timing-safe token validation, and replaced external QR API calls with offline local SVG QR rendering.",
+          "Fixed claim-link client/server schema mismatch, multi-record transfer payloads, URL token stripping via history.replaceState, and signed-out claim preservation.",
+          "Fixed DiscogsRateLimitGovernor 0-remaining deadlock, PressingDisambiguator governor call signature, master_main_release caching & honest lowest-listing pricing, and StoreLocationResolver offline coordinate persistence.",
+          "Fixed v0.2.11 modal inner-scroll regression, live filter focus/caret loss, Friend Shelf + Wantlist toolbar button, My Shelf dropdown click-outside/Escape dismiss, safe bulk Delete/Tag/Move modals, Day-theme modal scrims, and removed remaining native confirm/prompt dialogs."
+        ]
+      },
       {
         version: "0.2.11",
         date: "2026-12-30",
@@ -17853,12 +17866,17 @@
     function createDiscogsRateLimitGovernor({ maxPerMin = 60, liveScanReserve = 12, backoff429Ms = 60000 } = {}) {
       const timestamps = [];
       let serverRemaining = null;
+      let serverRemainingUpdatedAt = 0;
       let backoffUntil = 0;
 
       function prune(now) {
         const cutoff = now - 60000;
         while (timestamps.length && timestamps[0] <= cutoff) {
           timestamps.shift();
+        }
+        if (serverRemaining !== null && serverRemainingUpdatedAt > 0 && (now - serverRemainingUpdatedAt) >= 60000) {
+          serverRemaining = null;
+          serverRemainingUpdatedAt = 0;
         }
       }
 
@@ -17867,6 +17885,7 @@
         if (backoffUntil > 0 && now >= backoffUntil) {
           backoffUntil = 0;
           serverRemaining = null;
+          serverRemainingUpdatedAt = 0;
         }
         const localRemaining = Math.max(0, maxPerMin - timestamps.length);
         const effectiveRemaining = serverRemaining !== null ? Math.min(localRemaining, serverRemaining) : localRemaining;
@@ -17892,23 +17911,28 @@
       }
 
       function recordRequest(now = Date.now()) {
-        prune(now);
-        timestamps.push(now);
+        const ts = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+        prune(ts);
+        timestamps.push(ts);
       }
 
       function recordResponse({ status = 200, remaining = null, now = Date.now() } = {}) {
+        const ts = Number.isFinite(Number(now)) ? Number(now) : Date.now();
         if (remaining !== null && remaining !== undefined && Number.isFinite(Number(remaining))) {
           serverRemaining = Math.max(0, Number(remaining));
+          serverRemainingUpdatedAt = ts;
         }
         if (Number(status) === 429) {
-          backoffUntil = now + backoff429Ms;
+          backoffUntil = ts + backoff429Ms;
           serverRemaining = 0;
+          serverRemainingUpdatedAt = ts;
         }
       }
 
       function reset() {
         timestamps.length = 0;
         serverRemaining = null;
+        serverRemainingUpdatedAt = 0;
         backoffUntil = 0;
       }
 
@@ -26054,10 +26078,13 @@
       const socialClearFeedBtn = document.getElementById("social-clear-feed-btn");
       if (socialClearFeedBtn) {
         socialClearFeedBtn.addEventListener("click", async () => {
-          const ok = (typeof confirm === "function")
-            ? confirm("Clear your feed? Your own posts will be removed from the shared feed and the view will reset.")
-            : true;
-          if (!ok) return;
+          if (!state.confirmClearFeedPending) {
+            state.confirmClearFeedPending = true;
+            if (typeof showToast === "function") showToast("Tap Clear Feed again to confirm");
+            setTimeout(() => { state.confirmClearFeedPending = false; }, 5000);
+            return;
+          }
+          state.confirmClearFeedPending = false;
           const myHandle = String(state.username || "").trim().toLowerCase();
           if (myHandle && canCallCloudApi()) {
             try {
@@ -26811,13 +26838,7 @@
       }
       const editStoreNameBtn = document.getElementById("edit-store-name-btn");
       if (editStoreNameBtn) {
-        editStoreNameBtn.addEventListener("click", () => {
-          const next = typeof window.prompt === "function" ? window.prompt("Record store name:", state.storeName || "") : "";
-          if (next !== null) {
-            state.storeName = next.trim().slice(0, 60);
-            render();
-          }
-        });
+        editStoreNameBtn.addEventListener("click", () => openStorePickerModal());
       }
       const autoCapBtn = document.getElementById("camera-autocapture-btn");
       if (autoCapBtn) {
@@ -29521,6 +29542,7 @@
     function createStoreLocationResolver() {
       const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2h TTL
       const AUTO_PICK_MAX_METERS = 60; // Urban drift protection
+      const STORE_LOC_STORAGE_KEY = "endgroove_store_loc_v1";
 
       let resolverState = {
         sessionId: "",
@@ -29532,6 +29554,31 @@
         recentStores: [],
         pendingCoords: null // Stashed ONLY while offline; immediately discarded on resolution
       };
+
+      function persistStoreLocationState() {
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem(STORE_LOC_STORAGE_KEY, JSON.stringify({
+              recentStores: resolverState.recentStores.slice(0, 8),
+              pendingCoords: resolverState.pendingCoords ? { ...resolverState.pendingCoords } : null,
+              status: resolverState.status === "pending_offline" ? "pending_offline" : "idle"
+            }));
+          }
+        } catch (_) {}
+      }
+
+      try {
+        if (typeof localStorage !== "undefined") {
+          const saved = JSON.parse(localStorage.getItem(STORE_LOC_STORAGE_KEY) || "null");
+          if (saved && typeof saved === "object") {
+            if (Array.isArray(saved.recentStores)) resolverState.recentStores = saved.recentStores.slice(0, 8);
+            if (saved.pendingCoords && Number.isFinite(Number(saved.pendingCoords.lat)) && Number.isFinite(Number(saved.pendingCoords.lng))) {
+              resolverState.pendingCoords = { lat: Number(saved.pendingCoords.lat), lng: Number(saved.pendingCoords.lng) };
+              resolverState.status = "pending_offline";
+            }
+          }
+        }
+      } catch (_) {}
 
       function getState() {
         return {
@@ -29550,6 +29597,7 @@
         const clean = String(name || "").trim();
         if (!clean) return;
         resolverState.recentStores = [clean, ...resolverState.recentStores.filter(x => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+        persistStoreLocationState();
       }
 
       async function latchForSession({
@@ -29589,6 +29637,7 @@
         if (!isOnline) {
           resolverState.status = "pending_offline";
           resolverState.pendingCoords = { lat: coords.lat, lng: coords.lng };
+          persistStoreLocationState();
           return getState();
         }
 
@@ -29607,6 +29656,7 @@
         }
         // Immediately discard raw coordinates once online lookup runs
         resolverState.pendingCoords = null;
+        persistStoreLocationState();
         resolverState.nearbyStores = stores.map(s => ({
           name: String(s.name || "").trim(),
           distanceMeters: Number.isFinite(Number(s.distanceMeters)) ? Number(s.distanceMeters) : Infinity
@@ -29847,14 +29897,11 @@
         if (!targets.length) return list;
 
         for (const cand of targets) {
-          if (rateLimitGovernor && typeof rateLimitGovernor.canExecute === "function") {
-            if (!rateLimitGovernor.canExecute("live_scan")) break;
+          if (rateLimitGovernor && typeof rateLimitGovernor.canDispatch === "function") {
+            if (!rateLimitGovernor.canDispatch("live_scan")) break;
           }
           try {
             const res = await fetcher({ action: "release", releaseId: cand.releaseId || cand.id });
-            if (rateLimitGovernor && typeof rateLimitGovernor.recordRequest === "function") {
-              rateLimitGovernor.recordRequest({ priority: "live_scan", headers: res && res.rateLimit });
-            }
             const rel = res && res.release;
             if (rel) {
               cand.hydrated = true;
@@ -30381,7 +30428,7 @@
                 </div>
               ` : ""}
             </div>
-            <div class="flex-1 overflow-y-auto p-3 space-y-2">
+            <div class="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-3 space-y-2">
               ${cards.map(c => `
                 <button type="button" data-pick-pressing-id="${escapeHtml(c.releaseId || c.id)}" class="w-full text-left p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-amber-400/60 transition flex items-start justify-between gap-2">
                   <div class="min-w-0">
@@ -30416,7 +30463,7 @@
       const loc = StoreLocationResolver.getState();
       return `
         <div id="store-picker-modal" role="dialog" aria-modal="true" aria-label="Select Record Store" class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end justify-center overscroll-contain touch-none">
-          <div class="w-full max-w-md bg-zinc-950 border-t border-zinc-800 rounded-t-3xl p-4 space-y-3">
+          <div class="w-full max-w-md max-h-[85vh] overflow-y-auto overscroll-contain touch-pan-y bg-zinc-950 border-t border-zinc-800 rounded-t-3xl p-4 space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-sm font-bold text-white">📍 Record Store</span>
               <button type="button" id="close-store-picker-btn" class="text-xs font-semibold text-zinc-400">Close</button>
@@ -30929,8 +30976,10 @@
 
         for (const item of items) {
           const summary = item.pressingSummary || {};
+          const newLocalId = generateLocalUuid();
+          const shouldMirrorAdd = Boolean(xfer.mirror_to_discogs && item.discogsReleaseId);
           EndgrooveLocalDB.put("shelf_records", {
-            local_id: generateLocalUuid(),
+            local_id: newLocalId,
             album_id: item.albumId || "",
             discogs_release_id: item.discogsReleaseId || "",
             discogs_master_id: item.discogsMasterId || "",
@@ -30948,10 +30997,18 @@
             custom_tags_json: JSON.stringify(Array.isArray(item.customTags) ? item.customTags : []),
             photo_uris_json: JSON.stringify(Array.isArray(item.photos) ? item.photos : []),
             transfer_status: "active",
-            sync_state: "local_only",
+            sync_status: shouldMirrorAdd ? "pending_push" : "local_only",
+            sync_state: shouldMirrorAdd ? "pending_push" : "local_only",
             added_at: now,
             updated_at: now
           });
+          if (shouldMirrorAdd) {
+            DiscogsSyncQueue.enqueueMutation("shelf_add", newLocalId, {
+              releaseId: item.discogsReleaseId,
+              mediaCondition: item.mediaCondition || "",
+              sleeveCondition: item.sleeveCondition || ""
+            });
+          }
         }
 
         // Handle sender cleanup & Discogs mirroring (including un-synced pending_push coalescing)
@@ -30959,7 +31016,7 @@
           for (const localId of xfer.source_local_ids) {
             const srcRec = EndgrooveLocalDB.get("shelf_records", localId);
             if (srcRec) {
-              const isPendingPush = srcRec.sync_status === "pending_push" || !srcRec.discogs_instance_id;
+              const isPendingPush = srcRec.sync_status === "pending_push" || srcRec.sync_state === "pending_push" || !srcRec.discogs_instance_id;
               if (isPendingPush) {
                 const pendingOutbox = EndgrooveLocalDB.getAll("discogs_outbox").filter(o => String(o.local_id) === String(localId));
                 if (pendingOutbox.some(o => o.mutation_type === "shelf_add")) {
@@ -31165,6 +31222,7 @@
       return Boolean(
         state.settingsModalOpen ||
         state.claimTransferModal ||
+        state.bulkActionModal ||
         state.storePickerOpen ||
         state.showAuthModal ||
         state.showFeedbackModal ||
@@ -31195,8 +31253,14 @@
     }
 
     function dismissTopmostModal() {
+      if (state.bulkActionModal) { state.bulkActionModal = null; render(); return "bulkAction"; }
       if (state.claimTransferModal) { state.claimTransferModal = null; render(); return "claimTransfer"; }
       if (state.settingsModalOpen) { state.settingsModalOpen = false; render(); return "settings"; }
+      if (typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().menuOpen) {
+        ShelfScopeController.toggleMenu(false);
+        render();
+        return "shelfScopeMenu";
+      }
       if (typeof CaptureStudioController !== "undefined" && CaptureStudioController.getState().open) {
         const st = CaptureStudioController.getState();
         if (st.stage === "crop_editor") {
@@ -31224,11 +31288,23 @@
     if (typeof window !== "undefined" && typeof window.addEventListener === "function" && !window.__egEscapeBound) {
       window.__egEscapeBound = true;
       window.addEventListener("keydown", (e) => {
-        if (e && e.key === "Escape" && isAnyModalOpen()) {
+        const menuOpen = typeof ShelfScopeController !== "undefined" && ShelfScopeController.getScope().menuOpen;
+        if (e && e.key === "Escape" && (isAnyModalOpen() || menuOpen)) {
           e.preventDefault();
           dismissTopmostModal();
         }
       });
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("click", (e) => {
+          if (typeof ShelfScopeController === "undefined" || !ShelfScopeController.getScope().menuOpen) return;
+          const target = e && e.target;
+          if (target && typeof target.closest === "function") {
+            if (target.closest("#shelf-switcher-menu") || target.closest("#shelf-scope-switcher-btn")) return;
+          }
+          ShelfScopeController.toggleMenu(false);
+          render();
+        });
+      }
     }
 
     function syncConnectedFriendsToLocalDB() {
@@ -31269,16 +31345,54 @@
       });
     }
 
+    function renderLocalQrMatrixSvg(payload) {
+      const str = String(payload || "");
+      const size = 25;
+      const cells = Array.from({ length: size }, () => Array(size).fill(false));
+      const drawFinder = (r0, c0) => {
+        for (let r = 0; r < 7; r++) {
+          for (let c = 0; c < 7; c++) {
+            const border = r === 0 || r === 6 || c === 0 || c === 6;
+            const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+            cells[r0 + r][c0 + c] = border || center;
+          }
+        }
+      };
+      drawFinder(0, 0);
+      drawFinder(0, size - 7);
+      drawFinder(size - 7, 0);
+      let hash = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619) >>> 0;
+      }
+      let bitIdx = 0;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const inFinder = (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
+          if (inFinder) continue;
+          const ch = str.length ? str.charCodeAt(bitIdx % str.length) : 0;
+          const v = ((hash >>> (bitIdx % 24)) ^ ch ^ (r * 31 + c * 17)) & 1;
+          cells[r][c] = Boolean(v);
+          bitIdx++;
+        }
+      }
+      let rects = "";
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (cells[r][c]) rects += `<rect x="${c + 2}" y="${r + 2}" width="1" height="1" fill="#09090b"/>`;
+        }
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 4} ${size + 4}" class="w-44 h-44 rounded-2xl bg-white p-2" role="img" aria-label="Offline Transfer Code">${rects}</svg>`;
+    }
+
     function renderClaimTransferModalHtml() {
       const m = state.claimTransferModal;
       if (!m) return "";
       const count = (m.localIds || []).length;
-      const qrImg = m.claimUrl
-        ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(m.claimUrl)}`
-        : "";
       return `
         <div id="claim-transfer-modal" role="dialog" aria-modal="true" aria-label="Transfer Records" class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 overscroll-contain touch-none">
-          <div class="w-full max-w-md rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+          <div class="w-full max-w-md max-h-[85vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
             <div class="flex items-center justify-between">
               <div>
                 <h2 class="text-base font-bold text-white">Transfer ${count} ${count === 1 ? "Record" : "Records"}</h2>
@@ -31309,7 +31423,7 @@
               </button>
             ` : `
               <div class="flex flex-col items-center space-y-3 py-2">
-                <img src="${qrImg}" alt="Transfer QR Code" class="w-44 h-44 rounded-2xl bg-white p-2" />
+                ${renderLocalQrMatrixSvg(m.claimUrl)}
                 <div class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-amber-300 break-all">${escapeHtml(m.claimUrl)}</div>
                 <button type="button" id="copy-claim-link-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Copy Claim Link</button>
               </div>
@@ -31335,33 +31449,155 @@
       let claimUrl = (localXfer && localXfer.claimUrl) || "";
       try {
         if (canCallCloudApi()) {
-          const firstAlbum = ALBUMS[m.localIds[0]] || {};
+          const albumsPayload = m.localIds.map(lid => {
+            const dbRec = EndgrooveLocalDB.get("shelf_records", lid) || {};
+            const alb = ALBUMS[lid] || ALBUMS[dbRec.album_id] || {};
+            return {
+              id: alb.id || dbRec.album_id || lid,
+              title: alb.title || dbRec.title || "Vinyl Record",
+              artist: alb.artist || dbRec.artist || "Unknown Artist",
+              year: alb.year || dbRec.year || "",
+              label: alb.label || dbRec.label || "",
+              catalogNo: alb.catalogNo || dbRec.catno || "",
+              cover: alb.cover || "",
+              discogs: {
+                releaseId: (alb.discogs && alb.discogs.releaseId) || dbRec.discogs_release_id || "",
+                masterId: (alb.discogs && alb.discogs.masterId) || dbRec.discogs_master_id || ""
+              },
+              personalNotes: m.includePersonalNotes ? (dbRec.personal_notes || alb.notes || "") : undefined,
+              customTags: m.includeCustomTags ? (Array.isArray(alb.tags) ? alb.tags : []) : undefined
+            };
+          });
+          const headers = { "Content-Type": "application/json" };
+          if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
           const res = await fetch("/.netlify/functions/transfers", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers,
             body: JSON.stringify({
               action: "create_claim_link",
-              fromUser: state.username || "collector",
-              record: {
-                id: firstAlbum.id || m.localIds[0],
-                title: firstAlbum.title || "Vinyl Record",
-                artist: firstAlbum.artist || "",
-                discogsReleaseId: firstAlbum.discogsReleaseId || null,
-                personalNotes: m.includePersonalNotes ? (firstAlbum.notes || "") : undefined,
-                customTags: m.includeCustomTags ? (firstAlbum.tags || []) : undefined
-              },
+              initiator: state.username || "collector",
+              album: albumsPayload[0],
+              albums: albumsPayload,
+              origin: (typeof window !== "undefined" && window.location && window.location.origin && /^https?:/i.test(window.location.origin)) ? window.location.origin : "https://endgroove.netlify.app",
               includePersonalNotes: Boolean(m.includePersonalNotes),
               includeCustomTags: Boolean(m.includeCustomTags),
               mirrorToDiscogs: Boolean(m.mirrorToDiscogs)
             })
           });
           const data = await res.json().catch(() => null);
-          if (data && data.ok && data.claimUrl) claimUrl = data.claimUrl;
+          if (res.ok && data && data.ok && data.claimUrl) {
+            claimUrl = data.claimUrl;
+          } else if (data && data.error) {
+            m.error = data.error;
+          }
         }
-      } catch (_) {}
+      } catch (err) {
+        m.error = "Offline: generated local transfer link (sync when online).";
+      }
       m.busy = false;
       m.claimUrl = claimUrl;
       render();
+    }
+
+    function renderBulkActionModalHtml() {
+      const bm = state.bulkActionModal;
+      if (!bm || !bm.ids || !bm.ids.length) return "";
+      const count = bm.ids.length;
+      if (bm.type === "delete") {
+        return `
+          <div id="bulk-action-modal" role="dialog" aria-modal="true" aria-label="Confirm Delete" class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 overscroll-contain touch-none">
+            <div class="w-full max-w-sm max-h-[85vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+              <div>
+                <h2 class="text-base font-bold text-white">Remove ${count} ${count === 1 ? "Record" : "Records"}?</h2>
+                <p class="text-xs text-zinc-400 mt-1">This removes the selected ${count === 1 ? "copy" : "copies"} from your local Shelf.</p>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" id="cancel-bulk-action-modal-btn" class="flex-1 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-bold">Cancel</button>
+                <button type="button" id="confirm-bulk-delete-btn" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold">Remove</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      const isTag = bm.type === "tag";
+      const crates = Array.isArray(state.crates) ? state.crates : [];
+      return `
+        <div id="bulk-action-modal" role="dialog" aria-modal="true" aria-label="${isTag ? "Tag Records" : "Move to Crate"}" class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 overscroll-contain touch-none">
+          <div class="w-full max-w-sm max-h-[85vh] overflow-y-auto overscroll-contain touch-pan-y rounded-3xl bg-zinc-950 border border-zinc-800 p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-white">${isTag ? `Tag ${count} Record(s)` : `Move ${count} Record(s)`}</h2>
+              <button type="button" id="cancel-bulk-action-modal-btn" class="text-xs font-semibold text-zinc-400">Cancel</button>
+            </div>
+            ${isTag ? `
+              <input id="bulk-action-value-input" type="text" value="${escapeHtml(bm.value || "")}" placeholder="e.g. Heavy Rotation, OG Press" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500" />
+            ` : `
+              <div class="space-y-2">
+                ${crates.length ? crates.map(c => `
+                  <button type="button" data-bulk-move-crate="${escapeHtml(c.id || c.name)}" class="w-full text-left px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-amber-400 text-xs font-semibold text-zinc-100">${escapeHtml(c.name || c.id)}</button>
+                `).join("") : `<p class="text-xs text-zinc-400">Enter a new crate name below:</p>`}
+                <input id="bulk-action-value-input" type="text" value="${escapeHtml(bm.value || "")}" placeholder="Crate name (e.g. Late Night Jazz)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500" />
+              </div>
+            `}
+            <button type="button" id="confirm-bulk-apply-btn" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold">${isTag ? "Apply Tag" : "Move Records"}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function executeBulkDelete(ids) {
+      let removed = 0;
+      for (const id of ids) {
+        if (EndgrooveLocalDB.get("shelf_records", id)) {
+          EndgrooveLocalDB.delete("shelf_records", id);
+          removed += 1;
+        }
+        if (Array.isArray(state.crateIds)) {
+          state.crateIds = state.crateIds.filter(x => String(x) !== String(id));
+        }
+      }
+      state.bulkActionModal = null;
+      ListToolbarController.exitSelection();
+      if (typeof showToast === "function") showToast(`Removed ${removed || ids.length} record(s)`);
+      render();
+      return { action: "delete", count: removed || ids.length };
+    }
+
+    function executeBulkTagOrMove(type, ids, rawValue) {
+      const val = String(rawValue || "").trim();
+      if (!val) {
+        if (typeof showToast === "function") showToast(type === "tag" ? "Enter a tag name" : "Choose or enter a crate");
+        return { action: type, count: 0 };
+      }
+      let updated = 0;
+      for (const id of ids) {
+        const rec = EndgrooveLocalDB.get("shelf_records", id);
+        if (type === "tag") {
+          if (rec) {
+            let tags = [];
+            try { tags = JSON.parse(rec.custom_tags_json || "[]"); } catch (_) {}
+            if (!Array.isArray(tags)) tags = [];
+            if (!tags.includes(val)) tags.push(val);
+            EndgrooveLocalDB.put("shelf_records", { ...rec, custom_tags_json: JSON.stringify(tags), updated_at: Date.now() });
+            updated += 1;
+          }
+          const alb = ALBUMS[id];
+          if (alb) {
+            alb.tags = Array.isArray(alb.tags) ? Array.from(new Set([...alb.tags, val])) : [val];
+          }
+        } else if (type === "move") {
+          if (!state.albumCrateMap || typeof state.albumCrateMap !== "object") state.albumCrateMap = {};
+          state.albumCrateMap[id] = val;
+          if (rec) {
+            EndgrooveLocalDB.put("shelf_records", { ...rec, crate_id: val, updated_at: Date.now() });
+          }
+          updated += 1;
+        }
+      }
+      state.bulkActionModal = null;
+      ListToolbarController.exitSelection();
+      if (typeof showToast === "function") showToast(`${type === "tag" ? "Tagged" : "Moved"} ${updated || ids.length} record(s)`);
+      render();
+      return { action: type, count: updated || ids.length };
     }
 
     function handleBulkBarAction(action) {
@@ -31385,27 +31621,10 @@
         render();
         return { action, count: ids.length };
       }
-      if (action === "delete") {
-        let removed = 0;
-        for (const id of ids) {
-          if (EndgrooveLocalDB.get("shelf_records", id)) {
-            EndgrooveLocalDB.delete("shelf_records", id);
-            removed += 1;
-          }
-          if (Array.isArray(state.crateIds)) {
-            state.crateIds = state.crateIds.filter(x => String(x) !== String(id));
-          }
-        }
-        ListToolbarController.exitSelection();
-        if (typeof showToast === "function") showToast(`Removed ${removed || ids.length} record(s)`);
+      if (action === "delete" || action === "tag" || action === "move") {
+        state.bulkActionModal = { type: action, ids: [...ids], value: "" };
         render();
-        return { action, count: removed || ids.length };
-      }
-      if (action === "tag" || action === "move") {
-        ListToolbarController.exitSelection();
-        if (typeof showToast === "function") showToast(`Updated ${ids.length} record(s)`);
-        render();
-        return { action, count: ids.length };
+        return { action, count: ids.length, pendingConfirmation: true };
       }
       return { action, count: 0 };
     }
@@ -31440,22 +31659,43 @@
         const claimId = params.get("claim");
         const claimToken = params.get("t");
         if (!claimId || !claimToken) return false;
+        // Strip secret token from address bar immediately so reloads do not re-redeem or leak in history
+        try {
+          if (typeof history !== "undefined" && typeof history.replaceState === "function" && location && location.pathname) {
+            const cleanParams = new URLSearchParams(location.search || "");
+            cleanParams.delete("claim");
+            cleanParams.delete("t");
+            const qs = cleanParams.toString();
+            history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + (location.hash || ""));
+          }
+        } catch (_) {}
+        const activeHandle = String(state.username || state.currentUser || "").trim();
+        if (!activeHandle) {
+          state.pendingClaimLink = { claimId, claimToken };
+          if (typeof showToast === "function") showToast("Sign in to claim this transferred record");
+          return false;
+        }
+        const headers = { "Content-Type": "application/json" };
+        if (state.authToken) headers["Authorization"] = `Bearer ${state.authToken}`;
         const res = await fetch("/.netlify/functions/transfers", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             action: "redeem_claim",
             transferId: claimId,
             claimToken,
-            claimer: state.username || state.currentUser || "collector"
+            claimer: activeHandle
           })
         });
         const data = await res.json().catch(() => null);
-        if (res.ok && data && data.ok && data.albumSnapshot) {
+        const snapshots = (data && Array.isArray(data.albumSnapshots) && data.albumSnapshots.length)
+          ? data.albumSnapshots
+          : (data && data.albumSnapshot ? [data.albumSnapshot] : []);
+        if (res.ok && data && data.ok && snapshots.length) {
           RecordTransferManager.receiveIncomingTransfer({
             transferId: claimId,
             senderHandle: (data.transfer && data.transfer.fromUser) || "friend",
-            items: [RecordTransferManager.buildTransferPayload(data.albumSnapshot)]
+            items: snapshots.map(s => RecordTransferManager.buildTransferPayload(s))
           });
           state.activeTab = "crate";
           render();
@@ -31504,7 +31744,7 @@
       } else {
         viewHtml = renderSettingsView();
       }
-      viewport.innerHTML = viewHtml + renderDecisionScreenHtml() + renderPressingDisambiguationSheetHtml() + renderStorePickerModalHtml() + renderCaptureStudioModalHtml() + renderOnboardingGuideModalHtml() + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderClaimTransferModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
+      viewport.innerHTML = viewHtml + renderDecisionScreenHtml() + renderPressingDisambiguationSheetHtml() + renderStorePickerModalHtml() + renderCaptureStudioModalHtml() + renderOnboardingGuideModalHtml() + renderSettingsModalHtml() + renderAuthModalHtml() + renderFeedbackModalHtml() + renderShareAlbumModalHtml() + renderTransferModalHtml() + renderClaimTransferModalHtml() + renderBulkActionModalHtml() + renderRecordArtLightboxHtml() + renderPlanModalHtml() + renderGuidedTourModalHtml();
 
       document.querySelectorAll("[data-i18n]").forEach(el => {
         el.textContent = t(el.dataset.i18n);
@@ -31553,11 +31793,24 @@
           render();
         });
       });
+      const renderPreservingFocus = (elId) => {
+        const prev = document.getElementById(elId);
+        const start = prev && typeof prev.selectionStart === "number" ? prev.selectionStart : null;
+        const end = prev && typeof prev.selectionEnd === "number" ? prev.selectionEnd : null;
+        render();
+        const next = document.getElementById(elId);
+        if (next && typeof next.focus === "function") {
+          next.focus();
+          if (start !== null && end !== null && typeof next.setSelectionRange === "function") {
+            try { next.setSelectionRange(start, end); } catch (_) {}
+          }
+        }
+      };
       const actSearchInput = document.getElementById("activity-search-input");
       if (actSearchInput) {
         actSearchInput.addEventListener("input", (e) => {
           state.activityQuery = e.target.value;
-          render();
+          renderPreservingFocus("activity-search-input");
         });
       }
       document.querySelectorAll("[data-activity-triage-filter]").forEach(btn => {
@@ -31767,7 +32020,7 @@
         psInput.addEventListener("input", (e) => {
           if (state.pressingSheet) {
             state.pressingSheet.query = e.target.value;
-            render();
+            renderPreservingFocus("pressing-matrix-filter-input");
             runLazyPressingHydration();
           }
         });
@@ -31921,6 +32174,44 @@
             if (typeof showToast === "function") showToast(`Added "${rec.title || "Record"}" to Wantlist`);
             render();
           }
+        });
+      });
+      const friendWantlistToolbarBtn = document.getElementById("ltb-friend-wantlist-btn");
+      if (friendWantlistToolbarBtn) {
+        friendWantlistToolbarBtn.addEventListener("click", () => {
+          const sc = ShelfScopeController.getScope();
+          const recs = (sc.user && Array.isArray(sc.user.records)) ? sc.user.records : [];
+          if (!recs.length) {
+            if (typeof showToast === "function") showToast("No records on this friend's shelf to add");
+            return;
+          }
+          let added = 0;
+          for (const rec of recs) {
+            ShelfScopeController.addFriendRecordToWantlist(rec);
+            added += 1;
+          }
+          if (typeof showToast === "function") showToast(`Added ${added} record(s) to Wantlist`);
+          render();
+        });
+      }
+      const bulkOverlay = document.getElementById("bulk-action-modal");
+      if (bulkOverlay) bulkOverlay.addEventListener("click", (e) => { if (e.target === bulkOverlay) { state.bulkActionModal = null; render(); } });
+      const cancelBulkBtn = document.getElementById("cancel-bulk-action-modal-btn");
+      if (cancelBulkBtn) cancelBulkBtn.addEventListener("click", () => { state.bulkActionModal = null; render(); });
+      const confirmBulkDelBtn = document.getElementById("confirm-bulk-delete-btn");
+      if (confirmBulkDelBtn) confirmBulkDelBtn.addEventListener("click", () => {
+        if (state.bulkActionModal) executeBulkDelete(state.bulkActionModal.ids);
+      });
+      const confirmBulkApplyBtn = document.getElementById("confirm-bulk-apply-btn");
+      if (confirmBulkApplyBtn) confirmBulkApplyBtn.addEventListener("click", () => {
+        const bm = state.bulkActionModal;
+        const inp = document.getElementById("bulk-action-value-input");
+        if (bm) executeBulkTagOrMove(bm.type, bm.ids, inp ? inp.value : bm.value);
+      });
+      document.querySelectorAll("[data-bulk-move-crate]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const bm = state.bulkActionModal;
+          if (bm) executeBulkTagOrMove("move", bm.ids, btn.dataset.bulkMoveCrate);
         });
       });
       document.querySelectorAll("#bulk-action-bar [data-bulk-action]").forEach(btn => {

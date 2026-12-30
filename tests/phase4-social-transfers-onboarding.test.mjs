@@ -320,7 +320,7 @@ test("Phase 4.4: Live Shelf wiring & backend transfers.mjs create_claim_link / r
     body: JSON.stringify({
       action: "redeem_claim",
       transferId: created.transfer.id,
-      claimToken: created.transfer.claimToken,
+      claimToken: new URL(created.claimUrl).searchParams.get("t"),
       claimer: "maya"
     })
   });
@@ -482,4 +482,137 @@ test("Phase 4.6 (v0.2.11): Settings & modal scroll lock + consistent Back/Escape
   assert.equal(res.socialHasBack, true, "Social / Connected Friends view must include Back button");
   assert.equal(res.scanSearchHasBack, true, "Scan Search mode must include Back to Camera button");
   assert.equal(res.decHasBack, true, "Decision Screen must show explicit ← Back label");
+});
+
+
+test("Phase 4.7: Adversarial security, rate-limit recovery, local QR & UX regressions (v0.2.12)", async () => {
+  const { signToken } = await import("../netlify/functions/auth.mjs");
+  const { handleTransfersRequest } = await import("../netlify/functions/transfers.mjs");
+
+  const mem = new Map();
+  const mockStore = {
+    async get(k) { return mem.get(k) ?? null; },
+    async setJSON(k, v) { mem.set(k, v); }
+  };
+
+  // 1. Auth enforcement when requireAuth: true
+  const unauthRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers?user=alice"),
+    { transferStore: mockStore, shelfStore: mockStore, requireAuth: true }
+  );
+  assert.equal(unauthRes.status, 401);
+
+  const aliceToken = signToken({ sub: "alice", username: "alice" });
+  const bobToken = signToken({ sub: "bob", username: "bob" });
+
+  // Actor mismatch rejected with 403
+  const spoofRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers?user=alice", {
+      headers: { Authorization: `Bearer ${bobToken}` }
+    }),
+    { transferStore: mockStore, shelfStore: mockStore, requireAuth: true }
+  );
+  assert.equal(spoofRes.status, 403);
+
+  // Multi-record create_claim_link with valid Bearer token
+  const createRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${aliceToken}` },
+      body: JSON.stringify({
+        action: "create_claim_link",
+        initiator: "alice",
+        albums: [
+          { id: "a1", title: "Kind of Blue", artist: "Miles Davis", purchasePrice: 99 },
+          { id: "a2", title: "A Love Supreme", artist: "John Coltrane", storeName: "Secret Shop" }
+        ]
+      })
+    }),
+    { transferStore: mockStore, shelfStore: mockStore, requireAuth: true }
+  );
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.ok, true);
+  assert.ok(created.claimUrl.includes("?claim="));
+  assert.equal(created.transfer.claimToken, undefined, "create response must strip claimToken from transfer object");
+
+  // GET listing must strip claimToken & claimUrl
+  const listRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers?user=alice", {
+      headers: { Authorization: `Bearer ${aliceToken}` }
+    }),
+    { transferStore: mockStore, shelfStore: mockStore, requireAuth: true }
+  );
+  assert.equal(listRes.status, 200);
+  const listed = await listRes.json();
+  assert.equal(listed.transfers[0].claimToken, undefined);
+  assert.equal(listed.transfers[0].claimUrl, undefined);
+
+  // Redeem multi-record claim link as bob
+  const parsedUrl = new URL(created.claimUrl);
+  const redeemRes = await handleTransfersRequest(
+    new Request("https://endgroove.netlify.app/.netlify/functions/transfers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${bobToken}` },
+      body: JSON.stringify({
+        action: "redeem_claim",
+        transferId: parsedUrl.searchParams.get("claim"),
+        claimToken: parsedUrl.searchParams.get("t"),
+        claimer: "bob"
+      })
+    }),
+    { transferStore: mockStore, shelfStore: mockStore, requireAuth: true }
+  );
+  assert.equal(redeemRes.status, 200);
+  const redeemed = await redeemRes.json();
+  assert.equal(redeemed.albumSnapshots.length, 2);
+  assert.equal(redeemed.albumSnapshots[0].purchasePrice, undefined);
+  assert.equal(redeemed.albumSnapshots[1].storeName, undefined);
+
+  // 2. Client harness checks: DiscogsRateLimitGovernor 0-remaining recovery, local QR, safe Bulk Bar, My Shelf Escape
+  const { evalInApp } = createPhase4Harness();
+  const clientChecks = evalInApp(`(() => {
+    OnboardingGuideController.skipOrFinish();
+    // Governor recovery from remaining: 0 after 60s window
+    DiscogsRateLimitGovernor.reset();
+    const t0 = 1000000;
+    DiscogsRateLimitGovernor.recordResponse({ status: 200, remaining: 0, now: t0 });
+    const blockedNow = !DiscogsRateLimitGovernor.canDispatch("live_scan", t0 + 1000);
+    const recoveredLater = DiscogsRateLimitGovernor.canDispatch("live_scan", t0 + 61000);
+    DiscogsRateLimitGovernor.reset();
+
+    // Local SVG QR contains zero external qrserver URLs
+    const qrSvg = renderLocalQrMatrixSvg("https://endgroove.netlify.app/?claim=test&t=secret");
+    const isLocalSvg = qrSvg.startsWith("<svg") && !qrSvg.includes("qrserver.com");
+
+    // Bulk Delete opens confirmation modal instead of immediately deleting
+    EndgrooveLocalDB.put("shelf_records", { local_id: "loc_del_1", title: "Test LP", artist: "Tester" });
+    ListToolbarController.enterSelection("loc_del_1");
+    const delRes = handleBulkBarAction("delete");
+    const stillExistsBeforeConfirm = Boolean(EndgrooveLocalDB.get("shelf_records", "loc_del_1"));
+    const modalOpen = Boolean(state.bulkActionModal && state.bulkActionModal.type === "delete");
+    executeBulkDelete(["loc_del_1"]);
+    const goneAfterConfirm = !EndgrooveLocalDB.get("shelf_records", "loc_del_1");
+
+    // My Shelf dropdown dismissed by dismissTopmostModal()
+    ShelfScopeController.toggleMenu(true);
+    const dismissed = dismissTopmostModal();
+    const menuClosed = !ShelfScopeController.getScope().menuOpen;
+
+    return { blockedNow, recoveredLater, isLocalSvg, pendingConfirmation: Boolean(delRes.pendingConfirmation), stillExistsBeforeConfirm, modalOpen, goneAfterConfirm, dismissed, menuClosed };
+  })()`);
+
+  assert.equal(clientChecks.blockedNow, true);
+  assert.equal(clientChecks.recoveredLater, true);
+  assert.equal(clientChecks.isLocalSvg, true);
+  assert.equal(clientChecks.pendingConfirmation, true);
+  assert.equal(clientChecks.stillExistsBeforeConfirm, true);
+  assert.equal(clientChecks.modalOpen, true);
+  assert.equal(clientChecks.goneAfterConfirm, true);
+  assert.equal(clientChecks.dismissed, "shelfScopeMenu");
+  assert.equal(clientChecks.menuClosed, true);
+
+  // Verify no qrserver.com remains in index.html
+  const html = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+  assert.equal(html.includes("api.qrserver.com"), false, "External QR API must not be present in index.html");
 });
