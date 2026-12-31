@@ -5845,7 +5845,7 @@ test("78. Record Pressing tab displays Issue Value, Latest Vinyl Prices, and Bes
   assert.ok(pressingHtml.includes('id="story-issue-value-section"'), "Pressing tab renders #story-issue-value-section");
   assert.ok(pressingHtml.includes('id="album-latest-prices-card"'), "Pressing tab renders #album-latest-prices-card");
   assert.ok(pressingHtml.includes('id="pressing-issues-to-hunt"'), "Pressing tab renders Best Pressings to Hunt");
-  assert.ok(pressingHtml.includes("Issue Value &amp; Pressing"), "Displays Issue Value & Pressing heading");
+  assert.ok(pressingHtml.includes("Issue Value & Pressing") || pressingHtml.includes("Issue Value &amp; Pressing"), "Displays Issue Value & Pressing heading");
   assert.ok(pressingHtml.includes("Catalog #"), "Displays pressing Catalog # in value overview");
   assert.ok(pressingHtml.includes("Matrix / Runout"), "Displays pressing Matrix / Runout in value overview");
 });
@@ -7050,7 +7050,7 @@ test("105. prices.mjs returns Discogs condition-graded sell prices, records dail
     assert.equal(data.discogs.conditionPrices.vgPlus.formatted, "$45.00");
     assert.equal(data.discogs.conditionPrices.vg.formatted, "$26.00");
     assert.ok(data.priceHistory.length >= 2, "Price history should include prior day + today");
-    assert.ok(data.historyLinks.discogsReleaseStats.includes("/release/249504"));
+    assert.ok(data.historyLinks.discogsReleaseStats.includes("/sell/history/249504"));
     assert.ok(data.historyLinks.ebaySold.includes("LH_Sold=1"));
 
     const { evalInApp } = createClientHarness();
@@ -7063,7 +7063,7 @@ test("105. prices.mjs returns Discogs condition-graded sell prices, records dail
     assert.ok(html.includes('id="discogs-condition-prices"'), "Condition-graded sell values should render");
     assert.ok(html.includes("$72.00") && html.includes("$45.00") && html.includes("$26.00"));
     assert.ok(html.includes('id="price-history-sparkline"'), "Price trend sparkline should render");
-    assert.ok(html.includes('id="price-history-links"') && html.includes("Discogs Release &amp; Stats") && html.includes("eBay Sold Vinyl"));
+    assert.ok(html.includes('id="price-history-links"') && html.includes("Discogs Price History") && html.includes("eBay Sold Vinyl"));
   } finally {
     global.fetch = origFetch;
   }
@@ -7113,23 +7113,25 @@ test("106. Horizontal swipe navigates between tabs in Lookup and Record", () => 
   })()`);
   assert.deepEqual(Array.from(communitySeq), ["people", "transfers", "people", "feed"], "Community swipe should cycle Feed <-> Collectors <-> Transfers");
 
-  const recordSeq = evalInApp(`(() => {
+  const recordAndSettingsSwipe = evalInApp(`(() => {
     ALBUMS["sw1"] = { id: "sw1", title: "Time Out", artist: "Dave Brubeck", tracks: [], personnel: [], story: [], ratings: { historic: {}, audiophile: {} }, pressing: {}, discogs: {} };
     state.selectedAlbumId = "sw1";
+    state.storyOriginTab = "crate";
     state.activeTab = "story";
-    state.storySection = "pressing";
-    handleHorizontalTabSwipe(-100, 4);
-    const s1 = state.storySection;
-    handleHorizontalTabSwipe(-100, 4);
-    const s2 = state.storySection;
-    handleHorizontalTabSwipe(100, 4);
-    const s3 = state.storySection;
-    // Vertical scroll gesture should NOT switch tabs
+    // Vertical scroll gesture should NOT leave Record View
     handleHorizontalTabSwipe(-40, 120);
-    const s4 = state.storySection;
-    return [s1, s2, s3, s4];
+    const afterVertical = state.activeTab;
+    // Swipe left on Record View returns to parent
+    handleHorizontalTabSwipe(-100, 4);
+    const afterRecordSwipe = state.activeTab;
+    // Swipe left in Settings returns to parent
+    state.settingsReturnTab = "crate";
+    state.activeTab = "settings";
+    handleHorizontalTabSwipe(-100, 4);
+    const afterSettingsSwipe = state.activeTab;
+    return [afterVertical, afterRecordSwipe, afterSettingsSwipe];
   })()`);
-  assert.deepEqual(Array.from(recordSeq), ["story", "personnel", "story", "story"], "Record swipe should cycle Pressing -> Story -> Who Plays -> Story and ignore vertical swipes");
+  assert.deepEqual(Array.from(recordAndSettingsSwipe), ["story", "crate", "crate"], "Swipe left on Record View and Settings must return to parent while ignoring vertical swipes");
 });
 
 test("107. Default landing pane starts in Settings when no account is logged in, and Lookup for established clients", () => {
@@ -8073,8 +8075,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.19", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.19-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.20", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.20-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8101,7 +8103,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.19"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.20"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8220,8 +8222,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.19"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "19"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.20"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "20"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));

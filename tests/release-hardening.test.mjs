@@ -319,7 +319,7 @@ test("Hardening 8 (v0.2.16): 3D Carousel parity, working price links, no duplica
   // 2. Price links replaced & duplicate Discogs Market button removed
   assert.ok(pricesSrc.includes("discogsReleaseStats: discogsReleaseStatsUrl"), "prices.mjs must expose discogsReleaseStats");
   assert.ok(pricesSrc.includes("ebaySold: ebaySoldFallbackUrl"), "prices.mjs must expose ebaySold");
-  assert.ok(html.includes("Discogs Release &amp; Stats") && html.includes("eBay Sold Vinyl"), "UI must show working Discogs Release & Stats and eBay Sold Vinyl links");
+  assert.ok(html.includes("Discogs Price History") && html.includes("eBay Sold Vinyl"), "UI must show working Discogs Price History and eBay Sold Vinyl links");
   assert.ok(!html.includes(">Discogs Sales History<") && !html.includes(">CamelCamelCamel<"), "Broken Discogs Sales History and CamelCamelCamel UI links must be removed");
   assert.ok(!html.includes('<span class="text-[10px] font-semibold text-zinc-200 leading-tight">Market</span>'), "Duplicate Discogs -> Market button must be removed");
 
@@ -498,4 +498,45 @@ test("Hardening 12 (v0.2.19): List↔3D toggle sync, no Settings in Record View,
   assert.ok(html.includes("function hasLivePriceData(priceData)"), "loadAlbumPrices must check hasLivePriceData before trusting cached price entries");
   assert.ok(html.includes("function needsAlbumStoryLoad(album"), "loadFullStoryForAlbum must check needsAlbumStoryLoad including missing Historic/Audiophile scores");
   assert.ok(html.includes("function ensureRecordViewDataLoaded(albumId)"), "openAlbumStory must invoke ensureRecordViewDataLoaded for both Story/Ratings and Prices");
+});
+
+test("Hardening 13 (v0.2.20): Discogs price history direct link, swipe-back on Record & Settings, shelf switcher icons + Find Collectors, enlarged Record cover, full top refresh & complete immediate localization", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const pricesSrc = fs.readFileSync(path.join(ROOT, "netlify", "functions", "prices.mjs"), "utf8");
+
+  // 1. Direct Discogs Price History URL (/sell/history/<releaseId>)
+  assert.ok(pricesSrc.includes("https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}"), "prices.mjs must point historyLinks.discogsReleaseStats directly to /sell/history/<releaseId>");
+  assert.ok(html.includes("https://www.discogs.com/sell/history/${encodeURIComponent(discogsRelId)}"), "index.html must point Discogs Price History directly to /sell/history/<releaseId>");
+
+  // 2. Swipe left on Record View and in Settings returns to parent
+  assert.ok(html.includes("function returnFromStoryView()"), "Record View back navigation must use returnFromStoryView()");
+  assert.ok(html.includes("function returnFromSettingsView()"), "Settings back navigation must use returnFromSettingsView()");
+  assert.ok(html.includes('if (state.activeTab === "story") {\n        return returnFromStoryView();'), "Swiping on Record View must return to parent");
+  assert.ok(html.includes('if (state.activeTab === "settings") {\n        return returnFromSettingsView();'), "Swiping in Settings must return to parent");
+
+  // 3. Icons in My Shelf / Wantlist dropdown + Find Collectors shortcut
+  assert.ok(html.includes('id="shelf-switcher-find-collectors-btn"'), "Shelf switcher menu must include Find Collectors & Shelves shortcut");
+  const switcherStart = html.indexOf("function renderShelfSwitcherMenuHtml()");
+  const switcherSlice = html.slice(switcherStart, switcherStart + 3500);
+  assert.ok(switcherSlice.includes('data-lucide="library"'), "My Shelf menu option must have library icon");
+  assert.ok(switcherSlice.includes('data-lucide="bookmark"'), "My Wantlist menu option must have bookmark icon");
+  assert.ok(switcherSlice.includes('data-lucide="users"'), "Find Collectors menu option must have users icon");
+
+  // 4. Record View hero cover: no protruding vinyl disc, enlarged w-36 h-36 thumbnail
+  const heroStart = html.indexOf('id="record-hero-cover"');
+  const heroSlice = html.slice(heroStart, heroStart + 900);
+  assert.ok(heroSlice.includes("w-36 h-36"), "Record View hero cover must be enlarged to w-36 h-36");
+  assert.ok(!heroSlice.includes("vinyl-grooves"), "Record View hero cover must not render the protruding vinyl disc");
+
+  // 5. Top Refresh button on Record View reloads metadata, story, ratings & prices
+  assert.ok(html.includes("if (state.storyLoadingId === albumId) state.storyLoadingId = null;"), "refreshAlbumContext must clear any stuck storyLoadingId");
+  assert.ok(html.includes("if (relData.cover && (forceRefresh ||"), "loadFullStoryForAlbum must overwrite cover/metadata when forceRefresh is true");
+  assert.ok(html.includes("if (relData.communityRating && (forceRefresh ||"), "loadFullStoryForAlbum must refresh ratings when forceRefresh is true");
+
+  // 6. Immediate multi-language localization for Record View & Shelf switcher
+  assert.ok(html.includes('"discogsPriceHistory": "История цен Discogs"'), "Russian translation for Discogs Price History must be present");
+  assert.ok(html.includes('"latestVinylPrices": "Актуальные цены на винил"'), "Russian translation for Latest Vinyl Prices must be present");
+  assert.ok(html.includes('"findCollectors": "Найти коллекционеров"'), "Russian translation for Find Collectors must be present");
+  assert.ok(html.includes('${t("addToShelfFull")}'), "Record View Add to Shelf button must be localized");
+  assert.ok(html.includes('${t("latestVinylPrices")}'), "Latest Vinyl Prices heading must be localized");
 });
