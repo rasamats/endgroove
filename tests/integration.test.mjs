@@ -8073,8 +8073,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.18", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.18-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.19", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.19-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8101,7 +8101,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.18"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.19"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8220,8 +8220,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.18"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "18"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.19"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "19"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -10706,7 +10706,7 @@ test("v0.1.92: Lookup tab header, iOS 26 top blur fix, and Record View multi-pho
   assert.ok(!html.includes('<h1 class="text-lg font-bold tracking-tight text-white leading-tight truncate">Endgroove</h1>'), "Endgroove caption removed from Lookup tab header");
 
   // 2. iOS 26 top-of-screen blur fix (PWA + native iOS)
-  assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black"'), "Status bar meta switched off black-translucent");
+  assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="default"'), "Status bar meta switched off black-translucent");
   assert.ok(html.includes('id="ios-top-edge-guard"'), "Fixed opaque top-edge guard present for iOS 26 WebKit");
   assert.ok(webViewSwift.includes("suppressScrollEdgeEffects(on: webView)"), "EndgrooveWebView reinforces scroll edge suppression");
   assert.ok(contentSwift.includes("scrollEdgeEffectHidden(true, for: .all)"), "ContentView suppresses SwiftUI iOS 26 scroll edge blur");

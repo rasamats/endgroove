@@ -435,9 +435,9 @@ test("Hardening 10 (v0.2.18): 5-tab full-page Settings accessible everywhere, Ba
   assert.ok(html.includes("state.settingsReturnTab"), "Must track originating tab for Settings Back button");
   assert.ok(html.includes('id="legacy-settings-back-btn"'), "Settings page must render top-left Back button");
 
-  // 3. Settings gear accessible from Lookup, Activity, Records, and Record Story
+  // 3. Settings gear accessible from Lookup, Activity, and Records (omitted from Record View per v0.2.19)
   const gearCount = (html.match(/id="open-settings-modal-btn"/g) || []).length;
-  assert.ok(gearCount >= 4, `Settings gear button must appear across Lookup, Story, and List toolbar headers (found ${gearCount})`);
+  assert.ok(gearCount >= 2, `Settings gear button must appear in Lookup and Unified List Toolbar headers (found ${gearCount})`);
   assert.ok(!html.includes("supportsSettings: false"), "ListToolbarController must enable Settings across all surfaces");
 
   // 4. System languages catalog (40+ languages) & dropdowns for Language, Streaming, and Online Vinyl Stores
@@ -446,4 +446,56 @@ test("Hardening 10 (v0.2.18): 5-tab full-page Settings accessible everywhere, Ba
   assert.ok(html.includes('id="settings-streaming-select"'), "Defaults tab must use a dropdown for Default Streaming Service");
   assert.ok(html.includes('id="settings-retailer-select"'), "Defaults tab must use a dropdown for Online Vinyl Stores");
   assert.ok(html.includes("data-disable-retailer="), "Defaults tab must render removable chips for enabled stores");
+});
+
+test("Hardening 11 (v0.2.19): iOS 26 top blur permanently eliminated across WebKit PWA and native WKWebView", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const wv = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveWebView.swift"), "utf8");
+
+  // Web / PWA layer: pinned root viewport + default status bar style + all-orientation top-edge guard
+  assert.ok(html.includes('<meta name="apple-mobile-web-app-status-bar-style" content="default" />'), "Status bar style must be default (not black/black-translucent)");
+  assert.ok(html.includes("html {\n      overflow: hidden;\n      height: 100%;"), "Root html must be overflow:hidden so iOS 26 WebKit never creates a root scroll pocket");
+  assert.ok(html.includes("position: fixed;\n      inset: 0;\n      width: 100%;\n      height: 100%;\n      overflow: hidden;"), "Body must be pinned to viewport");
+  assert.ok(html.includes("body.is-ipad #ios-top-edge-guard"), "Opaque top-edge guard must also apply on iPad & landscape");
+
+  // Native iOS layer: EndgrooveWKWebView subclass continuously suppresses ScrollEdgeEffect & ScrollPocket
+  assert.ok(wv.includes("final class EndgrooveWKWebView: WKWebView"), "Must subclass WKWebView to re-suppress scroll edge effects on layout");
+  assert.ok(wv.includes("override func layoutSubviews()"), "EndgrooveWKWebView must override layoutSubviews");
+  assert.ok(wv.includes("override func safeAreaInsetsDidChange()"), "EndgrooveWKWebView must override safeAreaInsetsDidChange");
+  assert.ok(wv.includes("hideScrollPocketViewIfNeeded"), "Must hide re-attached WebKit ScrollPocket/ScrollEdgeEffect subviews");
+  assert.ok(wv.includes("webView.isOpaque = true"), "WKWebView must be opaque to prevent translucent bleed-through");
+  assert.ok(wv.includes("func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!)"), "Must re-suppress scroll edge effects on didCommit");
+});
+
+test("Hardening 12 (v0.2.19): List↔3D toggle sync, no Settings in Record View, exact scroll/3D restoration, smooth list scroll & auto-loading Story/Ratings/Prices", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+  // 1. List <-> 3D toggle maps "3d" <-> "crate" cleanly (never sets state.crateViewMode = "3d")
+  assert.ok(!html.includes('state.crateViewMode = current.viewMode === "3d" ? "3d" : "list"'), "ListToolbarController must never write '3d' into state.crateViewMode");
+  assert.ok(html.includes('state.crateViewMode = current.viewMode === "3d" ? "crate" : "list"'), "ListToolbarController must map '3d' to 'crate'");
+  assert.ok(html.includes('const nextCrateMode = state.crateViewMode === "crate" ? "list" : "crate";'), "3D toggle button must derive next state directly from state.crateViewMode");
+
+  // 2. Settings gear removed from Record View (renderStoryView)
+  const storyStart = html.indexOf("function renderStoryView()");
+  const storyEnd = html.indexOf("function renderSocialView()", storyStart);
+  assert.ok(storyStart > 0 && storyEnd > storyStart, "renderStoryView boundaries must be found");
+  const storySlice = html.slice(storyStart, storyEnd);
+  assert.ok(!storySlice.includes('id="open-settings-modal-btn"'), "Record View must not render the Settings gear button");
+
+  // 3. Exact List scroll & 3D carousel index restoration when returning from Record View
+  assert.ok(html.includes("state.storyReturnScrollTop"), "openAlbumStory must save #app-viewport scrollTop before navigating");
+  assert.ok(html.includes("state.storyReturnCrateIndex"), "openAlbumStory must save 3D carousel index before navigating");
+  assert.ok(html.includes("state.storyReturnViewMode"), "openAlbumStory must save list/crate viewMode before navigating");
+  assert.ok(html.includes("vpNow.scrollTop = savedScrollTop"), "Record View Back button must restore exact List scrollTop");
+
+  // 4. Smooth list scroll optimizations (content-visibility, delegated swipe handler, lazy images, O(N) renderCtx)
+  assert.ok(html.includes("content-visibility: auto;"), "List rows must use CSS content-visibility: auto");
+  assert.ok(html.includes("function mountDelegatedSwipeRows()"), "Swipe rows must use a single delegated touch handler on #app-viewport");
+  assert.ok(html.includes('loading="lazy" decoding="async"'), "List row cover images must decode lazily and asynchronously");
+  assert.ok(html.includes("renderShelfAlbumCard(album, renderCtx)"), "Shelf list must pass O(N) renderCtx instead of per-row full DB scans");
+
+  // 5. Auto-load Story, Historic/Audiophile ratings & live Prices in Record View without manual Refresh
+  assert.ok(html.includes("function hasLivePriceData(priceData)"), "loadAlbumPrices must check hasLivePriceData before trusting cached price entries");
+  assert.ok(html.includes("function needsAlbumStoryLoad(album"), "loadFullStoryForAlbum must check needsAlbumStoryLoad including missing Historic/Audiophile scores");
+  assert.ok(html.includes("function ensureRecordViewDataLoaded(albumId)"), "openAlbumStory must invoke ensureRecordViewDataLoaded for both Story/Ratings and Prices");
 });

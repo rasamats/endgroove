@@ -876,7 +876,7 @@ test("CUJ 10: Shared cache hits skip AI, forceRefresh reloads fresh, determinist
 // ============================================================================
 // CUJ 11: Recently Viewed Record History & Configurable Depth (Default 1 week / 100)
 // ============================================================================
-test("CUJ 11: Opening records logs Recent History, prunes by configurable days/count (default 7d / 100), and renders Recent tab + Settings controls", () => {
+test("CUJ 11: Opening records logs Recent History, prunes by configurable days/count (default 7d / 100), and renders Recent tab + Settings controls", async () => {
   const { evalInApp } = bootEndgrooveApp();
 
   const res = evalInApp(`(() => {
@@ -932,6 +932,7 @@ test("CUJ 11: Opening records logs Recent History, prunes by configurable days/c
   assert.equal(res.prefsDays, 30, "Updated retention days must serialize in user preferences");
   assert.equal(res.prefsMax, 50, "Updated max count must serialize in user preferences");
   assert.equal(res.hasHistorySettingsCard, true, "Settings must render Recent Record History depth controls");
+  await new Promise(r => setTimeout(r, 30));
 });
 
 test("CUJ 12: Popup toast messages wrap cleanly inside viewport, sit above modals, and scale display duration", () => {

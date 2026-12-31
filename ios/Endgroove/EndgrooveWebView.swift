@@ -13,6 +13,25 @@ import WidgetKit
 import ShazamKit
 #endif
 
+/// WKWebView subclass that continuously suppresses iOS 26 Liquid Glass scroll-edge blur
+/// across layout passes, rotation, safe-area changes, and WebKit pocket re-attachment.
+final class EndgrooveWKWebView: WKWebView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        EndgrooveWebView.suppressScrollEdgeEffects(on: self)
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        EndgrooveWebView.suppressScrollEdgeEffects(on: self)
+    }
+
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        EndgrooveWebView.hideScrollPocketViewIfNeeded(subview)
+    }
+}
+
 struct EndgrooveWebView: UIViewRepresentable {
     @ObservedObject var navigator: EndgrooveNavigator
     @Binding var estimatedProgress: Double
@@ -35,9 +54,9 @@ struct EndgrooveWebView: UIViewRepresentable {
         contentController.add(context.coordinator, name: "EndgrooveiOS")
         config.userContentController = contentController
 
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = EndgrooveWKWebView(frame: .zero, configuration: config)
         webView.backgroundColor = UIColor(red: 12/255, green: 12/255, blue: 15/255, alpha: 1)
-        webView.isOpaque = false
+        webView.isOpaque = true
         webView.scrollView.backgroundColor = webView.backgroundColor
         webView.scrollView.delegate = context.coordinator
         webView.scrollView.bounces = false
@@ -66,8 +85,17 @@ struct EndgrooveWebView: UIViewRepresentable {
         return webView
     }
 
+    static func hideScrollPocketViewIfNeeded(_ view: UIView) {
+        let cls = NSStringFromClass(type(of: view))
+        if cls.contains("ScrollPocket") || cls.contains("ScrollEdgeEffect") {
+            view.isHidden = true
+            view.alpha = 0
+        }
+    }
+
     static func suppressScrollEdgeEffects(on webView: WKWebView) {
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             webView.scrollView.topEdgeEffect.isHidden = true
@@ -84,6 +112,13 @@ struct EndgrooveWebView: UIViewRepresentable {
                     effect.setValue(true, forKey: "hidden")
                 }
             }
+        }
+        // Hide any internal WebKit/UIKit ScrollPocket or ScrollEdgeEffect container views re-attached during layout
+        for subview in webView.subviews {
+            hideScrollPocketViewIfNeeded(subview)
+        }
+        for subview in webView.scrollView.subviews {
+            hideScrollPocketViewIfNeeded(subview)
         }
     }
 
@@ -247,6 +282,10 @@ struct EndgrooveWebView: UIViewRepresentable {
             }
 
             decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            EndgrooveWebView.suppressScrollEdgeEffects(on: webView)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
