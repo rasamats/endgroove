@@ -710,7 +710,7 @@ test("Phase 4.9: v0.2.14 Discogs sync adapter, multi-copy remove 409 guard, QR V
 
   // 4. Currency symbol wired across Decision Screen & In Hand
   assert.ok(html.includes('${ds.medianPrice ? formatCurrencySymbol() + ds.medianPrice.toFixed(0) : "—"}'));
-  assert.ok(html.includes('Checkout (${inHandItems.length}) • Est. ${formatCurrencySymbol()}${estTotal.toFixed(0)}'));
+  assert.ok(html.includes('${t("checkoutLabel")} (${inHandItems.length}) • ${t("estTotal")}: ${formatCurrencySymbol()}${estTotal.toFixed(0)}'));
 
   // 5. QR Version 9 (230 bytes) + safe length clamp
   assert.ok(html.includes("[9, 292, 30, 2, [6, 26, 46]]"));

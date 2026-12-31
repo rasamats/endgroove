@@ -2745,32 +2745,32 @@
     <nav id="bottom-nav" class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5 z-30 flex items-center justify-around">
       <button type="button" data-tab="scan" class="tab-btn flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <i data-lucide="scan-search" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium truncate">Lookup</span>
+        <span data-i18n="tabScan" class="text-[10.5px] font-medium truncate">Lookup</span>
       </button>
       <button type="button" data-tab="activity" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <span class="relative inline-flex items-center justify-center">
           <i data-lucide="shopping-bag" class="w-5 h-5"></i>
           <span id="activity-inhand-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-zinc-950 text-[9.5px] font-bold flex items-center justify-center leading-none">0</span>
         </span>
-        <span class="text-[10.5px] font-medium truncate">Activity</span>
+        <span data-i18n="tabActivity" class="text-[10.5px] font-medium truncate">Activity</span>
       </button>
       <button type="button" data-tab="crate" class="tab-btn relative flex flex-col items-center gap-1 flex-1 min-w-0 py-1 transition-colors">
         <div class="relative">
           <i data-lucide="library" class="w-5 h-5"></i>
         </div>
-        <span class="text-[10.5px] font-medium truncate">Records</span>
+        <span data-i18n="tabCrate" class="text-[10.5px] font-medium truncate">Records</span>
       </button>
     </nav>
     <div id="bulk-action-bar" class="hidden shrink-0 glass-bar border-t border-amber-400/40 px-3 pt-2.5 pb-5 z-30 flex items-center justify-around gap-2">
-      <button type="button" data-bulk-action="tag" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-100 hover:border-amber-400/60">Tag</button>
-      <button type="button" data-bulk-action="move" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-100 hover:border-amber-400/60">Move</button>
-      <button type="button" data-bulk-action="transfer" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-amber-300 hover:border-amber-400/60">Transfer</button>
-      <button type="button" data-bulk-action="delete" class="flex-1 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-semibold text-rose-300 hover:bg-rose-500/25">Delete</button>
+      <button type="button" data-bulk-action="tag" data-i18n="bulkTag" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-100 hover:border-amber-400/60">Tag</button>
+      <button type="button" data-bulk-action="move" data-i18n="bulkMove" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-100 hover:border-amber-400/60">Move</button>
+      <button type="button" data-bulk-action="transfer" data-i18n="bulkTransfer" class="flex-1 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-amber-300 hover:border-amber-400/60">Transfer</button>
+      <button type="button" data-bulk-action="delete" data-i18n="bulkDelete" class="flex-1 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-semibold text-rose-300 hover:bg-rose-500/25">Delete</button>
     </div>
   </div>
 
   <script>
-    const APP_VERSION = "0.2.16";
+    const APP_VERSION = "0.2.17";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2829,6 +2829,13 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.17",
+        date: "2026-12-30",
+        notes: [
+          "Completed full instant localization across all 8 bundled languages (EN, RU, ES, FR, DE, IT, PT, JA): wired bottom navigation tabs, bulk action bar, Settings Modal (plus a new direct Language picker inside Settings), Activity (Holding & History), Unified Toolbar, and Record quick-decision pills so changing language translates the entire interface immediately."
+        ]
+      },
       {
         version: "0.2.16",
         date: "2026-12-30",
@@ -4334,6 +4341,16 @@
     Object.assign(I18N.it, {"segTracks": "Tracce", "scanMode": "Scansiona", "uploadMode": "Carica", "listenMode": "Ascolta", "clearContext": "Pulisci", "lookupCleared": "Contesto ricerca pulito", "clearFilters": "Cancella filtri", "findVinyl": "Trova vinile", "searching": "Ricerca…", "lookupBtn": "Cerca", "retryScan": "Riprova", "tryPhotoAgain": "Riprova foto", "searchManually": "Cerca manualmente", "clearChat": "Svuota chat", "clearKey": "Rimuovi chiave", "setup": "Configura", "speakReplies": "Leggi risposte ad alta voce", "nextTip": "Prossimo consiglio", "listenBtn": "Ascolta", "stopBtn": "Stop", "matchingBtn": "Ricerca", "storyBtn": "Storia", "identifiedLabel": "Identificato", "listView": "Lista", "crateView": "Cassa 3D", "allFilter": "Tutti", "uncrated": "Senza cassa", "autoAssign": "Auto-assegna", "deleteCrate": "Elimina cassa", "importCsv": "Importa da CSV", "openRecord": "Apri disco", "addToMyShelf": "Aggiungi allo scaffale", "shareBtn": "Condividi", "linkBtn": "Link", "cardPng": "Scheda PNG", "moreIphone": "Altro / iPhone", "copyEmailText": "Copia testo email", "latestBtn": "Recenti", "clearFeed": "Pulisci feed", "inviteBtn": "Invita", "jumpToLatest": "Vai agli ultimi", "cancel": "Annulla", "save": "Salva", "close": "Chiudi", "edit": "Modifica", "reset": "Reimposta", "remove": "Rimuovi", "create": "Crea", "dismiss": "Chiudi", "signIn": "Accedi", "signOut": "Esci", "createAccount": "Crea account", "backToSignIn": "Torna ad accedi", "forgotPassword": "Password dimenticata?", "uploadPhoto": "Carica foto", "continueApple": "Continua con Apple", "continueFacebook": "Continua con Facebook", "connectOAuth": "Oppure accedi con Discogs OAuth", "suggestion": "Suggerimento", "reportBug": "Segnala bug", "sendSuggestion": "Invia suggerimento", "githubBtn": "GitHub", "versionTitle": "Versione", "releaseNotes": "Note di rilascio", "chatTitle": "Chat dischi"});
     Object.assign(I18N.pt, {"segTracks": "Faixas", "scanMode": "Escanear", "uploadMode": "Enviar", "listenMode": "Ouvir", "clearContext": "Limpar", "lookupCleared": "Contexto de busca limpo", "clearFilters": "Limpar filtros", "findVinyl": "Buscar vinil", "searching": "Buscando…", "lookupBtn": "Buscar", "retryScan": "Tentar novamente", "tryPhotoAgain": "Testar foto de novo", "searchManually": "Buscar manualmente", "clearChat": "Limpar chat", "clearKey": "Limpar chave", "setup": "Configurar", "speakReplies": "Ler respostas em voz alta", "nextTip": "Próxima dica", "listenBtn": "Ouvir", "stopBtn": "Parar", "matchingBtn": "Buscando", "storyBtn": "História", "identifiedLabel": "Identificado", "listView": "Lista", "crateView": "Caixa 3D", "allFilter": "Todos", "uncrated": "Sem caixa", "autoAssign": "Auto-atribuir", "deleteCrate": "Excluir caixa", "importCsv": "Importar de CSV", "openRecord": "Abrir disco", "addToMyShelf": "Adicionar à estante", "shareBtn": "Compartilhar", "linkBtn": "Link", "cardPng": "Card PNG", "moreIphone": "Mais / iPhone", "copyEmailText": "Copiar texto do email", "latestBtn": "Recentes", "clearFeed": "Limpar feed", "inviteBtn": "Convidar", "jumpToLatest": "Ir para últimos", "cancel": "Cancelar", "save": "Salvar", "close": "Fechar", "edit": "Editar", "reset": "Redefinir", "remove": "Remover", "create": "Criar", "dismiss": "Fechar", "signIn": "Entrar", "signOut": "Sair", "createAccount": "Criar conta", "backToSignIn": "Voltar ao login", "forgotPassword": "Esqueceu a senha?", "uploadPhoto": "Enviar foto", "continueApple": "Continuar com Apple", "continueFacebook": "Continuar com Facebook", "connectOAuth": "Ou entre com Discogs OAuth", "suggestion": "Sugestão", "reportBug": "Reportar erro", "sendSuggestion": "Enviar sugestão", "githubBtn": "GitHub", "versionTitle": "Versão", "releaseNotes": "Notas da versão", "chatTitle": "Chat de discos"});
     Object.assign(I18N.ja, {"segTracks": "曲目", "scanMode": "スキャン", "uploadMode": "読込", "listenMode": "聴く", "clearContext": "クリア", "lookupCleared": "検索コンテキストをクリアしました", "clearFilters": "条件をクリア", "findVinyl": "盤を検索", "searching": "検索中…", "lookupBtn": "検索", "retryScan": "再スキャン", "tryPhotoAgain": "写真を再試行", "searchManually": "手動で検索", "clearChat": "チャットを消去", "clearKey": "キーを消去", "setup": "設定", "speakReplies": "返信を音声で読み上げる", "nextTip": "次のヒント", "listenBtn": "聴く", "stopBtn": "停止", "matchingBtn": "照合中", "storyBtn": "詳細", "identifiedLabel": "特定済", "listView": "リスト", "crateView": "3Dクレート", "allFilter": "すべて", "uncrated": "未分類", "autoAssign": "自動分類", "deleteCrate": "クレート削除", "importCsv": "CSVから読込", "openRecord": "レコードを開く", "addToMyShelf": "棚に追加", "shareBtn": "共有", "linkBtn": "リンク", "cardPng": "画像PNG", "moreIphone": "その他 / iPhone", "copyEmailText": "メール本文をコピー", "latestBtn": "最新", "clearFeed": "履歴をクリア", "inviteBtn": "招待", "jumpToLatest": "最新へ移動", "cancel": "キャンセル", "save": "保存", "close": "閉じる", "edit": "編集", "reset": "リセット", "remove": "削除", "create": "作成", "dismiss": "閉じる", "signIn": "サインイン", "signOut": "サインアウト", "createAccount": "アカウント作成", "backToSignIn": "サインインに戻る", "forgotPassword": "パスワードをお忘れですか？", "uploadPhoto": "写真をアップロード", "continueApple": "Appleで続ける", "continueFacebook": "Facebookで続ける", "connectOAuth": "Discogs OAuthでサインイン", "suggestion": "提案", "reportBug": "バグ報告", "sendSuggestion": "提案を送信", "githubBtn": "GitHub", "versionTitle": "バージョン", "releaseNotes": "リリースノート", "chatTitle": "レコードチャット"});
+
+    // Phase 2-4 & Settings Modal complete localization across all 8 bundled languages
+    Object.assign(I18N.en, {"tabActivity": "Activity", "tabHolding": "Holding", "tabHistory": "History", "bulkTag": "Tag", "bulkMove": "Move", "bulkTransfer": "Transfer", "bulkDelete": "Delete", "doneBtn": "Done", "cancelBtn": "Cancel", "selectedCount": "Selected", "clearAllBtn": "Clear All", "selectAllBtn": "Select All", "selectRecords": "Select Records", "secAccount": "1. Account & Sharing", "secDiscogs": "2. Discogs", "secDefaults": "3. In-Store & Defaults", "secData": "4. Data & Storage", "guestLocal": "Guest (Local Only)", "signIn": "Sign In", "signOut": "Sign Out", "shelfVisibility": "Shelf Visibility", "visPrivate": "Private", "visFriends": "Friends", "visLink": "Link", "copyShelfLink": "Copy Shelf Link", "friendsLabel": "Friends", "alertsLabel": "Alerts", "confirmShort": "Confirm?", "removeBtn": "Remove", "pendingLabel": "pending", "connectedLabel": "Connected", "notConnected": "Not connected", "disconnectBtn": "Disconnect", "syncNow": "Sync Now", "syncingLabel": "Syncing…", "fullReconcile": "Full Reconcile", "mirrorTransfers": "Mirror transfers to Discogs", "startScreenLabel": "Start Screen", "currencyLabel": "Currency", "defaultFolderId": "Default Discogs Folder ID", "exportCsv": "Export CSV", "exportJson": "Export JSON", "clearOfflineCache": "Clear Offline Cache", "advancedBtn": "Advanced", "estTotal": "Est. Total", "addStore": "Add Store", "notHoldingTitle": "Not holding any records", "putBack": "Put Back", "checkoutLabel": "Checkout", "noHistoryTitle": "No lookup history yet", "recentLookupsSub": "Recent lookups & decisions", "clearHistory": "Clear History", "confirmClearAll": "Confirm Clear All?", "actPass": "Pass", "actHold": "Hold", "actWant": "Want", "actBought": "Bought", "decBought": "Bought", "decWant": "Want", "decPassed": "Passed", "decHeld": "Held", "decViewed": "Viewed"});
+    Object.assign(I18N.ru, {"tabScan": "Поиск", "tabCrate": "Пластинки", "tabActivity": "Активность", "tabHolding": "В руках", "tabHistory": "История", "bulkTag": "Тег", "bulkMove": "Переместить", "bulkTransfer": "Передать", "bulkDelete": "Удалить", "doneBtn": "Готово", "cancelBtn": "Отмена", "selectedCount": "Выбрано", "clearAllBtn": "Снять всё", "selectAllBtn": "Выбрать все", "selectRecords": "Выбрать пластинки", "secAccount": "1. Аккаунт и доступ", "secDiscogs": "2. Discogs", "secDefaults": "3. Магазин и настройки", "secData": "4. Данные и хранилище", "guestLocal": "Гость (локально)", "signIn": "Войти", "signOut": "Выйти", "shelfVisibility": "Видимость полки", "visPrivate": "Приватная", "visFriends": "Друзья", "visLink": "По ссылке", "copyShelfLink": "Ссылка на полку", "friendsLabel": "Друзья", "alertsLabel": "Уведомления", "confirmShort": "Точно?", "removeBtn": "Удалить", "pendingLabel": "в очереди", "connectedLabel": "Подключено", "notConnected": "Не подключено", "disconnectBtn": "Отключить", "syncNow": "Синхронизировать", "syncingLabel": "Синхронизация…", "fullReconcile": "Полная сверка", "mirrorTransfers": "Отражать передачи в Discogs", "startScreenLabel": "Стартовый экран", "currencyLabel": "Валюта", "defaultFolderId": "ID папки Discogs", "exportCsv": "Экспорт CSV", "exportJson": "Экспорт JSON", "clearOfflineCache": "Очистить кэш", "advancedBtn": "Расширенные", "estTotal": "Итого", "addStore": "Выбрать магазин", "notHoldingTitle": "Пока нет пластинок в руках", "putBack": "Убрать", "checkoutLabel": "Купить", "noHistoryTitle": "История поиска пуста", "recentLookupsSub": "Недавние поиски и решения", "clearHistory": "Очистить историю", "confirmClearAll": "Очистить всё?", "actPass": "Мимо", "actHold": "В руки", "actWant": "Хочу", "actBought": "Купил", "decBought": "Куплено", "decWant": "Хочу", "decPassed": "Пропущено", "decHeld": "В руках", "decViewed": "Просмотр"});
+    Object.assign(I18N.es, {"tabScan": "Buscar", "tabCrate": "Discos", "tabActivity": "Actividad", "tabHolding": "En mano", "tabHistory": "Historial", "bulkTag": "Etiqueta", "bulkMove": "Mover", "bulkTransfer": "Transferir", "bulkDelete": "Eliminar", "doneBtn": "Listo", "cancelBtn": "Cancelar", "selectedCount": "Seleccionados", "clearAllBtn": "Desmarcar", "selectAllBtn": "Seleccionar todo", "selectRecords": "Seleccionar discos", "secAccount": "1. Cuenta y compartir", "secDiscogs": "2. Discogs", "secDefaults": "3. Tienda y ajustes", "secData": "4. Datos y almacenamiento", "guestLocal": "Invitado (solo local)", "signIn": "Iniciar sesión", "signOut": "Cerrar sesión", "shelfVisibility": "Visibilidad", "visPrivate": "Privado", "visFriends": "Amigos", "visLink": "Enlace", "copyShelfLink": "Copiar enlace", "friendsLabel": "Amigos", "alertsLabel": "Alertas", "confirmShort": "¿Confirmar?", "removeBtn": "Quitar", "pendingLabel": "pendientes", "connectedLabel": "Conectado", "notConnected": "No conectado", "disconnectBtn": "Desconectar", "syncNow": "Sincronizar", "syncingLabel": "Sincronizando…", "fullReconcile": "Conciliar todo", "mirrorTransfers": "Reflejar transferencias en Discogs", "startScreenLabel": "Pantalla inicial", "currencyLabel": "Moneda", "defaultFolderId": "ID de carpeta Discogs", "exportCsv": "Exportar CSV", "exportJson": "Exportar JSON", "clearOfflineCache": "Borrar caché", "advancedBtn": "Avanzado", "estTotal": "Total est.", "addStore": "Añadir tienda", "notHoldingTitle": "No tienes discos en mano", "putBack": "Devolver", "checkoutLabel": "Comprar", "noHistoryTitle": "Sin historial aún", "recentLookupsSub": "Búsquedas y decisiones recientes", "clearHistory": "Borrar historial", "confirmClearAll": "¿Borrar todo?", "actPass": "Pasar", "actHold": "Guardar", "actWant": "Quiero", "actBought": "Comprado", "decBought": "Comprado", "decWant": "Quiero", "decPassed": "Pasado", "decHeld": "En mano", "decViewed": "Visto"});
+    Object.assign(I18N.fr, {"tabScan": "Recherche", "tabCrate": "Disques", "tabActivity": "Activité", "tabHolding": "En main", "tabHistory": "Historique", "bulkTag": "Tag", "bulkMove": "Déplacer", "bulkTransfer": "Transférer", "bulkDelete": "Supprimer", "doneBtn": "Terminé", "cancelBtn": "Annuler", "selectedCount": "Sélectionnés", "clearAllBtn": "Tout effacer", "selectAllBtn": "Tout sélectionner", "selectRecords": "Sélectionner", "secAccount": "1. Compte et partage", "secDiscogs": "2. Discogs", "secDefaults": "3. Boutique et préférences", "secData": "4. Données et stockage", "guestLocal": "Invité (local)", "signIn": "Connexion", "signOut": "Déconnexion", "shelfVisibility": "Visibilité", "visPrivate": "Privé", "visFriends": "Amis", "visLink": "Lien", "copyShelfLink": "Copier le lien", "friendsLabel": "Amis", "alertsLabel": "Alertes", "confirmShort": "Confirmer ?", "removeBtn": "Retirer", "pendingLabel": "en attente", "connectedLabel": "Connecté", "notConnected": "Non connecté", "disconnectBtn": "Déconnecter", "syncNow": "Synchroniser", "syncingLabel": "Synchronisation…", "fullReconcile": "Sync complète", "mirrorTransfers": "Refléter les transferts sur Discogs", "startScreenLabel": "Écran d'accueil", "currencyLabel": "Devise", "defaultFolderId": "ID dossier Discogs", "exportCsv": "Exporter CSV", "exportJson": "Exporter JSON", "clearOfflineCache": "Vider le cache", "advancedBtn": "Avancé", "estTotal": "Total est.", "addStore": "Ajouter boutique", "notHoldingTitle": "Aucun disque en main", "putBack": "Reposer", "checkoutLabel": "Passer en caisse", "noHistoryTitle": "Aucun historique", "recentLookupsSub": "Recherches et choix récents", "clearHistory": "Effacer l'historique", "confirmClearAll": "Tout effacer ?", "actPass": "Passer", "actHold": "Garder", "actWant": "Envie", "actBought": "Acheté", "decBought": "Acheté", "decWant": "Envie", "decPassed": "Passé", "decHeld": "En main", "decViewed": "Vu"});
+    Object.assign(I18N.de, {"tabScan": "Suche", "tabCrate": "Platten", "tabActivity": "Aktivität", "tabHolding": "In der Hand", "tabHistory": "Verlauf", "bulkTag": "Tag", "bulkMove": "Verschieben", "bulkTransfer": "Übertragen", "bulkDelete": "Löschen", "doneBtn": "Fertig", "cancelBtn": "Abbrechen", "selectedCount": "Ausgewählt", "clearAllBtn": "Auswahl aufheben", "selectAllBtn": "Alle wählen", "selectRecords": "Platten wählen", "secAccount": "1. Konto & Teilen", "secDiscogs": "2. Discogs", "secDefaults": "3. Laden & Standards", "secData": "4. Daten & Speicher", "guestLocal": "Gast (nur lokal)", "signIn": "Anmelden", "signOut": "Abmelden", "shelfVisibility": "Sichtbarkeit", "visPrivate": "Privat", "visFriends": "Freunde", "visLink": "Link", "copyShelfLink": "Link kopieren", "friendsLabel": "Freunde", "alertsLabel": "Hinweise", "confirmShort": "Sicher?", "removeBtn": "Entfernen", "pendingLabel": "ausstehend", "connectedLabel": "Verbunden", "notConnected": "Nicht verbunden", "disconnectBtn": "Trennen", "syncNow": "Jetzt synchronisieren", "syncingLabel": "Synchronisiere…", "fullReconcile": "Vollabgleich", "mirrorTransfers": "Übertragungen auf Discogs spiegeln", "startScreenLabel": "Startbildschirm", "currencyLabel": "Währung", "defaultFolderId": "Discogs Ordner-ID", "exportCsv": "CSV exportieren", "exportJson": "JSON exportieren", "clearOfflineCache": "Cache leeren", "advancedBtn": "Erweitert", "estTotal": "Gesch. Summe", "addStore": "Laden wählen", "notHoldingTitle": "Keine Platten in der Hand", "putBack": "Zurücklegen", "checkoutLabel": "Kaufen", "noHistoryTitle": "Noch kein Verlauf", "recentLookupsSub": "Letzte Suchen & Entscheidungen", "clearHistory": "Verlauf leeren", "confirmClearAll": "Alles löschen?", "actPass": "Weiter", "actHold": "Halten", "actWant": "Merken", "actBought": "Gekauft", "decBought": "Gekauft", "decWant": "Merken", "decPassed": "Übersprungen", "decHeld": "Gehalten", "decViewed": "Angesehen"});
+    Object.assign(I18N.it, {"tabScan": "Cerca", "tabCrate": "Dischi", "tabActivity": "Attività", "tabHolding": "In mano", "tabHistory": "Cronologia", "bulkTag": "Tag", "bulkMove": "Sposta", "bulkTransfer": "Trasferisci", "bulkDelete": "Elimina", "doneBtn": "Fine", "cancelBtn": "Annulla", "selectedCount": "Selezionati", "clearAllBtn": "Deseleziona", "selectAllBtn": "Seleziona tutto", "selectRecords": "Seleziona dischi", "secAccount": "1. Account e condivisione", "secDiscogs": "2. Discogs", "secDefaults": "3. Negozio e preferenze", "secData": "4. Dati e archivio", "guestLocal": "Ospite (solo locale)", "signIn": "Accedi", "signOut": "Esci", "shelfVisibility": "Visibilità", "visPrivate": "Privato", "visFriends": "Amici", "visLink": "Link", "copyShelfLink": "Copia link", "friendsLabel": "Amici", "alertsLabel": "Avvisi", "confirmShort": "Confermi?", "removeBtn": "Rimuovi", "pendingLabel": "in attesa", "connectedLabel": "Connesso", "notConnected": "Non connesso", "disconnectBtn": "Disconnetti", "syncNow": "Sincronizza ora", "syncingLabel": "Sincronizzazione…", "fullReconcile": "Sync completa", "mirrorTransfers": "Rifletti trasferimenti su Discogs", "startScreenLabel": "Schermata iniziale", "currencyLabel": "Valuta", "defaultFolderId": "ID cartella Discogs", "exportCsv": "Esporta CSV", "exportJson": "Esporta JSON", "clearOfflineCache": "Svuota cache", "advancedBtn": "Avanzate", "estTotal": "Totale stim.", "addStore": "Aggiungi negozio", "notHoldingTitle": "Nessun disco in mano", "putBack": "Rimetti giù", "checkoutLabel": "Acquista", "noHistoryTitle": "Nessuna cronologia", "recentLookupsSub": "Ricerche e scelte recenti", "clearHistory": "Cancella cronologia", "confirmClearAll": "Cancellare tutto?", "actPass": "Passa", "actHold": "Tieni", "actWant": "Desidero", "actBought": "Acquistato", "decBought": "Acquistato", "decWant": "Desidero", "decPassed": "Passato", "decHeld": "In mano", "decViewed": "Visto"});
+    Object.assign(I18N.pt, {"tabScan": "Buscar", "tabCrate": "Discos", "tabActivity": "Atividade", "tabHolding": "Na mão", "tabHistory": "Histórico", "bulkTag": "Tag", "bulkMove": "Mover", "bulkTransfer": "Transferir", "bulkDelete": "Excluir", "doneBtn": "Concluir", "cancelBtn": "Cancelar", "selectedCount": "Selecionados", "clearAllBtn": "Limpar seleção", "selectAllBtn": "Selecionar tudo", "selectRecords": "Selecionar discos", "secAccount": "1. Conta e compartilhamento", "secDiscogs": "2. Discogs", "secDefaults": "3. Loja e padrões", "secData": "4. Dados e armazenamento", "guestLocal": "Convidado (local)", "signIn": "Entrar", "signOut": "Sair", "shelfVisibility": "Visibilidade", "visPrivate": "Privado", "visFriends": "Amigos", "visLink": "Link", "copyShelfLink": "Copiar link", "friendsLabel": "Amigos", "alertsLabel": "Alertas", "confirmShort": "Confirmar?", "removeBtn": "Remover", "pendingLabel": "pendentes", "connectedLabel": "Conectado", "notConnected": "Não conectado", "disconnectBtn": "Desconectar", "syncNow": "Sincronizar", "syncingLabel": "Sincronizando…", "fullReconcile": "Reconciliar tudo", "mirrorTransfers": "Espelhar transferências no Discogs", "startScreenLabel": "Tela inicial", "currencyLabel": "Moeda", "defaultFolderId": "ID da pasta Discogs", "exportCsv": "Exportar CSV", "exportJson": "Exportar JSON", "clearOfflineCache": "Limpar cache", "advancedBtn": "Avançado", "estTotal": "Total est.", "addStore": "Adicionar loja", "notHoldingTitle": "Nenhum disco na mão", "putBack": "Devolver", "checkoutLabel": "Finalizar", "noHistoryTitle": "Sem histórico ainda", "recentLookupsSub": "Buscas e decisões recentes", "clearHistory": "Limpar histórico", "confirmClearAll": "Limpar tudo?", "actPass": "Passar", "actHold": "Segurar", "actWant": "Quero", "actBought": "Comprado", "decBought": "Comprado", "decWant": "Quero", "decPassed": "Passado", "decHeld": "Na mão", "decViewed": "Visto"});
+    Object.assign(I18N.ja, {"tabScan": "検索", "tabCrate": "レコード", "tabActivity": "アクティビティ", "tabHolding": "キープ中", "tabHistory": "履歴", "bulkTag": "タグ", "bulkMove": "移動", "bulkTransfer": "譲渡", "bulkDelete": "削除", "doneBtn": "完了", "cancelBtn": "キャンセル", "selectedCount": "選択中", "clearAllBtn": "選択解除", "selectAllBtn": "すべて選択", "selectRecords": "レコードを選択", "secAccount": "1. アカウントと共有", "secDiscogs": "2. Discogs", "secDefaults": "3. 店舗と基本設定", "secData": "4. データとストレージ", "guestLocal": "ゲスト（ローカル）", "signIn": "サインイン", "signOut": "サインアウト", "shelfVisibility": "公開設定", "visPrivate": "非公開", "visFriends": "友達のみ", "visLink": "リンク共有", "copyShelfLink": "リンクをコピー", "friendsLabel": "友達", "alertsLabel": "通知", "confirmShort": "確認？", "removeBtn": "削除", "pendingLabel": "件待機中", "connectedLabel": "接続済み", "notConnected": "未接続", "disconnectBtn": "切断", "syncNow": "今すぐ同期", "syncingLabel": "同期中…", "fullReconcile": "完全同期", "mirrorTransfers": "譲渡をDiscogsに反映", "startScreenLabel": "起動画面", "currencyLabel": "通貨", "defaultFolderId": "DiscogsフォルダID", "exportCsv": "CSV出力", "exportJson": "JSON出力", "clearOfflineCache": "キャッシュ削除", "advancedBtn": "詳細設定", "estTotal": "概算合計", "addStore": "店舗を追加", "notHoldingTitle": "キープ中のレコードはありません", "putBack": "戻す", "checkoutLabel": "購入する", "noHistoryTitle": "検索履歴はまだありません", "recentLookupsSub": "最近の検索と判断", "clearHistory": "履歴をクリア", "confirmClearAll": "すべて削除しますか？", "actPass": "パス", "actHold": "キープ", "actWant": "欲しい", "actBought": "購入済", "decBought": "購入済", "decWant": "欲しい", "decPassed": "パス", "decHeld": "キープ", "decViewed": "閲覧"});
 
     function t(key) {
       const eff = getEffectiveLanguage();
@@ -18648,9 +18665,9 @@
         const allVisSelected = visSet.size > 0 && selectedVisCount === visSet.size;
         return `
           <div id="unified-list-toolbar" data-toolbar-mode="selection" data-surface="${escapeHtml(surface)}" data-visible-ids="${escapeHtml((visibleIds || []).join(","))}" class="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-amber-400/15 border border-amber-400/40 mb-3">
-            <button type="button" id="ltb-cancel-selection" class="text-xs font-semibold text-zinc-200 hover:text-white px-2 py-1 rounded-lg">Cancel</button>
-            <span id="ltb-selected-count" class="text-xs font-bold text-amber-300">${tb.selectedCount} Selected</span>
-            <button type="button" id="ltb-select-all" class="text-xs font-semibold text-amber-300 hover:text-amber-200 px-2 py-1 rounded-lg">${allVisSelected ? "Clear All" : "Select All"}</button>
+            <button type="button" id="ltb-cancel-selection" class="text-xs font-semibold text-zinc-200 hover:text-white px-2 py-1 rounded-lg">${t("cancelBtn")}</button>
+            <span id="ltb-selected-count" class="text-xs font-bold text-amber-300">${tb.selectedCount} ${t("selectedCount")}</span>
+            <button type="button" id="ltb-select-all" class="text-xs font-semibold text-amber-300 hover:text-amber-200 px-2 py-1 rounded-lg">${allVisSelected ? t("clearAllBtn") : t("selectAllBtn")}</button>
           </div>
         `;
       }
@@ -18694,7 +18711,7 @@
                     <div id="ltb-overflow-menu" class="absolute right-0 mt-1.5 w-44 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl py-1 z-40">
                       <button type="button" id="ltb-enter-select-btn" class="w-full text-left px-3 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-800 flex items-center gap-2">
                         <i data-lucide="check-square" class="w-3.5 h-3.5 text-amber-400"></i>
-                        <span>Select Records</span>
+                        <span>${t("selectRecords")}</span>
                       </button>
                     </div>
                   ` : ""}
@@ -18888,7 +18905,7 @@
       return `
         <div id="activity-view" class="px-5 pt-2 pb-24 min-h-full flex flex-col">
           ${renderUnifiedListToolbar({
-            title: "Activity",
+            title: t("tabActivity"),
             count: activeList.length,
             surface: tab,
             activeFilterPills: actPills,
@@ -18908,22 +18925,22 @@
           ` : ""}
           <div id="activity-section-toggle" class="eg-inpage-tab-bar grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900/90 border border-zinc-800 mb-3">
             <button type="button" data-activity-section="in_hand" class="py-1.5 px-2 rounded-lg text-xs font-semibold transition ${tab === 'in_hand' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              Holding (${inHandItems.length})
+              ${t("tabHolding")} (${inHandItems.length})
             </button>
             <button type="button" data-activity-section="bin_log" class="py-1.5 px-2 rounded-lg text-xs font-semibold transition ${tab === 'bin_log' ? 'bg-amber-400 text-zinc-950 eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-              History (${binLogItems.length})
+              ${t("tabHistory")} (${binLogItems.length})
             </button>
           </div>
           ${tab === "in_hand" ? `
             <div id="in-hand-summary-bar" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900/80 border border-zinc-800 mb-3 text-xs">
-              <span class="font-semibold text-zinc-200">${inHandItems.length} ${inHandItems.length === 1 ? 'Record' : 'Records'} • Est. Total: ${formatCurrencySymbol()}${estTotal.toFixed(0)}</span>
+              <span class="font-semibold text-zinc-200">${inHandItems.length} ${t("tabCrate")} • ${t("estTotal")}: ${formatCurrencySymbol()}${estTotal.toFixed(0)}</span>
               <button type="button" id="activity-store-pill-btn" class="px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 font-semibold text-[11px] truncate max-w-[165px]">
-                📍 ${escapeHtml(resolvedStoreName || "Add Store")} ▾
+                📍 ${escapeHtml(resolvedStoreName || t("addStore"))} ▾
               </button>
             </div>
             ${inHandItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-                <p class="text-sm font-semibold text-zinc-200 mb-1">Not holding any records</p>
+                <p class="text-sm font-semibold text-zinc-200 mb-1">${t("notHoldingTitle")}</p>
                 <p class="text-xs text-zinc-400 max-w-xs">Tap <strong>Hold</strong> on any record while shopping to keep a running stack and estimated total before you check out.</p>
               </div>
             ` : `
@@ -18945,7 +18962,7 @@
                       </button>
                       <div class="flex items-center gap-2 shrink-0">
                         <span class="text-xs font-bold text-amber-300">${priceLabel}</span>
-                        <button type="button" data-in-hand-putback="${escapeHtml(item.item_id)}" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/20 border border-zinc-700 text-[10.5px] font-semibold text-zinc-300 hover:text-rose-200 transition">Put Back</button>
+                        <button type="button" data-in-hand-putback="${escapeHtml(item.item_id)}" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/20 border border-zinc-700 text-[10.5px] font-semibold text-zinc-300 hover:text-rose-200 transition">${t("putBack")}</button>
                       </div>
                     </div>
                   `;
@@ -18953,35 +18970,35 @@
               </div>
               <div class="sticky bottom-2 mt-4 pt-2">
                 <button type="button" id="in-hand-checkout-btn" class="w-full py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm shadow-xl transition">
-                  Checkout (${inHandItems.length}) • Est. ${formatCurrencySymbol()}${estTotal.toFixed(0)}
+                  ${t("checkoutLabel")} (${inHandItems.length}) • ${t("estTotal")}: ${formatCurrencySymbol()}${estTotal.toFixed(0)}
                 </button>
               </div>
             `}
           ` : `
             ${binLogItems.length === 0 ? `
               <div class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-                <p class="text-sm font-semibold text-zinc-200 mb-1">No lookup history yet</p>
+                <p class="text-sm font-semibold text-zinc-200 mb-1">${t("noHistoryTitle")}</p>
                 <p class="text-xs text-zinc-400 max-w-xs">Records you look up by photo, barcode, or audio appear here so you can revisit them or clear the list anytime.</p>
               </div>
             ` : `
               <div class="flex items-center justify-between gap-2 mb-2.5 px-1">
-                <span class="text-[11px] text-zinc-400">Recent lookups &amp; decisions</span>
+                <span class="text-[11px] text-zinc-400">${t("recentLookupsSub")}</span>
                 <button type="button" id="clear-history-log-btn" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${state.pendingClearHistoryConfirm ? 'bg-rose-500/20 border-rose-400/50 text-rose-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500'}">
-                  ${state.pendingClearHistoryConfirm ? 'Confirm Clear All?' : 'Clear History'}
+                  ${state.pendingClearHistoryConfirm ? t("confirmClearAll") : t("clearHistory")}
                 </button>
               </div>
               <div class="space-y-2.5">
                 ${binLogItems.map(entry => {
                   const alb = ALBUMS[entry.album_id] || {};
                   const badge = entry.triage_action === "bought"
-                    ? "Bought"
+                    ? t("decBought")
                     : entry.triage_action === "want"
-                    ? "Want"
+                    ? t("decWant")
                     : entry.triage_action === "passed"
-                    ? "Passed"
+                    ? t("decPassed")
                     : entry.triage_action === "held"
-                    ? "Held"
-                    : "Viewed";
+                    ? t("decHeld")
+                    : t("decViewed");
                   const badgeTone = entry.triage_action === "bought"
                     ? "bg-emerald-500/20 text-emerald-300"
                     : entry.triage_action === "want"
@@ -19348,6 +19365,12 @@
         });
       }
 
+      const langSel = document.getElementById("sm-language-select");
+      if (langSel) {
+        langSel.addEventListener("change", (e) => {
+          setLanguage(e.target.value);
+        });
+      }
       const themeSel = document.getElementById("sm-theme-select");
       if (themeSel) {
         themeSel.addEventListener("change", (e) => {
@@ -19455,30 +19478,30 @@
         <div id="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" class="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center overscroll-contain touch-none">
           <div class="w-full max-w-[430px] max-h-[92dvh] bg-zinc-950 border-t sm:border border-zinc-800 sm:rounded-3xl rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 shrink-0">
-              <h2 class="text-base font-bold text-white">Settings</h2>
-              <button type="button" id="close-settings-modal-btn" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white">Done</button>
+              <h2 class="text-base font-bold text-white">${t("settingsTitle")}</h2>
+              <button type="button" id="close-settings-modal-btn" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white">${t("doneBtn")}</button>
             </div>
             <div class="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4 space-y-4">
               <!-- Section 1: Account & Sharing -->
               <section id="settings-sec-account" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">1. Account &amp; Sharing</h3>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">${t("secAccount")}</h3>
                 <div class="flex items-center justify-between gap-2 text-xs text-zinc-200">
-                  <span class="truncate font-medium">${state.authUser ? "@" + escapeHtml(state.username || state.authUser.email || "collector") : "Guest (Local Only)"}</span>
+                  <span class="truncate font-medium">${state.authUser ? "@" + escapeHtml(state.username || state.authUser.email || "collector") : t("guestLocal")}</span>
                   ${state.authUser
-                    ? `<button type="button" id="sm-sign-out-btn" class="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 hover:text-rose-300 font-semibold text-[11px] shrink-0">Sign Out</button>`
-                    : `<button type="button" id="sm-auth-btn" class="px-3 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0">Sign In</button>`}
+                    ? `<button type="button" id="sm-sign-out-btn" class="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 hover:text-rose-300 font-semibold text-[11px] shrink-0">${t("signOut")}</button>`
+                    : `<button type="button" id="sm-auth-btn" class="px-3 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0">${t("signIn")}</button>`}
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Shelf Visibility</span>
+                  <span>${t("shelfVisibility")}</span>
                   <select id="sm-visibility-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
-                    <option value="private" ${visibility === "private" ? "selected" : ""}>Private</option>
-                    <option value="friends" ${visibility === "friends" ? "selected" : ""}>Friends</option>
-                    <option value="link" ${visibility === "link" ? "selected" : ""}>Link</option>
+                    <option value="private" ${visibility === "private" ? "selected" : ""}>${t("visPrivate")}</option>
+                    <option value="friends" ${visibility === "friends" ? "selected" : ""}>${t("visFriends")}</option>
+                    <option value="link" ${visibility === "link" ? "selected" : ""}>${t("visLink")}</option>
                   </select>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-copy-shelf-link" ${visibility === "private" ? "aria-disabled=\"true\"" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold ${visibility === "private" ? "text-zinc-500 opacity-60" : "text-zinc-200"}">Copy Shelf Link</button>
-                  <button type="button" id="sm-manage-friends" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Friends (${EndgrooveLocalDB.getAll("connected_friends").length})</button>
+                  <button type="button" id="sm-copy-shelf-link" ${visibility === "private" ? "aria-disabled=\"true\"" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold ${visibility === "private" ? "text-zinc-500 opacity-60" : "text-zinc-200"}">${t("copyShelfLink")}</button>
+                  <button type="button" id="sm-manage-friends" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${t("friendsLabel")} (${EndgrooveLocalDB.getAll("connected_friends").length})</button>
                 </div>
                 ${EndgrooveLocalDB.getAll("connected_friends").length > 0 ? `
                   <div id="sm-connected-friends-list" class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
@@ -19490,10 +19513,10 @@
                         <span class="text-zinc-200 font-medium truncate">${escapeHtml(fr.display_name || fr.handle || fr.friend_id)}</span>
                         <div class="flex items-center gap-2.5 shrink-0">
                           <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
-                            <span>Alerts</span>
+                            <span>${t("alertsLabel")}</span>
                             <input type="checkbox" data-toggle-friend-alert="${escapeHtml(fr.friend_id)}" ${alertsOn ? "checked" : ""} class="accent-amber-400 w-3.5 h-3.5" />
                           </label>
-                          <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="${confirmRemove ? "text-rose-400 font-bold" : "text-zinc-500 hover:text-rose-400"} text-[11px] font-semibold">${confirmRemove ? "Confirm?" : "Remove"}</button>
+                          <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="${confirmRemove ? "text-rose-400 font-bold" : "text-zinc-500 hover:text-rose-400"} text-[11px] font-semibold">${confirmRemove ? t("confirmShort") : t("removeBtn")}</button>
                         </div>
                       </div>`;
                     }).join("")}
@@ -19504,35 +19527,42 @@
               <!-- Section 2: Discogs -->
               <section id="settings-sec-discogs" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
                 <div class="flex items-center justify-between">
-                  <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">2. Discogs</h3>
-                  <span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-700 text-[11px] text-amber-300">${pendingSync} pending</span>
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">${t("secDiscogs")}</h3>
+                  <span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-700 text-[11px] text-amber-300">${pendingSync} ${t("pendingLabel")}</span>
                 </div>
                 <div class="flex items-center justify-between gap-2 text-xs text-zinc-200">
-                  <span class="truncate">${state.discogsUsername ? "Connected: @" + escapeHtml(state.discogsUsername) : (discogsConnected ? "Connected (Token)" : "Not connected")}</span>
-                  <button type="button" id="sm-discogs-connect-btn" class="px-3 py-1.5 rounded-lg ${discogsConnected ? "bg-zinc-950 border border-zinc-700 text-zinc-300" : "bg-amber-400 text-zinc-950"} font-semibold text-[11px] shrink-0">${discogsConnected ? "Disconnect" : "Connect"}</button>
+                  <span class="truncate">${state.discogsUsername ? t("connectedLabel") + ": @" + escapeHtml(state.discogsUsername) : (discogsConnected ? t("connectedLabel") + " (Token)" : t("notConnected"))}</span>
+                  <button type="button" id="sm-discogs-connect-btn" class="px-3 py-1.5 rounded-lg ${discogsConnected ? "bg-zinc-950 border border-zinc-700 text-zinc-300" : "bg-amber-400 text-zinc-950"} font-semibold text-[11px] shrink-0">${discogsConnected ? t("disconnectBtn") : t("connect")}</button>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-discogs-sync-now" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300 ${syncBusy ? "opacity-50" : ""}">${syncBusy ? "Syncing…" : "Sync Now"}</button>
-                  <button type="button" id="sm-discogs-reconcile" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200 ${syncBusy ? "opacity-50" : ""}">Full Reconcile</button>
+                  <button type="button" id="sm-discogs-sync-now" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300 ${syncBusy ? "opacity-50" : ""}">${syncBusy ? t("syncingLabel") : t("syncNow")}</button>
+                  <button type="button" id="sm-discogs-reconcile" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200 ${syncBusy ? "opacity-50" : ""}">${t("fullReconcile")}</button>
                 </div>
                 <label class="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
-                  <span>Mirror transfers to Discogs</span>
+                  <span>${t("mirrorTransfers")}</span>
                   <input type="checkbox" id="sm-mirror-transfers" ${mirrorTransfers ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
                 </label>
               </section>
 
               <!-- Section 3: In-Store & Defaults -->
               <section id="settings-sec-defaults" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">3. In-Store &amp; Defaults</h3>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">${t("secDefaults")}</h3>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Appearance</span>
+                  <span>${t("appearance")}</span>
                   <select id="sm-theme-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
-                    <option value="night" ${currentTheme === "night" ? "selected" : ""}>Night</option>
-                    <option value="day" ${currentTheme === "day" ? "selected" : ""}>Day</option>
+                    <option value="night" ${currentTheme === "night" ? "selected" : ""}>${t("themeNight")}</option>
+                    <option value="day" ${currentTheme === "day" ? "selected" : ""}>${t("themeDay")}</option>
                   </select>
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Streaming Service</span>
+                  <span>${t("languageTitle")}</span>
+                  <select id="sm-language-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 max-w-[165px]">
+                    <option value="auto" ${state.language === "auto" ? "selected" : ""}>${escapeHtml(getLanguageDisplayName("auto"))}</option>
+                    ${BUNDLED_LANGS.map(code => `<option value="${code}" ${state.language === code ? "selected" : ""}>${escapeHtml(getLanguageDisplayName(code, code))}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-300">
+                  <span>${t("defaultStreaming")}</span>
                   <select id="sm-streaming-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                     <option value="apple" ${streamingSvc === "apple" ? "selected" : ""}>Apple Music</option>
                     <option value="spotify" ${streamingSvc === "spotify" ? "selected" : ""}>Spotify</option>
@@ -19541,14 +19571,14 @@
                   </select>
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Start Screen</span>
+                  <span>${t("startScreenLabel")}</span>
                   <select id="sm-start-screen" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
-                    <option value="scan" ${startScreen === "scan" ? "selected" : ""}>Scan</option>
-                    <option value="shelf" ${startScreen === "shelf" ? "selected" : ""}>Shelf</option>
+                    <option value="scan" ${startScreen === "scan" ? "selected" : ""}>${t("tabScan")}</option>
+                    <option value="shelf" ${startScreen === "shelf" ? "selected" : ""}>${t("tabCrate")}</option>
                   </select>
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Currency</span>
+                  <span>${t("currencyLabel")}</span>
                   <select id="sm-currency" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                     <option value="USD" ${currency === "USD" ? "selected" : ""}>USD ($)</option>
                     <option value="EUR" ${currency === "EUR" ? "selected" : ""}>EUR (€)</option>
@@ -19556,21 +19586,21 @@
                   </select>
                 </div>
                 <div class="flex items-center justify-between text-xs text-zinc-300">
-                  <span>Default Discogs Folder ID</span>
+                  <span>${t("defaultFolderId")}</span>
                   <input type="number" id="sm-default-folder-input" min="1" step="1" value="${defaultFolder}" class="w-20 text-right font-mono bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100" />
                 </div>
               </section>
 
               <!-- Section 4: Data & Storage -->
               <section id="settings-sec-data" class="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-2.5">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">4. Data &amp; Storage</h3>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">${t("secData")}</h3>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-export-csv" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export CSV</button>
-                  <button type="button" id="sm-export-json" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">Export JSON</button>
+                  <button type="button" id="sm-export-csv" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${t("exportCsv")}</button>
+                  <button type="button" id="sm-export-json" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${t("exportJson")}</button>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" id="sm-clear-cache" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">Clear Offline Cache</button>
-                  <button type="button" id="sm-full-settings-legacy" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">Advanced</button>
+                  <button type="button" id="sm-clear-cache" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">${t("clearOfflineCache")}</button>
+                  <button type="button" id="sm-full-settings-legacy" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-300">${t("advancedBtn")}</button>
                 </div>
               </section>
 
@@ -20939,10 +20969,10 @@
           <!-- Inline Quick Action Pills (Learn first, decide anytime) -->
           <div id="story-quick-decision-bar" class="px-5 pt-2 pb-1 flex flex-wrap items-center gap-1.5">
             ${[
-              ["passed", "Pass"],
-              ["held", "Hold"],
-              ["want", "Want"],
-              ["bought", "Bought"]
+              ["passed", t("actPass")],
+              ["held", t("actHold")],
+              ["want", t("actWant")],
+              ["bought", t("actBought")]
             ].map(([act, lbl]) => {
               const active = state.storyLastDecisionById && state.storyLastDecisionById[album.id] === act;
               return `<button type="button" data-story-decision="${act}" data-story-album-id="${escapeHtml(album.id)}" class="px-3 py-1 rounded-full border text-[11px] font-medium transition ${active ? 'bg-zinc-200 text-zinc-950 border-zinc-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}">${lbl}</button>`;

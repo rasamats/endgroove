@@ -62,7 +62,27 @@ function loadPhase2Sandbox() {
       discogsUsername: "vinylhead",
       profileVisibility: "friends"
     },
-    getRecordPhotos: () => []
+    getRecordPhotos: () => [],
+    BUNDLED_LANGS: ["en", "ru", "es", "fr", "de", "it", "pt", "ja"],
+    getLanguageDisplayName: (c) => ({ en: "English", ru: "Русский", es: "Español", fr: "Français", de: "Deutsch", it: "Italiano", pt: "Português", ja: "日本語" }[c] || c),
+    t: (k) => {
+      const en = {
+        tabScan: "Lookup", tabActivity: "Activity", tabCrate: "Records",
+        tabHolding: "Holding", tabHistory: "History", estTotal: "Est. Total",
+        addStore: "Add Store", notHoldingTitle: "Not holding any records",
+        putBack: "Put Back", checkoutLabel: "Checkout", noHistoryTitle: "No lookup history yet",
+        recentLookupsSub: "Recent lookups & decisions", clearHistory: "Clear History",
+        confirmClearAll: "Confirm Clear All?", decBought: "Bought", decWant: "Want",
+        decPassed: "Passed", decHeld: "Held", decViewed: "Viewed",
+        cancelBtn: "Cancel", selectedCount: "selected", clearAllBtn: "Clear All",
+        selectAllBtn: "Select All", selectRecords: "Select records",
+        settingsModalTitle: "Settings", settingsSecAccount: "Account & Profile",
+        settingsSecDiscogs: "Discogs Sync", settingsSecDefaults: "In-Store & Defaults",
+        settingsSecData: "Data & App", settingsDebugTools: "Debug Tools",
+        settingsCurrencyLabel: "Display Currency", settingsLanguageLabel: "Language"
+      };
+      return en[k] || k;
+    }
   };
   vm.createContext(sandbox);
   vm.runInContext(snippet + '; globalThis.__localDB = EndgrooveLocalDB;', sandbox);

@@ -286,8 +286,8 @@ test("Hardening 7 (UX & iOS 26): Lookup/Records nav, learn-first story flow, neu
   assert.ok(!INDEX_HTML.includes("backdrop-filter: blur(20px);"));
 
   // Bottom nav labels: Lookup & Records (icons intact)
-  assert.ok(INDEX_HTML.includes('<i data-lucide="scan-search" class="w-5 h-5"></i>\n        <span class="text-[10.5px] font-medium truncate">Lookup</span>'));
-  assert.ok(INDEX_HTML.includes('<i data-lucide="library" class="w-5 h-5"></i>\n        </div>\n        <span class="text-[10.5px] font-medium truncate">Records</span>'));
+  assert.ok(INDEX_HTML.includes('<i data-lucide="scan-search" class="w-5 h-5"></i>\n        <span data-i18n="tabScan" class="text-[10.5px] font-medium truncate">Lookup</span>'));
+  assert.ok(INDEX_HTML.includes('<i data-lucide="library" class="w-5 h-5"></i>\n        </div>\n        <span data-i18n="tabCrate" class="text-[10.5px] font-medium truncate">Records</span>'));
 
   // Learn-first flow + simple neutral pills
   assert.ok(INDEX_HTML.includes('id="story-quick-decision-bar"'));
@@ -296,8 +296,8 @@ test("Hardening 7 (UX & iOS 26): Lookup/Records nav, learn-first story flow, neu
   assert.ok(INDEX_HTML.includes('id="decision-read-story-pill"'));
 
   // Plain-English Activity tabs (Holding / History) + cleanable History
-  assert.ok(INDEX_HTML.includes("Holding (${inHandItems.length})"));
-  assert.ok(INDEX_HTML.includes("History (${binLogItems.length})"));
+  assert.ok(INDEX_HTML.includes('${t("tabHolding")} (${inHandItems.length})'));
+  assert.ok(INDEX_HTML.includes('${t("tabHistory")} (${binLogItems.length})'));
   assert.ok(INDEX_HTML.includes('id="clear-history-log-btn"'));
   assert.ok(INDEX_HTML.includes("data-delete-history-log="));
   assert.ok(INDEX_HTML.includes("function clearAllHistoryLogs()"));
@@ -386,4 +386,32 @@ test("Hardening 8 (v0.2.16): 3D Carousel parity, working price links, no duplica
   assert.ok(appSwift.includes("supportedInterfaceOrientationsFor") && appSwift.includes("return .allButUpsideDown"), "EndgrooveAppDelegate must explicitly allow landscape & iPad orientations");
   assert.ok(!html.includes("@media (min-width: 768px) and (min-height: 541px) and (pointer: coarse)"), "iPad media query must not exclude pointer:fine keyboards/trackpads");
   assert.ok(html.includes('document.body.classList.toggle("is-landscape"'), "detectTabletShell must dynamically toggle is-landscape");
+});
+
+test("Hardening 9 (v0.2.17): Changing language immediately translates bottom nav, Settings Modal, Activity, Unified Toolbar, and Quick Decision pills across all 8 languages", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes('data-i18n="tabScan"'), "Bottom nav Lookup tab must carry data-i18n=tabScan");
+  assert.ok(html.includes('data-i18n="tabActivity"'), "Bottom nav Activity tab must carry data-i18n=tabActivity");
+  assert.ok(html.includes('data-i18n="tabCrate"'), "Bottom nav Records tab must carry data-i18n=tabCrate");
+  assert.ok(html.includes('id="sm-language-select"'), "Settings Modal must include direct Language selector");
+  assert.ok(html.includes('setLanguage(e.target.value)'), "Settings Modal Language selector must call setLanguage immediately");
+
+  // Verify all 8 bundled languages have the new UI keys
+  const requiredKeys = ["tabScan", "tabActivity", "tabCrate", "tabHolding", "tabHistory", "settingsTitle", "secAccount", "secDefaults", "actPass", "actHold", "actWant", "actBought", "clearHistory"];
+  const langs = ["en", "ru", "es", "fr", "de", "it", "pt", "ja"];
+  const i18nStart = html.indexOf("const I18N = {");
+  const i18nEnd = html.indexOf("function t(key)", i18nStart);
+  assert.ok(i18nStart > 0 && i18nEnd > i18nStart, "I18N block must be extractable");
+  const I18N = new Function(html.slice(i18nStart, i18nEnd) + "; return I18N;")();
+  for (const code of langs) {
+    assert.ok(I18N[code], `I18N must define ${code}`);
+    for (const key of requiredKeys) {
+      assert.ok(typeof I18N[code][key] === "string" && I18N[code][key].length > 0, `I18N.${code}.${key} must be non-empty`);
+    }
+    if (code !== "en") {
+      assert.notEqual(I18N[code].tabActivity, "Activity", `${code} tabActivity must be translated`);
+      assert.notEqual(I18N[code].tabHolding, "Holding", `${code} tabHolding must be translated`);
+      assert.notEqual(I18N[code].clearHistory, "Clear History", `${code} clearHistory must be translated`);
+    }
+  }
 });
