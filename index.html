@@ -2770,7 +2770,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.17";
+    const APP_VERSION = "0.2.18";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2829,6 +2829,15 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.18",
+        title: "5-Tab Unified Settings, Full System Languages & Dropdowns",
+        notes: [
+          "Unified Settings into 5 clean underline tabs: Accounts, Appearance, Records, Defaults, and About (no duplicate Advanced buttons).",
+          "Settings is now accessible from everywhere (Lookup, Activity, Records, and Record Story) and opens full-page with a Back button returning to your previous screen.",
+          "Language and Appearance changes apply immediately; Language and Online Stores now use compact dropdown lists with all 44+ system languages."
+        ]
+      },
       {
         version: "0.2.17",
         date: "2026-12-30",
@@ -4343,6 +4352,15 @@
     Object.assign(I18N.ja, {"segTracks": "曲目", "scanMode": "スキャン", "uploadMode": "読込", "listenMode": "聴く", "clearContext": "クリア", "lookupCleared": "検索コンテキストをクリアしました", "clearFilters": "条件をクリア", "findVinyl": "盤を検索", "searching": "検索中…", "lookupBtn": "検索", "retryScan": "再スキャン", "tryPhotoAgain": "写真を再試行", "searchManually": "手動で検索", "clearChat": "チャットを消去", "clearKey": "キーを消去", "setup": "設定", "speakReplies": "返信を音声で読み上げる", "nextTip": "次のヒント", "listenBtn": "聴く", "stopBtn": "停止", "matchingBtn": "照合中", "storyBtn": "詳細", "identifiedLabel": "特定済", "listView": "リスト", "crateView": "3Dクレート", "allFilter": "すべて", "uncrated": "未分類", "autoAssign": "自動分類", "deleteCrate": "クレート削除", "importCsv": "CSVから読込", "openRecord": "レコードを開く", "addToMyShelf": "棚に追加", "shareBtn": "共有", "linkBtn": "リンク", "cardPng": "画像PNG", "moreIphone": "その他 / iPhone", "copyEmailText": "メール本文をコピー", "latestBtn": "最新", "clearFeed": "履歴をクリア", "inviteBtn": "招待", "jumpToLatest": "最新へ移動", "cancel": "キャンセル", "save": "保存", "close": "閉じる", "edit": "編集", "reset": "リセット", "remove": "削除", "create": "作成", "dismiss": "閉じる", "signIn": "サインイン", "signOut": "サインアウト", "createAccount": "アカウント作成", "backToSignIn": "サインインに戻る", "forgotPassword": "パスワードをお忘れですか？", "uploadPhoto": "写真をアップロード", "continueApple": "Appleで続ける", "continueFacebook": "Facebookで続ける", "connectOAuth": "Discogs OAuthでサインイン", "suggestion": "提案", "reportBug": "バグ報告", "sendSuggestion": "提案を送信", "githubBtn": "GitHub", "versionTitle": "バージョン", "releaseNotes": "リリースノート", "chatTitle": "レコードチャット"});
 
     // Phase 2-4 & Settings Modal complete localization across all 8 bundled languages
+    // v0.2.18: 5-tab Settings labels & dropdown prompts across all 8 bundled languages
+    Object.assign(I18N.en, {"settingsTabAccounts": "Accounts", "settingsTabAppearance": "Appearance", "settingsTabRecords": "Records", "settingsTabDefaults": "Defaults", "settingsTabAbout": "About", "backLabel": "Back", "storesDropdownPrompt": "Select a store to toggle…", "themeSectionTitle": "Theme", "fontSizeTitle": "Font Size", "discogsSyncTitle": "Discogs Sync", "onlineStoresTitle": "Online Vinyl Stores"});
+    Object.assign(I18N.ru, {"settingsTabAccounts": "Аккаунты", "settingsTabAppearance": "Внешний вид", "settingsTabRecords": "Пластинки", "settingsTabDefaults": "По умолчанию", "settingsTabAbout": "О приложении", "backLabel": "Назад", "storesDropdownPrompt": "Выберите магазин…", "themeSectionTitle": "Тема", "fontSizeTitle": "Размер шрифта", "discogsSyncTitle": "Синхронизация Discogs", "onlineStoresTitle": "Онлайн-магазины винила"});
+    Object.assign(I18N.es, {"settingsTabAccounts": "Cuentas", "settingsTabAppearance": "Apariencia", "settingsTabRecords": "Discos", "settingsTabDefaults": "Predeterminados", "settingsTabAbout": "Acerca de", "backLabel": "Atrás", "storesDropdownPrompt": "Selecciona una tienda…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamaño de fuente", "discogsSyncTitle": "Sincronización Discogs", "onlineStoresTitle": "Tiendas online de vinilo"});
+    Object.assign(I18N.fr, {"settingsTabAccounts": "Comptes", "settingsTabAppearance": "Apparence", "settingsTabRecords": "Disques", "settingsTabDefaults": "Par défaut", "settingsTabAbout": "À propos", "backLabel": "Retour", "storesDropdownPrompt": "Choisir un magasin…", "themeSectionTitle": "Thème", "fontSizeTitle": "Taille de police", "discogsSyncTitle": "Sync Discogs", "onlineStoresTitle": "Boutiques vinyles en ligne"});
+    Object.assign(I18N.de, {"settingsTabAccounts": "Konten", "settingsTabAppearance": "Darstellung", "settingsTabRecords": "Platten", "settingsTabDefaults": "Standard", "settingsTabAbout": "Über", "backLabel": "Zurück", "storesDropdownPrompt": "Shop auswählen…", "themeSectionTitle": "Design", "fontSizeTitle": "Schriftgröße", "discogsSyncTitle": "Discogs-Sync", "onlineStoresTitle": "Online-Plattenläden"});
+    Object.assign(I18N.it, {"settingsTabAccounts": "Account", "settingsTabAppearance": "Aspetto", "settingsTabRecords": "Dischi", "settingsTabDefaults": "Predefiniti", "settingsTabAbout": "Info", "backLabel": "Indietro", "storesDropdownPrompt": "Seleziona un negozio…", "themeSectionTitle": "Tema", "fontSizeTitle": "Dimensione carattere", "discogsSyncTitle": "Sincronizzazione Discogs", "onlineStoresTitle": "Negozi vinili online"});
+    Object.assign(I18N.pt, {"settingsTabAccounts": "Contas", "settingsTabAppearance": "Aparência", "settingsTabRecords": "Discos", "settingsTabDefaults": "Padrões", "settingsTabAbout": "Sobre", "backLabel": "Voltar", "storesDropdownPrompt": "Selecionar loja…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamanho da fonte", "discogsSyncTitle": "Sincronização Discogs", "onlineStoresTitle": "Lojas online de vinil"});
+    Object.assign(I18N.ja, {"settingsTabAccounts": "アカウント", "settingsTabAppearance": "外観", "settingsTabRecords": "レコード", "settingsTabDefaults": "デフォルト", "settingsTabAbout": "情報", "backLabel": "戻る", "storesDropdownPrompt": "ストアを選択…", "themeSectionTitle": "テーマ", "fontSizeTitle": "文字サイズ", "discogsSyncTitle": "Discogs同期", "onlineStoresTitle": "オンラインレコードストア"});
     Object.assign(I18N.en, {"tabActivity": "Activity", "tabHolding": "Holding", "tabHistory": "History", "bulkTag": "Tag", "bulkMove": "Move", "bulkTransfer": "Transfer", "bulkDelete": "Delete", "doneBtn": "Done", "cancelBtn": "Cancel", "selectedCount": "Selected", "clearAllBtn": "Clear All", "selectAllBtn": "Select All", "selectRecords": "Select Records", "secAccount": "1. Account & Sharing", "secDiscogs": "2. Discogs", "secDefaults": "3. In-Store & Defaults", "secData": "4. Data & Storage", "guestLocal": "Guest (Local Only)", "signIn": "Sign In", "signOut": "Sign Out", "shelfVisibility": "Shelf Visibility", "visPrivate": "Private", "visFriends": "Friends", "visLink": "Link", "copyShelfLink": "Copy Shelf Link", "friendsLabel": "Friends", "alertsLabel": "Alerts", "confirmShort": "Confirm?", "removeBtn": "Remove", "pendingLabel": "pending", "connectedLabel": "Connected", "notConnected": "Not connected", "disconnectBtn": "Disconnect", "syncNow": "Sync Now", "syncingLabel": "Syncing…", "fullReconcile": "Full Reconcile", "mirrorTransfers": "Mirror transfers to Discogs", "startScreenLabel": "Start Screen", "currencyLabel": "Currency", "defaultFolderId": "Default Discogs Folder ID", "exportCsv": "Export CSV", "exportJson": "Export JSON", "clearOfflineCache": "Clear Offline Cache", "advancedBtn": "Advanced", "estTotal": "Est. Total", "addStore": "Add Store", "notHoldingTitle": "Not holding any records", "putBack": "Put Back", "checkoutLabel": "Checkout", "noHistoryTitle": "No lookup history yet", "recentLookupsSub": "Recent lookups & decisions", "clearHistory": "Clear History", "confirmClearAll": "Confirm Clear All?", "actPass": "Pass", "actHold": "Hold", "actWant": "Want", "actBought": "Bought", "decBought": "Bought", "decWant": "Want", "decPassed": "Passed", "decHeld": "Held", "decViewed": "Viewed"});
     Object.assign(I18N.ru, {"tabScan": "Поиск", "tabCrate": "Пластинки", "tabActivity": "Активность", "tabHolding": "В руках", "tabHistory": "История", "bulkTag": "Тег", "bulkMove": "Переместить", "bulkTransfer": "Передать", "bulkDelete": "Удалить", "doneBtn": "Готово", "cancelBtn": "Отмена", "selectedCount": "Выбрано", "clearAllBtn": "Снять всё", "selectAllBtn": "Выбрать все", "selectRecords": "Выбрать пластинки", "secAccount": "1. Аккаунт и доступ", "secDiscogs": "2. Discogs", "secDefaults": "3. Магазин и настройки", "secData": "4. Данные и хранилище", "guestLocal": "Гость (локально)", "signIn": "Войти", "signOut": "Выйти", "shelfVisibility": "Видимость полки", "visPrivate": "Приватная", "visFriends": "Друзья", "visLink": "По ссылке", "copyShelfLink": "Ссылка на полку", "friendsLabel": "Друзья", "alertsLabel": "Уведомления", "confirmShort": "Точно?", "removeBtn": "Удалить", "pendingLabel": "в очереди", "connectedLabel": "Подключено", "notConnected": "Не подключено", "disconnectBtn": "Отключить", "syncNow": "Синхронизировать", "syncingLabel": "Синхронизация…", "fullReconcile": "Полная сверка", "mirrorTransfers": "Отражать передачи в Discogs", "startScreenLabel": "Стартовый экран", "currencyLabel": "Валюта", "defaultFolderId": "ID папки Discogs", "exportCsv": "Экспорт CSV", "exportJson": "Экспорт JSON", "clearOfflineCache": "Очистить кэш", "advancedBtn": "Расширенные", "estTotal": "Итого", "addStore": "Выбрать магазин", "notHoldingTitle": "Пока нет пластинок в руках", "putBack": "Убрать", "checkoutLabel": "Купить", "noHistoryTitle": "История поиска пуста", "recentLookupsSub": "Недавние поиски и решения", "clearHistory": "Очистить историю", "confirmClearAll": "Очистить всё?", "actPass": "Мимо", "actHold": "В руки", "actWant": "Хочу", "actBought": "Купил", "decBought": "Куплено", "decWant": "Хочу", "decPassed": "Пропущено", "decHeld": "В руках", "decViewed": "Просмотр"});
     Object.assign(I18N.es, {"tabScan": "Buscar", "tabCrate": "Discos", "tabActivity": "Actividad", "tabHolding": "En mano", "tabHistory": "Historial", "bulkTag": "Etiqueta", "bulkMove": "Mover", "bulkTransfer": "Transferir", "bulkDelete": "Eliminar", "doneBtn": "Listo", "cancelBtn": "Cancelar", "selectedCount": "Seleccionados", "clearAllBtn": "Desmarcar", "selectAllBtn": "Seleccionar todo", "selectRecords": "Seleccionar discos", "secAccount": "1. Cuenta y compartir", "secDiscogs": "2. Discogs", "secDefaults": "3. Tienda y ajustes", "secData": "4. Datos y almacenamiento", "guestLocal": "Invitado (solo local)", "signIn": "Iniciar sesión", "signOut": "Cerrar sesión", "shelfVisibility": "Visibilidad", "visPrivate": "Privado", "visFriends": "Amigos", "visLink": "Enlace", "copyShelfLink": "Copiar enlace", "friendsLabel": "Amigos", "alertsLabel": "Alertas", "confirmShort": "¿Confirmar?", "removeBtn": "Quitar", "pendingLabel": "pendientes", "connectedLabel": "Conectado", "notConnected": "No conectado", "disconnectBtn": "Desconectar", "syncNow": "Sincronizar", "syncingLabel": "Sincronizando…", "fullReconcile": "Conciliar todo", "mirrorTransfers": "Reflejar transferencias en Discogs", "startScreenLabel": "Pantalla inicial", "currencyLabel": "Moneda", "defaultFolderId": "ID de carpeta Discogs", "exportCsv": "Exportar CSV", "exportJson": "Exportar JSON", "clearOfflineCache": "Borrar caché", "advancedBtn": "Avanzado", "estTotal": "Total est.", "addStore": "Añadir tienda", "notHoldingTitle": "No tienes discos en mano", "putBack": "Devolver", "checkoutLabel": "Comprar", "noHistoryTitle": "Sin historial aún", "recentLookupsSub": "Búsquedas y decisiones recientes", "clearHistory": "Borrar historial", "confirmClearAll": "¿Borrar todo?", "actPass": "Pasar", "actHold": "Guardar", "actWant": "Quiero", "actBought": "Comprado", "decBought": "Comprado", "decWant": "Quiero", "decPassed": "Pasado", "decHeld": "En mano", "decViewed": "Visto"});
@@ -16327,6 +16345,10 @@
     }
 
     function openAiKeySettings() {
+      if (state.activeTab && state.activeTab !== "settings") {
+        state.settingsReturnTab = state.activeTab;
+      }
+      state.settingsTab = "accounts";
       state.activeTab = "settings";
       state.showAdvancedSettings = true;
       render();
@@ -17049,10 +17071,15 @@
             <div class="min-w-0">
               <h1 id="lookup-tab-heading" class="text-xl font-bold text-white tracking-tight truncate">${t("tabScan") || "Lookup"}</h1>
             </div>
-            <button type="button" id="clear-lookup-context-btn" ${hasLookupContext ? '' : 'disabled'} title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-[11px] font-medium transition shrink-0 ${hasLookupContext ? 'hover:bg-zinc-800 text-zinc-200 hover:text-amber-300' : 'opacity-45 text-zinc-500 cursor-not-allowed'}">
-              <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
-              <span>${t("clearContext")}</span>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="clear-lookup-context-btn" ${hasLookupContext ? '' : 'disabled'} title="${t("clearContext")}" aria-label="${t("clearContext")}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-[11px] font-medium transition shrink-0 ${hasLookupContext ? 'hover:bg-zinc-800 text-zinc-200 hover:text-amber-300' : 'opacity-45 text-zinc-500 cursor-not-allowed'}">
+                <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                <span>${t("clearContext")}</span>
+              </button>
+              <button type="button" id="open-settings-modal-btn" title="${t("settingsTitle")}" aria-label="${t("settingsTitle")}" class="p-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-zinc-300 hover:text-white transition shrink-0">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+              </button>
+            </div>
           </div>
 
           <input id="photo-upload-input" type="file" accept="image/*" capture="environment" class="hidden" />
@@ -18498,7 +18525,7 @@
           supportsSync: !isFriend && (surface === "shelf" || surface === "wantlist"),
           supportsAddToWantlist: isFriend,
           supportsSearch: true,
-          supportsSettings: !isFriend && (surface === "shelf" || surface === "wantlist")
+          supportsSettings: true
         };
       }
 
@@ -19035,6 +19062,18 @@
     // -------------------------------------------------------------------------
     let settingsVersionTapCount = 0;
 
+    function openSettingsPage(tab) {
+      ListToolbarController.exitSelection();
+      if (state.activeTab && state.activeTab !== "settings") {
+        state.settingsReturnTab = state.activeTab;
+      }
+      if (tab) state.settingsTab = tab;
+      if (!state.settingsTab) state.settingsTab = "accounts";
+      state.settingsModalOpen = false;
+      state.activeTab = "settings";
+      render();
+    }
+
     function openSettingsModal() {
       ListToolbarController.exitSelection();
       state.settingsModalOpen = true;
@@ -19155,15 +19194,17 @@
 
     function bindSettingsModalEvents() {
       document.querySelectorAll("#open-settings-modal-btn").forEach(btn => {
-        btn.addEventListener("click", () => openSettingsModal());
+        btn.addEventListener("click", () => openSettingsPage());
       });
-      const modalEl = document.getElementById("settings-modal");
+      const modalEl = document.getElementById("settings-modal") || document.getElementById("settings-page-root");
       if (!modalEl) return;
 
-      // Dismiss on backdrop click
-      modalEl.addEventListener("click", (e) => {
-        if (e.target === modalEl) closeSettingsModal();
-      });
+      // Dismiss on backdrop click (modal only)
+      if (modalEl.id === "settings-modal") {
+        modalEl.addEventListener("click", (e) => {
+          if (e.target === modalEl) closeSettingsModal();
+        });
+      }
 
       const closeSmBtn = document.getElementById("close-settings-modal-btn");
       if (closeSmBtn) closeSmBtn.addEventListener("click", () => closeSettingsModal());
@@ -20434,9 +20475,14 @@
       if (!rawSelected) {
         return `
           <div class="px-5 pt-2 pb-8 min-h-full flex flex-col">
-            <div class="mb-4">
-              <h1 class="text-xl font-bold text-white tracking-tight">${t("tabStory")}</h1>
-              <p class="text-xs text-zinc-400">Liner notes, session credits &amp; pressing guide</p>
+            <div class="flex items-start justify-between gap-2 mb-4">
+              <div class="min-w-0">
+                <h1 class="text-xl font-bold text-white tracking-tight">${t("tabStory")}</h1>
+                <p class="text-xs text-zinc-400">Liner notes, session credits &amp; pressing guide</p>
+              </div>
+              <button type="button" id="open-settings-modal-btn" title="${t("settingsTitle")}" aria-label="${t("settingsTitle")}" class="p-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-zinc-300 hover:text-white transition shrink-0">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+              </button>
             </div>
             <div class="flex-1 flex flex-col items-center justify-center text-center py-10 px-5 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800">
               <div class="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">
@@ -20986,6 +21032,9 @@
                 <span>${state.storyOriginTab === "scan" ? (t("tabScan") || "Lookup") : (state.storyOriginTab === "social" ? (t("tabSocial") || "Community") : (t("tabCrate") || "Records"))}</span>
               </button>
               <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+                <button type="button" id="open-settings-modal-btn" title="${t("settingsTitle")}" aria-label="${t("settingsTitle")}" class="p-1.5 rounded-xl bg-zinc-900/90 border border-zinc-800 text-zinc-300 hover:text-white transition shrink-0">
+                  <i data-lucide="settings" class="w-4 h-4"></i>
+                </button>
                 <button type="button" id="refresh-album-context-btn" title="Refresh Context (reload live metadata, story &amp; prices)" aria-label="Refresh Context" ${state.contextRefreshBusyId === album.id ? 'disabled' : ''} class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-amber-300 transition ${state.contextRefreshBusyId === album.id ? 'opacity-60' : ''}">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${state.contextRefreshBusyId === album.id ? 'animate-spin text-amber-400' : ''}"></i>
                 </button>
@@ -24758,52 +24807,46 @@
           ? t("themeDayHint")
           : t("themeNightHint");
 
-      return `
-        <div class="px-5 pt-2 pb-8 min-h-full flex flex-col space-y-3">
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <button type="button" id="legacy-settings-back-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:text-white">
-              <span aria-hidden="true">←</span>
-              <span>Back to Shelf</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-3">
-            <img src="data:image/jpeg;base64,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" alt="Endgroove logo" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-md ring-1 ring-amber-400/35" />
-            <div class="flex-1 min-w-0">
-              <h1 class="text-xl font-bold text-white tracking-tight">${t("settingsTitle")}</h1>
-              <p class="text-xs text-zinc-400">Accounts, preferences &amp; support</p>
-            </div>
-            <button type="button" id="settings-header-tour-btn" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition">
-              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
-              <span>Interactive Guide</span>
-            </button>
-          </div>
+      const activeSettingsTab = ["accounts", "appearance", "records", "defaults", "about"].includes(state.settingsTab)
+        ? state.settingsTab
+        : "accounts";
 
-          <!-- ========================================================== -->
-          <!-- ACCOUNTS (All User-Related Settings Grouped Together)      -->
-          <!-- ========================================================== -->
-          <section id="settings-accounts-section" class="space-y-3">
+      const returnTab = state.settingsReturnTab || "scan";
+      const backLabel = returnTab === "scan"
+        ? (t("tabScan") || "Lookup")
+        : returnTab === "activity"
+          ? (t("tabActivity") || "Activity")
+          : returnTab === "story"
+            ? (t("tabStory") || "Record")
+            : (t("tabCrate") || "Records");
 
-            <!-- 0. Plan, Free Tier AI Scans & Guided Tour -->
-            <div id="settings-plan-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
-              <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Plan &amp; AI Scans</p>
-                  <p class="text-sm font-semibold text-white mt-0.5">
-                    ${state.chatApiKey
-                      ? 'Bring Your Own Key · Unlimited'
-                      : (state.planQuota && state.planQuota.tier === 'pro'
-                          ? 'Endgroove Pro · Unlimited'
-                          : `Free Tier · ${state.planQuota ? state.planQuota.remaining : 15}/${state.planQuota ? (state.planQuota.limit || 15) : 15} AI scans left`)}
-                  </p>
-                  <p class="text-[10.5px] text-zinc-400 mt-0.5">Discogs search, Barcode, Shelf, Wantlist &amp; Record Store Mode are always free.</p>
-                </div>
-                <button type="button" id="settings-open-plan-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition">
-                  ${state.chatApiKey ? 'Manage Key' : 'Upgrade / Key'}
-                </button>
-              </div>
-            </div>
+      const pendingSync = typeof DiscogsSyncQueue !== "undefined" ? DiscogsSyncQueue.getPendingCount() : 0;
+      const govState = typeof DiscogsRateLimitGovernor !== "undefined" ? DiscogsRateLimitGovernor.getState() : { remaining: 60 };
+      const visibility = state.profileVisibility || (state.profilePublic ? "friends" : "private");
+      const startScreen = state.startScreenPreference || "scan";
+      const mirrorTransfers = Boolean(state.mirrorTransfersToDiscogs);
+      const currency = state.currencyPreference || "USD";
+      const defaultFolder = Number(state.defaultDiscogsFolderId || 1) || 1;
+      const syncBusy = Boolean(state.settingsSyncBusy);
+      const versionStr = typeof formatVersionDisplay === "function" ? formatVersionDisplay() : ("v" + APP_VERSION);
+      const connectedFriends = typeof EndgrooveLocalDB !== "undefined" ? EndgrooveLocalDB.getAll("connected_friends") : [];
 
-            <!-- 1. Endgroove User Account, Nickname, Avatar & Public Profile -->
+      const settingsTabs = [
+        { id: "accounts", label: t("settingsTabAccounts") || "Accounts" },
+        { id: "appearance", label: t("settingsTabAppearance") || "Appearance" },
+        { id: "records", label: t("settingsTabRecords") || "Records" },
+        { id: "defaults", label: t("settingsTabDefaults") || "Defaults" },
+        { id: "about", label: t("settingsTabAbout") || "About" }
+      ];
+
+      const sysLangs = getClientSystemLanguages();
+      const allLangCodes = Array.from(new Set([...sysLangs, ...SYSTEM_LANG_CATALOG]));
+      const retailersList = getRetailersConfig();
+      const enabledRetailers = retailersList.filter(r => r.enabled !== false);
+
+      const accountsHtml = `
+        <section id="settings-accounts-section" class="space-y-3 pt-1">
+          <!-- 1. Endgroove User Account, Nickname, Avatar & Public Profile -->
             <div id="settings-profile-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -24890,7 +24933,42 @@
               ` : ''}
             </div>
 
-            <!-- 2. Discogs Account (Bring Your Own Personal Access Token / Key + Step-by-Step Guide) -->
+          <!-- Shelf Visibility & Connected Friends -->
+          <div id="settings-sharing-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+            <div class="flex items-center justify-between text-xs text-zinc-300">
+              <span class="font-medium">${t("shelfVisibility")}</span>
+              <select id="sm-visibility-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="private" ${visibility === "private" ? "selected" : ""}>${t("visPrivate")}</option>
+                <option value="friends" ${visibility === "friends" ? "selected" : ""}>${t("visFriends")}</option>
+                <option value="link" ${visibility === "link" ? "selected" : ""}>${t("visLink")}</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="sm-copy-shelf-link" ${visibility === "private" ? 'aria-disabled="true"' : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold ${visibility === "private" ? "text-zinc-500 opacity-60" : "text-zinc-200"}">${t("copyShelfLink")}</button>
+              <button type="button" id="sm-manage-friends" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${t("friendsLabel")} (${connectedFriends.length})</button>
+            </div>
+            ${connectedFriends.length > 0 ? `
+              <div id="sm-connected-friends-list" class="pt-1.5 border-t border-zinc-800/80 space-y-1.5">
+                ${connectedFriends.map(fr => {
+                  const alertsOn = fr.enable_store_alerts !== undefined ? Boolean(fr.enable_store_alerts) : (fr.store_alerts_enabled !== false);
+                  const confirmRemove = state.pendingRemoveFriendId === fr.friend_id;
+                  return `
+                  <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/80 border border-zinc-800 rounded-xl px-2.5 py-2">
+                    <span class="text-zinc-200 font-medium truncate">${escapeHtml(fr.display_name || fr.handle || fr.friend_id)}</span>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
+                        <span>${t("alertsLabel")}</span>
+                        <input type="checkbox" data-toggle-friend-alert="${escapeHtml(fr.friend_id)}" ${alertsOn ? "checked" : ""} class="accent-amber-400 w-3.5 h-3.5" />
+                      </label>
+                      <button type="button" data-remove-friend="${escapeHtml(fr.friend_id)}" class="${confirmRemove ? "text-rose-400 font-bold" : "text-zinc-500 hover:text-rose-400"} text-[11px] font-semibold">${confirmRemove ? t("confirmShort") : t("removeBtn")}</button>
+                    </div>
+                  </div>`;
+                }).join("")}
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- 2. Discogs Account (Bring Your Own Personal Access Token / Key + Step-by-Step Guide) -->
             <div id="settings-discogs-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
@@ -24957,60 +25035,55 @@
               `}
             </div>
 
-            <!-- 3. Connected Streaming App -->
-            <div id="settings-streaming-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-              <div class="flex items-center gap-2 mb-3">
-                <i data-lucide="music" class="w-4 h-4 text-amber-400"></i>
-                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("defaultStreaming")}</span>
-              </div>
-              <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-                ${SERVICE_ORDER.map(id => {
-                  const cfg = STREAMING_SERVICES[id];
-                  const active = state.streamingService === id;
-                  return `
-                    <button type="button" data-stream-service="${id}" class="stream-svc-btn flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-medium transition min-w-0 ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                      ${renderStreamingServiceIcon(id, `w-3.5 h-3.5 ${active ? 'opacity-100' : 'opacity-65'}`)}
-                      <span class="truncate">${id === 'apple' ? 'Apple' : cfg.name}</span>
-                    </button>
-                  `;
-                }).join('')}
+          <!-- 0. Plan, Free Tier AI Scans & Guided Tour -->
+            <div id="settings-plan-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Plan &amp; AI Scans</p>
+                  <p class="text-sm font-semibold text-white mt-0.5">
+                    ${state.chatApiKey
+                      ? 'Bring Your Own Key · Unlimited'
+                      : (state.planQuota && state.planQuota.tier === 'pro'
+                          ? 'Endgroove Pro · Unlimited'
+                          : `Free Tier · ${state.planQuota ? state.planQuota.remaining : 15}/${state.planQuota ? (state.planQuota.limit || 15) : 15} AI scans left`)}
+                  </p>
+                  <p class="text-[10.5px] text-zinc-400 mt-0.5">Discogs search, Barcode, Shelf, Wantlist &amp; Record Store Mode are always free.</p>
+                </div>
+                <button type="button" id="settings-open-plan-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-300 transition">
+                  ${state.chatApiKey ? 'Manage Key' : 'Upgrade / Key'}
+                </button>
               </div>
             </div>
-          </section>
 
-          <!-- ========================================================== -->
-          <!-- APP PREFERENCES & SUPPORT                                  -->
-          <!-- ========================================================== -->
-          <section id="settings-app-section" class="space-y-3">
+          ${renderSettingsAiChatCard()}
+        </section>
+      `;
 
-            <!-- Appearance: Day / Night / Auto -->
-            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-              <div class="flex items-center gap-2 mb-3">
-                <i data-lucide="sun-moon" class="w-4 h-4 text-amber-400"></i>
-                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("appearance")}</span>
+      const appearanceHtml = `
+        <section id="settings-appearance-section" class="space-y-3 pt-1">
+          <!-- Language Dropdown (All Client System Languages) -->
+          <div id="settings-language-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="globe" class="w-4 h-4 text-amber-400"></i>
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("languageTitle")}</span>
               </div>
-              <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 gap-1">
-                ${[
-                  { id: "day", label: t("themeDay"), icon: "sun" },
-                  { id: "night", label: t("themeNight"), icon: "moon" },
-                  { id: "auto", label: t("themeAuto"), icon: "smartphone" }
-                ].map(opt => {
-                  const active = state.themeMode === opt.id;
-                  return `
-                    <button type="button" data-theme-mode="${opt.id}" class="theme-mode-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                      <i data-lucide="${opt.icon}" class="w-3.5 h-3.5 ${active ? 'text-amber-400' : ''}"></i>
-                      <span>${opt.label}</span>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-              <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">${themeHint}</p>
-
-
-              ${UX_STYLES_ENABLED ? renderUxStyleSettingsSection() : ""}
+              <span class="text-[10.5px] text-amber-400 font-medium">${escapeHtml(getLanguageDisplayName(getEffectiveLanguage(), getEffectiveLanguage()))}</span>
             </div>
+            <select id="settings-language-select" aria-label="${t("languageTitle")}" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+              <option value="auto" ${state.language === "auto" ? "selected" : ""}>${escapeHtml(getLanguageDisplayName("auto"))}</option>
+              ${allLangCodes.map(code => {
+                const nativeLabel = getLanguageDisplayName(code, code);
+                const enLabel = getLanguageDisplayName(code, "en");
+                const isDevice = sysLangs.includes(code);
+                const label = nativeLabel !== enLabel ? `${nativeLabel} (${enLabel})` : nativeLabel;
+                return `<option value="${escapeHtml(code)}" ${state.language === code ? "selected" : ""}>${escapeHtml(label)}${isDevice ? " ★" : ""}</option>`;
+              }).join("")}
+            </select>
+            <p class="text-[11px] text-zinc-400 leading-snug">${allLangCodes.length} system languages available — changes apply immediately.</p>
+          </div>
 
-            <!-- Font Size Choice -->
+          <!-- Font Size Choice -->
             <div id="settings-font-size-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <div class="flex items-center justify-between gap-2 mb-3">
                 <div class="flex items-center gap-2">
@@ -25038,7 +25111,61 @@
               <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">Adjusts reading and interface text size across scanner, liner notes, and shelf views.</p>
             </div>
 
-            <!-- Auto-Assign Albums to Crates -->
+          <!-- Appearance: Day / Night / Auto -->
+            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
+              <div class="flex items-center gap-2 mb-3">
+                <i data-lucide="sun-moon" class="w-4 h-4 text-amber-400"></i>
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("appearance")}</span>
+              </div>
+              <div class="grid grid-cols-3 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80 gap-1">
+                ${[
+                  { id: "day", label: t("themeDay"), icon: "sun" },
+                  { id: "night", label: t("themeNight"), icon: "moon" },
+                  { id: "auto", label: t("themeAuto"), icon: "smartphone" }
+                ].map(opt => {
+                  const active = state.themeMode === opt.id;
+                  return `
+                    <button type="button" data-theme-mode="${opt.id}" class="theme-mode-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition ${active ? 'ios-segment-active' : 'text-zinc-400 hover:text-zinc-200'}">
+                      <i data-lucide="${opt.icon}" class="w-3.5 h-3.5 ${active ? 'text-amber-400' : ''}"></i>
+                      <span>${opt.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <p class="text-[11px] text-zinc-400 mt-2.5 leading-snug">${themeHint}</p>
+
+
+              ${UX_STYLES_ENABLED ? renderUxStyleSettingsSection() : ""}
+            </div>
+        </section>
+      `;
+
+      const recordsHtml = `
+        <section id="settings-records-section" class="space-y-3 pt-1">
+          <!-- Discogs Sync Controls -->
+          <div id="settings-discogs-sync-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="refresh-cw" class="w-4 h-4 text-amber-400"></i>
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("discogsSyncTitle")}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-700 text-[11px] text-amber-300">${pendingSync} ${t("pendingLabel")}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="sm-discogs-sync-now" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-300 ${syncBusy ? "opacity-50" : ""}">${syncBusy ? t("syncingLabel") : t("syncNow")}</button>
+              <button type="button" id="sm-discogs-reconcile" ${syncBusy ? "disabled" : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200 ${syncBusy ? "opacity-50" : ""}">${t("fullReconcile")}</button>
+            </div>
+            <label class="flex items-center justify-between text-xs text-zinc-300 cursor-pointer">
+              <span>${t("mirrorTransfers")}</span>
+              <input type="checkbox" id="sm-mirror-transfers" ${mirrorTransfers ? "checked" : ""} class="accent-amber-400 w-4 h-4" />
+            </label>
+            <div class="flex items-center justify-between text-xs text-zinc-300">
+              <span>${t("defaultFolderId")}</span>
+              <input type="number" id="sm-default-folder-input" min="1" step="1" value="${defaultFolder}" class="w-20 text-right font-mono bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100" />
+            </div>
+          </div>
+
+          <!-- Auto-Assign Albums to Crates -->
             <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -25054,71 +25181,165 @@
               </div>
             </div>
 
-            <!-- Language Switcher (All Client System Languages) -->
-            <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
-              <div class="flex items-center justify-between gap-2 mb-2.5">
+          <!-- Collection Backup (Export / Import CSV) -->
+            <div id="settings-csv-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <i data-lucide="globe" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("languageTitle")}</span>
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Shelf CSV Backup</span>
                 </div>
-                <span class="text-[10px] text-zinc-400">${getLanguageDisplayName(getEffectiveLanguage(), getEffectiveLanguage())}</span>
+                <span class="text-[10.5px] font-mono text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'}</span>
               </div>
-
-              <button type="button" data-lang-code="auto" class="lang-pick-btn w-full mb-2.5 flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-medium transition ${state.language === 'auto' ? 'bg-amber-400/15 border-amber-400/70 text-white' : 'bg-zinc-950/70 border-zinc-800 text-zinc-300 hover:border-zinc-700'}">
-                <span class="flex items-center gap-2 min-w-0">
-                  <i data-lucide="smartphone" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span class="truncate">${getLanguageDisplayName("auto")}</span>
-                </span>
-                ${state.language === 'auto' ? '<i data-lucide="check" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>' : ''}
-              </button>
-
-              <div class="relative mb-2.5">
-                <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
-                <input
-                  id="lang-search-input"
-                  type="text"
-                  value="${(state.langQuery || '').replace(/"/g, '&quot;')}"
-                  placeholder="Search ${SYSTEM_LANG_CATALOG.length}+ system languages…"
-                  class="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/70"
-                />
-              </div>
-
-              <div class="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
-                ${(() => {
-                  const sysLangs = getClientSystemLanguages();
-                  const allCodes = Array.from(new Set([...sysLangs, ...SYSTEM_LANG_CATALOG]));
-                  const q = (state.langQuery || "").trim().toLowerCase();
-                  const filtered = allCodes.filter(code => {
-                    if (!q) return true;
-                    const nativeLabel = getLanguageDisplayName(code, code).toLowerCase();
-                    const enLabel = getLanguageDisplayName(code, "en").toLowerCase();
-                    return code.toLowerCase().includes(q) || nativeLabel.includes(q) || enLabel.includes(q);
-                  });
-                  return filtered.map(code => {
-                    const active = state.language === code;
-                    const isDevice = sysLangs.includes(code);
-                    const isBundled = BUNDLED_LANGS.includes(code);
-                    const nativeLabel = getLanguageDisplayName(code, code);
-                    const enLabel = getLanguageDisplayName(code, "en");
-                    return `
-                      <button type="button" data-lang-code="${code}" class="lang-pick-btn w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${active ? 'bg-amber-400/15 border-amber-400/70 text-white font-semibold' : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-300 hover:border-zinc-700'}">
-                        <div class="flex items-center gap-2 min-w-0 text-left">
-                          <span class="truncate">${nativeLabel}</span>
-                          ${nativeLabel !== enLabel ? `<span class="text-[10px] text-zinc-500 truncate">${enLabel}</span>` : ''}
-                        </div>
-                        <div class="flex items-center gap-1.5 shrink-0 ml-2">
-                          ${isDevice ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/15 text-[9.5px] font-semibold text-amber-400">Device</span>` : ''}
-                          <span class="px-1.5 py-0.5 rounded text-[9.5px] font-medium ${isBundled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}">${isBundled ? 'Full' : 'AI'}</span>
-                          ${active ? '<i data-lucide="check" class="w-3.5 h-3.5 text-amber-400"></i>' : ''}
-                        </div>
-                      </button>
-                    `;
-                  }).join('');
-                })()}
+              <p class="text-[11px] text-zinc-400 leading-snug">Export your Shelf (including Crates and Ratings) to a Discogs-compatible CSV file, or import a Discogs / Endgroove CSV backup.</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="settings-export-csv-btn" ${state.crateIds.length === 0 ? 'disabled' : ''} class="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 transition ${state.crateIds.length === 0 ? 'opacity-45 cursor-not-allowed' : ''}">
+                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span>Export CSV</span>
+                </button>
+                <button type="button" id="settings-import-csv-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                  <span>Import CSV</span>
+                </button>
               </div>
             </div>
 
-            ${PUSH_NOTIFICATIONS_ENABLED ? `
+          <!-- JSON Backup -->
+          <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-zinc-200">${t("exportJson")}</p>
+              <p class="text-[11px] text-zinc-400">Full local database snapshot</p>
+            </div>
+            <button type="button" id="sm-export-json" class="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200 shrink-0">${t("exportJson")}</button>
+          </div>
+
+          <!-- Recent Record History Depth (Default: 1 week / 100 records) -->
+            <div id="settings-history-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="history" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Recent Record History</span>
+                </div>
+                <span class="text-[10.5px] font-mono text-zinc-400">${(state.recentHistory || []).length} saved</span>
+              </div>
+              <p class="text-[11px] text-zinc-400 leading-snug">Choose how long recently viewed records stay in your Recent tab before expiring.</p>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Keep for</span>
+                  <select id="settings-history-days-select" aria-label="Recent history retention days" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
+                    ${[
+                      { v: 1, l: "1 day" },
+                      { v: 7, l: "1 week (default)" },
+                      { v: 30, l: "30 days" },
+                      { v: 90, l: "90 days" },
+                      { v: 0, l: "Unlimited" }
+                    ].map(o => `<option value="${o.v}" ${Number(state.historyRetentionDays) === o.v ? 'selected' : ''}>${o.l}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Max records</span>
+                  <select id="settings-history-max-select" aria-label="Recent history max records" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
+                    ${[25, 50, 100, 250, 500].map(n => `<option value="${n}" ${Number(state.historyMaxCount) === n ? 'selected' : ''}>${n}${n === 100 ? ' (default)' : ''}</option>`).join("")}
+                  </select>
+                </label>
+              </div>
+              <div class="flex items-center justify-end">
+                <button type="button" id="settings-clear-history-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">Clear History</button>
+              </div>
+            </div>
+
+          <!-- Context & Cache Control -->
+              <div id="settings-cache-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="database" class="w-4 h-4 text-amber-400"></i>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Cache &amp; Context Refresh</span>
+                  </div>
+                  <button type="button" id="settings-clear-cache-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
+                    <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                    <span>Clear Local Cache</span>
+                  </button>
+                </div>
+                <p class="text-[11px] text-zinc-400 leading-snug">Endgroove caches liner notes, Discogs metadata, prices, and stream links to skip redundant AI &amp; API calls. Tap Refresh Context on any record or clear local cache here to force fresh reloads.</p>
+              </div>
+        </section>
+      `;
+
+      const defaultsHtml = `
+        <section id="settings-defaults-section" class="space-y-3 pt-1">
+          <!-- Default Streaming App (Dropdown) -->
+          <div id="settings-streaming-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="music" class="w-4 h-4 text-amber-400"></i>
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("defaultStreaming")}</span>
+              </div>
+            </div>
+            <select id="settings-streaming-select" aria-label="${t("defaultStreaming")}" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+              ${SERVICE_ORDER.map(id => {
+                const cfg = STREAMING_SERVICES[id];
+                return `<option value="${id}" ${state.streamingService === id ? "selected" : ""}>${escapeHtml(cfg ? cfg.name : id)}</option>`;
+              }).join("")}
+            </select>
+          </div>
+
+          <!-- Start Screen & Display Currency -->
+          <div id="settings-general-defaults-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+            <div class="flex items-center justify-between text-xs text-zinc-300">
+              <span>${t("startScreenLabel")}</span>
+              <select id="sm-start-screen" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="scan" ${startScreen === "scan" ? "selected" : ""}>${t("tabScan")}</option>
+                <option value="shelf" ${startScreen === "shelf" ? "selected" : ""}>${t("tabCrate")}</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between text-xs text-zinc-300">
+              <span>${t("currencyLabel")}</span>
+              <select id="sm-currency" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="USD" ${currency === "USD" ? "selected" : ""}>USD ($)</option>
+                <option value="EUR" ${currency === "EUR" ? "selected" : ""}>EUR (€)</option>
+                <option value="GBP" ${currency === "GBP" ? "selected" : ""}>GBP (£)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Online Vinyl Stores (Dropdown + Active Chips + Add Custom Store) -->
+          <div id="settings-retailers-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="shopping-bag" class="w-4 h-4 text-amber-400"></i>
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">${t("onlineStoresTitle")}</span>
+              </div>
+              <span class="text-[10.5px] font-mono text-zinc-400">${enabledRetailers.length}/${retailersList.length} active</span>
+            </div>
+            <select id="settings-retailer-select" aria-label="${t("onlineStoresTitle")}" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-medium text-zinc-100 focus:outline-none focus:border-amber-400">
+              <option value="">${escapeHtml(t("storesDropdownPrompt"))}</option>
+              ${retailersList.map(r => {
+                const on = r.enabled !== false;
+                return `<option value="${escapeHtml(r.id)}">${on ? "✓" : "○"} ${escapeHtml(r.name)}${on ? "" : " (Off)"}</option>`;
+              }).join("")}
+            </select>
+            ${enabledRetailers.length > 0 ? `
+              <div class="flex flex-wrap gap-1.5">
+                ${enabledRetailers.map(r => `
+                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-950 border border-zinc-700 text-[11px] text-zinc-200">
+                    <span>${escapeStoryText(r.name)}</span>
+                    <button type="button" data-disable-retailer="${escapeHtml(r.id)}" aria-label="Disable ${escapeHtml(r.name)}" class="text-zinc-400 hover:text-rose-400 font-bold ml-0.5">×</button>
+                  </span>
+                `).join("")}
+              </div>
+            ` : `<p class="text-[11px] text-zinc-500">No active stores selected.</p>`}
+            <details class="pt-1 border-t border-zinc-800/80">
+              <summary class="text-[11px] font-semibold text-amber-400 cursor-pointer select-none py-1">+ Add custom store</summary>
+              <form id="settings-add-retailer-form" class="pt-2 space-y-2">
+                <div class="grid grid-cols-2 gap-2">
+                  <input id="settings-retailer-name-input" type="text" placeholder="Store name (e.g. Plaid Room)" class="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white placeholder-zinc-500" />
+                  <input id="settings-retailer-url-input" type="text" placeholder="URL (e.g. plaidroomrecords.com)" class="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white placeholder-zinc-500" />
+                </div>
+                <button type="submit" class="w-full py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-amber-300 transition">Add Store</button>
+              </form>
+            </details>
+          </div>
+
+          ${PUSH_NOTIFICATIONS_ENABLED ? `
             <!-- Push Notifications (iOS APNs) -->
             <div id="settings-notifications-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -25158,164 +25379,16 @@
             </div>
             ` : ""}
 
-            <!-- Vinyl Online Retailers (Active Sales Prefetch List) -->
-            <div id="settings-retailers-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="shopping-bag" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Online Vinyl Retailers</span>
-                </div>
-                <span class="text-[10.5px] font-mono text-zinc-400">${getRetailersConfig().filter(r => r.enabled !== false).length}/${getRetailersConfig().length} active</span>
-              </div>
-              <p class="text-[11px] text-zinc-400 leading-snug">Choose which online stores Endgroove checks in the background. Record View only shows retailers with active listings available right now.</p>
-              <div class="space-y-1.5">
-                ${getRetailersConfig().map(r => `
-                  <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
-                    <label class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                      <input type="checkbox" class="settings-retailer-toggle h-4 w-4 rounded border-zinc-600 bg-zinc-950 text-amber-400 focus:ring-amber-400" data-retailer-toggle="${escapeHtml(r.id)}" ${r.enabled !== false ? 'checked' : ''} />
-                      <div class="min-w-0">
-                        <p class="text-xs font-semibold text-white truncate">${escapeStoryText(r.name)}</p>
-                        <p class="text-[10px] text-zinc-500 truncate">${escapeStoryText(r.url || '')}</p>
-                      </div>
-                    </label>
-                    ${!r.builtIn ? `
-                      <button type="button" data-remove-retailer="${escapeHtml(r.id)}" aria-label="Remove retailer ${escapeHtml(r.name)}" class="remove-retailer-btn p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-zinc-800 transition shrink-0">
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                      </button>
-                    ` : ''}
-                  </div>
-                `).join('')}
-              </div>
-              <form id="settings-add-retailer-form" class="pt-2 border-t border-zinc-800/80 space-y-2">
-                <p class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">Add Custom Retailer</p>
-                <div class="grid grid-cols-2 gap-1.5">
-                  <input id="settings-retailer-name-input" type="text" placeholder="Store name (e.g. Plaid Room)" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <input id="settings-retailer-url-input" type="text" placeholder="URL (e.g. plaidroomrecords.com)" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                </div>
-                <button type="submit" class="w-full py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold transition">Add Retailer</button>
-              </form>
-            </div>
+          <!-- Interactive Guide -->
+          <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 flex items-center justify-between gap-2">
+            <span class="text-xs text-zinc-300">First-time setup walkthrough</span>
+            <button type="button" id="settings-advanced-tour-btn" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/35 text-xs font-semibold text-amber-300">Run Guided Tour →</button>
+          </div>
+        </section>
+      `;
 
-            <!-- Collection Backup (Export / Import CSV) -->
-            <div id="settings-csv-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="file-spreadsheet" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Shelf CSV Backup</span>
-                </div>
-                <span class="text-[10.5px] font-mono text-zinc-400">${state.crateIds.length} ${state.crateIds.length === 1 ? 'record' : 'records'}</span>
-              </div>
-              <p class="text-[11px] text-zinc-400 leading-snug">Export your Shelf (including Crates and Ratings) to a Discogs-compatible CSV file, or import a Discogs / Endgroove CSV backup.</p>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="settings-export-csv-btn" ${state.crateIds.length === 0 ? 'disabled' : ''} class="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 transition ${state.crateIds.length === 0 ? 'opacity-45 cursor-not-allowed' : ''}">
-                  <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span>Export CSV</span>
-                </button>
-                <button type="button" id="settings-import-csv-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-100 transition">
-                  <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                  <span>Import CSV</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Recent Record History Depth (Default: 1 week / 100 records) -->
-            <div id="settings-history-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="history" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Recent Record History</span>
-                </div>
-                <span class="text-[10.5px] font-mono text-zinc-400">${(state.recentHistory || []).length} saved</span>
-              </div>
-              <p class="text-[11px] text-zinc-400 leading-snug">Choose how long recently viewed records stay in your Recent tab before expiring.</p>
-              <div class="grid grid-cols-2 gap-2.5">
-                <label class="block space-y-1">
-                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Keep for</span>
-                  <select id="settings-history-days-select" aria-label="Recent history retention days" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
-                    ${[
-                      { v: 1, l: "1 day" },
-                      { v: 7, l: "1 week (default)" },
-                      { v: 30, l: "30 days" },
-                      { v: 90, l: "90 days" },
-                      { v: 0, l: "Unlimited" }
-                    ].map(o => `<option value="${o.v}" ${Number(state.historyRetentionDays) === o.v ? 'selected' : ''}>${o.l}</option>`).join("")}
-                  </select>
-                </label>
-                <label class="block space-y-1">
-                  <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Max records</span>
-                  <select id="settings-history-max-select" aria-label="Recent history max records" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-400">
-                    ${[25, 50, 100, 250, 500].map(n => `<option value="${n}" ${Number(state.historyMaxCount) === n ? 'selected' : ''}>${n}${n === 100 ? ' (default)' : ''}</option>`).join("")}
-                  </select>
-                </label>
-              </div>
-              <div class="flex items-center justify-end">
-                <button type="button" id="settings-clear-history-btn" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-300 hover:text-rose-300 transition">Clear History</button>
-              </div>
-            </div>
-
-          </section>
-
-          <!-- ==================== ADVANCED SETTINGS (Collapsed by default) ==================== -->
-          <details id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" ${state.showAdvancedSettings ? "open" : ""}>
-            <summary id="settings-advanced-toggle" class="list-none cursor-pointer select-none px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-zinc-900/90 transition">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span class="text-xs font-bold uppercase tracking-wider text-zinc-200">Advanced Settings</span>
-                </div>
-                <p class="text-[10.5px] text-zinc-400 mt-0.5">AI API Keys (BYOK), Feedback, Moderation &amp; Build Info</p>
-              </div>
-              <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-400 shrink-0 transition-transform group-open:rotate-180"></i>
-            </summary>
-            <div class="px-3 pb-4 pt-2 space-y-4 border-t border-zinc-800/70">
-              <div class="px-3 py-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2">
-                <span class="text-[11px] text-zinc-400">Prefer a simple step-by-step setup?</span>
-                <button type="button" id="settings-advanced-tour-btn" class="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition">Run Guided Tour →</button>
-              </div>
-              ${renderSettingsAiChatCard()}
-
-              <!-- Context & Cache Control -->
-              <div id="settings-cache-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <i data-lucide="database" class="w-4 h-4 text-amber-400"></i>
-                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Cache &amp; Context Refresh</span>
-                  </div>
-                  <button type="button" id="settings-clear-cache-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-300 transition">
-                    <i data-lucide="refresh-cw" class="w-3 h-3"></i>
-                    <span>Clear Local Cache</span>
-                  </button>
-                </div>
-                <p class="text-[11px] text-zinc-400 leading-snug">Endgroove caches liner notes, Discogs metadata, prices, and stream links to skip redundant AI &amp; API calls. Tap Refresh Context on any record or clear local cache here to force fresh reloads.</p>
-              </div>
-
-            <!-- Send Feedback (Bug Reports & Suggestions) -->
-            <div id="settings-send-feedback-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <i data-lucide="message-square-plus" class="w-4 h-4 text-amber-400"></i>
-                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Send Feedback</span>
-                </div>
-                <button type="button" id="open-feedback-dialog-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
-                  Send Feedback
-                </button>
-              </div>
-              <p class="text-[11px] text-zinc-400 leading-snug">
-                Send a feature suggestion or bug report directly inside the app — delivered by email to <span class="text-zinc-200 font-medium">${FEEDBACK_EMAIL_TO}</span>.
-              </p>
-              <div class="grid grid-cols-2 gap-2 pt-0.5">
-                <button type="button" id="open-feedback-bug-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
-                  <i data-lucide="bug" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${t("reportBug")}</span>
-                </button>
-                <button type="button" id="open-feedback-suggestion-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
-                  <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${t("sendSuggestion")}</span>
-                </button>
-              </div>
-            </div>
-          </section>
-
+      const aboutHtml = `
+        <div class="space-y-3 pt-1">
           <!-- ==================== ABOUT SECTION ==================== -->
           <section id="settings-about-section" class="space-y-3">
 
@@ -25434,8 +25507,80 @@
               `;
             })()}
           </section>
+
+          <!-- Send Feedback (Bug Reports & Suggestions) -->
+            <div id="settings-send-feedback-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="message-square-plus" class="w-4 h-4 text-amber-400"></i>
+                  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Send Feedback</span>
+                </div>
+                <button type="button" id="open-feedback-dialog-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                  Send Feedback
+                </button>
+              </div>
+              <p class="text-[11px] text-zinc-400 leading-snug">
+                Send a feature suggestion or bug report directly inside the app — delivered by email to <span class="text-zinc-200 font-medium">${FEEDBACK_EMAIL_TO}</span>.
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-0.5">
+                <button type="button" id="open-feedback-bug-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                  <i data-lucide="bug" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>${t("reportBug")}</span>
+                </button>
+                <button type="button" id="open-feedback-suggestion-btn" class="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                  <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>${t("sendSuggestion")}</span>
+                </button>
+              </div>
             </div>
-          </details>
+
+          ${state.settingsDebugUnlocked ? `
+            <section id="settings-debug-panel" class="p-3.5 rounded-2xl bg-zinc-900 border border-amber-400/40 space-y-2 text-[11px] text-zinc-300">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">Debug Tools</h3>
+              <div>Rate-Limit Governor: ${govState.remaining}/60 remaining · Queue: ${pendingSync}</div>
+              <div>LocalDB: Shelf ${EndgrooveLocalDB.getAll("collection_items").length} · Wantlist ${EndgrooveLocalDB.getAll("wantlist_items").length} · In Hand ${EndgrooveLocalDB.getAll("store_session_items").length} · Bin Log ${EndgrooveLocalDB.getAll("bin_log").length}</div>
+            </section>
+          ` : ""}
+
+          <button type="button" id="sm-version-footer" class="w-full text-center text-[11px] text-zinc-500 py-1.5 font-mono">
+            Endgroove ${escapeHtml(versionStr)}
+          </button>
+        </div>
+      `;
+
+      return `
+        <div id="settings-page-root" class="px-5 pt-2 pb-10 min-h-full flex flex-col space-y-3">
+          <!-- Top Back Header (matches Record View, no Done button) -->
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" id="legacy-settings-back-btn" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300 shrink-0 py-1">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              <span>${escapeHtml(backLabel)}</span>
+            </button>
+            <h1 class="text-base font-bold text-white tracking-tight truncate">${t("settingsTitle")}</h1>
+            <button type="button" id="settings-header-tour-btn" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[11px] font-semibold text-amber-300 transition">
+              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+              <span>Guide</span>
+            </button>
+          </div>
+
+          <!-- 5-Tab Underline Bar (Accounts | Appearance | Records | Defaults | About) -->
+          <div id="settings-tab-bar" role="tablist" aria-label="${t("settingsTitle")}" class="flex items-center border-b border-zinc-800/90 -mx-5 px-4 overflow-x-auto no-scrollbar gap-1">
+            ${settingsTabs.map(tab => {
+              const isActive = activeSettingsTab === tab.id;
+              return `
+                <button type="button" role="tab" aria-selected="${isActive ? 'true' : 'false'}" data-settings-tab="${tab.id}" class="settings-tab-btn shrink-0 px-3 py-2.5 text-xs font-semibold border-b-2 transition whitespace-nowrap ${isActive ? 'border-amber-400 text-amber-400' : 'border-transparent text-zinc-400 hover:text-zinc-200'}">
+                  ${escapeHtml(tab.label)}
+                </button>
+              `;
+            }).join("")}
+          </div>
+
+          <div role="tabpanel" data-settings-panel="accounts" class="${activeSettingsTab === "accounts" ? "" : "hidden"}">${accountsHtml}</div>
+          <div role="tabpanel" data-settings-panel="appearance" class="${activeSettingsTab === "appearance" ? "" : "hidden"}">${appearanceHtml}</div>
+          <div role="tabpanel" data-settings-panel="records" class="${activeSettingsTab === "records" ? "" : "hidden"}">${recordsHtml}</div>
+          <div role="tabpanel" data-settings-panel="defaults" class="${activeSettingsTab === "defaults" ? "" : "hidden"}">${defaultsHtml}</div>
+          <div role="tabpanel" data-settings-panel="about" class="${activeSettingsTab === "about" ? "" : "hidden"}">${aboutHtml}</div>
+
           <p id="settings-sync-footer" class="text-[10.5px] text-center text-zinc-500 pt-1">
             ${state.authUser ? "All settings, Discogs &amp; API keys sync automatically across your devices and app updates." : "Settings are saved on this device (and iOS Keychain). Sign in to sync across devices."}
           </p>
@@ -25443,6 +25588,48 @@
       `;
     }
     function bindEvents() {
+      // v0.2.18: 5-tab Settings bar & immediate dropdown handlers
+      document.querySelectorAll("[data-settings-tab]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const next = btn.dataset.settingsTab;
+          if (["accounts", "appearance", "records", "defaults", "about"].includes(next)) {
+            state.settingsTab = next;
+            render();
+          }
+        });
+      });
+      const settingsLangSel = document.getElementById("settings-language-select");
+      if (settingsLangSel) {
+        settingsLangSel.addEventListener("change", (e) => {
+          setLanguage(e.target.value);
+          if (typeof syncUserPreferencesToCloud === "function") syncUserPreferencesToCloud();
+        });
+      }
+      const settingsStreamSel = document.getElementById("settings-streaming-select");
+      if (settingsStreamSel) {
+        settingsStreamSel.addEventListener("change", (e) => {
+          if (typeof setStreamingService === "function") setStreamingService(e.target.value);
+          else {
+            state.streamingService = e.target.value;
+            try { localStorage.setItem("endgroove_streaming_v1", state.streamingService); } catch (_) {}
+            render();
+          }
+        });
+      }
+      const settingsRetailerSel = document.getElementById("settings-retailer-select");
+      if (settingsRetailerSel) {
+        settingsRetailerSel.addEventListener("change", (e) => {
+          const rid = e.target.value;
+          if (rid && typeof toggleRetailerEnabled === "function") {
+            toggleRetailerEnabled(rid);
+          }
+        });
+      }
+      document.querySelectorAll("[data-disable-retailer]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (typeof toggleRetailerEnabled === "function") toggleRetailerEnabled(btn.dataset.disableRetailer);
+        });
+      });
       const openPlanBtn = document.getElementById("settings-open-plan-btn");
       if (openPlanBtn) openPlanBtn.addEventListener("click", () => openPlanModal("settings"));
       const hdrTourBtn = document.getElementById("settings-header-tour-btn");
@@ -32842,7 +33029,7 @@
         render();
       });
       const legacySettingsBackBtn = document.getElementById("legacy-settings-back-btn");
-      if (legacySettingsBackBtn) legacySettingsBackBtn.addEventListener("click", () => { state.activeTab = "crate"; render(); });
+      if (legacySettingsBackBtn) legacySettingsBackBtn.addEventListener("click", () => { state.activeTab = state.settingsReturnTab || "scan"; state.pendingRemoveFriendId = ""; settingsVersionTapCount = 0; render(); });
       const psOverlay = document.getElementById("pressing-disambiguation-sheet");
       if (psOverlay) psOverlay.addEventListener("click", (e) => { if (e.target === psOverlay) closePressingDisambiguationSheet(); });
       const spOverlay = document.getElementById("store-picker-modal");

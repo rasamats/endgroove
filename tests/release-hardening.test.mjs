@@ -415,3 +415,35 @@ test("Hardening 9 (v0.2.17): Changing language immediately translates bottom nav
     }
   }
 });
+
+test("Hardening 10 (v0.2.18): 5-tab full-page Settings accessible everywhere, Back button return, all system languages & stores dropdowns, and instant apply", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const offlineHtml = fs.readFileSync(path.join(ROOT, "ios/Endgroove/offline/index.html"), "utf8");
+  assert.equal(html, offlineHtml, "ios/Endgroove/offline/index.html must match index.html byte-for-byte");
+
+  // 1. 5 underline tabs & no duplicate Advanced drawer
+  assert.ok(html.includes('id="settings-tab-bar" role="tablist"'), "Settings must render underline tablist");
+  assert.ok(html.includes('data-settings-tab="${tab.id}"'), "Settings tabs must render data-settings-tab");
+  for (const tab of ["accounts", "appearance", "records", "defaults", "about"]) {
+    assert.ok(html.includes(`id: "${tab}"`), `Settings tabs array must include ${tab}`);
+    assert.ok(html.includes(`data-settings-panel="${tab}"`), `Settings must include ${tab} tabpanel`);
+  }
+  assert.ok(!html.includes('id="settings-advanced-drawer"'), "Duplicate Advanced Settings drawer must be removed");
+
+  // 2. Full-page replacement with Back button (no Done button) and return tab tracking
+  assert.ok(html.includes("function openSettingsPage("), "Must define openSettingsPage()");
+  assert.ok(html.includes("state.settingsReturnTab"), "Must track originating tab for Settings Back button");
+  assert.ok(html.includes('id="legacy-settings-back-btn"'), "Settings page must render top-left Back button");
+
+  // 3. Settings gear accessible from Lookup, Activity, Records, and Record Story
+  const gearCount = (html.match(/id="open-settings-modal-btn"/g) || []).length;
+  assert.ok(gearCount >= 4, `Settings gear button must appear across Lookup, Story, and List toolbar headers (found ${gearCount})`);
+  assert.ok(!html.includes("supportsSettings: false"), "ListToolbarController must enable Settings across all surfaces");
+
+  // 4. System languages catalog (40+ languages) & dropdowns for Language, Streaming, and Online Vinyl Stores
+  assert.ok(html.includes("SYSTEM_LANG_CATALOG") && html.includes("getClientSystemLanguages"), "Must expose full system languages catalog");
+  assert.ok(html.includes('id="settings-language-select"'), "Appearance tab must use a dropdown for Languages");
+  assert.ok(html.includes('id="settings-streaming-select"'), "Defaults tab must use a dropdown for Default Streaming Service");
+  assert.ok(html.includes('id="settings-retailer-select"'), "Defaults tab must use a dropdown for Online Vinyl Stores");
+  assert.ok(html.includes("data-disable-retailer="), "Defaults tab must render removable chips for enabled stores");
+});

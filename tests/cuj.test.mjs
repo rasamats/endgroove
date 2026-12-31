@@ -652,22 +652,27 @@ test("CUJ 6: Community displays real collectors & posts while blocking and pruni
 // ============================================================================
 // CUJ 7: Settings Basic vs Advanced Declutter & Easy Return to Interactive Guide
 // ============================================================================
-test("CUJ 7: Settings shows Basic view with Advanced collapsed by default, lets user jump back to Interactive Guide, and auto-expands Advanced for AI keys", () => {
+test("CUJ 7: Settings uses 5 underline tabs with Accounts active by default, Interactive Guide shortcut, and routes openAiKeySettings to Accounts", () => {
   const app = bootEndgrooveApp();
 
   const basicHtml = app.evalInApp(`(() => {
-    state.showAdvancedSettings = false;
+    state.settingsTab = "accounts";
     state.activeTab = "settings";
     return renderSettingsView();
   })()`);
-  assert.ok(basicHtml.includes("settings-header-tour-btn"), "Settings header must have Interactive Guide shortcut");
-  assert.ok(/<details id="settings-advanced-drawer"[^>]*>/.test(basicHtml) && !/<details id="settings-advanced-drawer"[^>]*\bopen\b/.test(basicHtml), "Advanced Settings must be collapsed by default");
+  assert.ok(basicHtml.includes("settings-header-tour-btn"), "Settings must have Interactive Guide shortcut");
+  assert.ok(!basicHtml.includes('id="settings-advanced-drawer"'), "Duplicate Advanced Settings drawer must be removed");
+  assert.ok(basicHtml.includes('data-settings-tab="accounts"') && basicHtml.includes('data-settings-tab="appearance"') && basicHtml.includes('data-settings-tab="records"') && basicHtml.includes('data-settings-tab="defaults"') && basicHtml.includes('data-settings-tab="about"'), "Settings must render all 5 underline tabs");
+  assert.ok(basicHtml.includes('data-settings-panel="accounts" class=""'), "Accounts panel must be visible by default");
+  assert.ok(basicHtml.includes('data-settings-panel="appearance" class="hidden"'), "Inactive tabs must be hidden");
 
-  const expandedHtml = app.evalInApp(`(() => {
+  const aiHtml = app.evalInApp(`(() => {
+    state.settingsTab = "defaults";
     openAiKeySettings();
-    return renderSettingsView();
+    return { tab: state.settingsTab, html: renderSettingsView() };
   })()`);
-  assert.ok(/<details id="settings-advanced-drawer"[^>]*\bopen\b/.test(expandedHtml), "openAiKeySettings() must auto-expand Advanced Settings drawer");
+  assert.equal(aiHtml.tab, "accounts", "openAiKeySettings() must switch to Accounts tab");
+  assert.ok(aiHtml.html.includes('id="settings-ai-chat-card"'), "Accounts tab must contain AI Accounts card");
 });
 
 // ============================================================================

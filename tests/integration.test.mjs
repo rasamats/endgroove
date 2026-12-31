@@ -1549,26 +1549,29 @@ test("Settings groups user accounts, shows Discogs key guide, and opens Send Fee
   evalInApp(`state.discogsToken = "SECRET_TOKEN_SHOULD_NEVER_LEAK"`);
 
   const settingsHtml = evalInApp(`renderSettingsView()`);
-  // Accounts grouping
+  // Accounts, Defaults, and About tab grouping
   const acctStart = settingsHtml.indexOf('id="settings-accounts-section"');
-  const appStart = settingsHtml.indexOf('id="settings-app-section"');
-  assert.ok(acctStart !== -1 && appStart !== -1 && acctStart < appStart, "Accounts section must appear before App & Support section");
+  const defaultsStart = settingsHtml.indexOf('id="settings-defaults-section"');
+  const aboutStart = settingsHtml.indexOf('id="settings-about-section"');
+  assert.ok(acctStart !== -1 && defaultsStart !== -1 && aboutStart !== -1 && acctStart < defaultsStart && defaultsStart < aboutStart, "Accounts, Defaults, and About sections must appear in tab order");
 
-  const accountsBlock = settingsHtml.slice(acctStart, appStart);
+  const accountsBlock = settingsHtml.slice(acctStart, defaultsStart);
   assert.ok(accountsBlock.includes('id="settings-profile-card"'), "Endgroove Account must be under Accounts");
   assert.ok(accountsBlock.includes('id="settings-discogs-card"'), "Discogs Account must be under Accounts");
-  assert.ok(accountsBlock.includes('id="settings-streaming-card"'), "Default Streaming App must be under Accounts");
+
+  const defaultsBlock = settingsHtml.slice(defaultsStart, aboutStart);
+  assert.ok(defaultsBlock.includes('id="settings-streaming-card"'), "Default Streaming App must be under Defaults");
 
   // Discogs Personal Access Token + how-to guide directly visible
   assert.ok(accountsBlock.includes('id="settings-discogs-token-input"'), "Discogs key input must be visible in Settings");
   assert.ok(accountsBlock.includes('id="discogs-key-guide"'), "Discogs key guide must explain how to obtain a token");
   assert.ok(accountsBlock.includes("https://www.discogs.com/settings/developers"), "Guide must link to Discogs Developers settings");
 
-  // Send Feedback card in App & Support (replaces inline Report a Bug card)
-  const appBlock = settingsHtml.slice(appStart);
-  assert.ok(appBlock.includes('id="settings-send-feedback-card"'), "App & Support must show Send Feedback card");
-  assert.ok(appBlock.includes('id="open-feedback-dialog-btn"'), "Send Feedback card must expose dialog launcher button");
-  assert.ok(!appBlock.includes('id="settings-report-bug-card"'), "Inline Report a Bug card should be moved into Send Feedback dialog");
+  // Send Feedback card in About tab (replaces inline Report a Bug card)
+  const aboutBlock = settingsHtml.slice(aboutStart);
+  assert.ok(aboutBlock.includes('id="settings-send-feedback-card"'), "About tab must show Send Feedback card");
+  assert.ok(aboutBlock.includes('id="open-feedback-dialog-btn"'), "Send Feedback card must expose dialog launcher button");
+  assert.ok(!aboutBlock.includes('id="settings-report-bug-card"'), "Inline Report a Bug card should be moved into Send Feedback dialog");
 
   // Open Send Feedback dialog in Bug mode
   const bugModalHtml = evalInApp(`state.showFeedbackModal = true; state.feedbackType = "bug"; state.feedbackIncludeDiagnostics = true; renderFeedbackModalHtml();`);
@@ -6504,7 +6507,7 @@ test("91. YouTube streaming option supports single track and full album URLs acr
         albumUrl: streamingAlbumUrl(album),
         trackUrl: streamingTrackUrl(album, "So What"),
         recordHasBtn: recordHtml.includes('data-stream-service="youtube"'),
-        settingsHasBtn: settingsHtml.includes('data-stream-service="youtube"')
+        settingsHasBtn: settingsHtml.includes('id="settings-streaming-select"') && settingsHtml.includes('<option value="youtube"')
       };
     })()
   `);
@@ -8070,8 +8073,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.17", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.17-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.18", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.18-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8098,7 +8101,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.17"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.18"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8217,8 +8220,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.17"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "17"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.18"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "18"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9399,11 +9402,11 @@ test("155. Settings collapses Advanced controls by default and persists all user
   const { evalInApp } = createClientHarness();
   const ui = evalInApp(`(() => {
     state.activeTab = "settings";
-    state.showAdvancedSettings = false;
+    state.settingsTab = "defaults";
     render();
-    const collapsedHtml = document.getElementById("app-viewport").innerHTML;
+    const defaultsHtml = document.getElementById("app-viewport").innerHTML;
     openAiKeySettings();
-    const expandedHtml = document.getElementById("app-viewport").innerHTML;
+    const accountsHtml = document.getElementById("app-viewport").innerHTML;
 
     const posted = [];
     window.webkit = { messageHandlers: { EndgrooveiOS: { postMessage(m) { posted.push(m); } } } };
@@ -9418,14 +9421,14 @@ test("155. Settings collapses Advanced controls by default and persists all user
     const kcWrite = posted.find(m => m && m.action === "setSecret" && m.key === "endgroove_user_prefs_v1");
 
     return {
-      hasDrawerCollapsed: collapsedHtml.includes('id="settings-advanced-drawer"') && !collapsedHtml.includes('id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" open'),
-      drawerExpandedOnAiKey: expandedHtml.includes('id="settings-advanced-drawer" class="group rounded-2xl bg-zinc-900/80 border border-zinc-800/80 overflow-hidden" open'),
+      hasFiveTabs: defaultsHtml.includes('data-settings-tab="accounts"') && defaultsHtml.includes('data-settings-tab="appearance"') && defaultsHtml.includes('data-settings-tab="records"') && defaultsHtml.includes('data-settings-tab="defaults"') && defaultsHtml.includes('data-settings-tab="about"'),
+      switchesToAccountsOnAiKey: state.settingsTab === "accounts" && accountsHtml.includes('id="settings-ai-chat-card"') && !accountsHtml.includes('id="settings-panel-accounts" role="tabpanel" class="space-y-4" hidden'),
       appliedPrefsOk: state.themeMode === "day" && state.language === "ru" && state.streamingService === "spotify" && state.cameraAutoCapture === true,
       mirroredToKeychain: Boolean(kcWrite && kcWrite.value && kcWrite.value.includes('"streamingService":"spotify"'))
     };
   })()`);
-  assert.equal(ui.hasDrawerCollapsed, true, "Advanced Settings drawer must be collapsed by default");
-  assert.equal(ui.drawerExpandedOnAiKey, true, "openAiKeySettings() must auto-expand Advanced Settings");
+  assert.equal(ui.hasFiveTabs, true, "Settings must expose all 5 underline tabs");
+  assert.equal(ui.switchesToAccountsOnAiKey, true, "openAiKeySettings() must activate the Accounts tab");
   assert.equal(ui.appliedPrefsOk, true, "applyUserPreferences must hydrate theme, language, streaming & camera settings");
   assert.equal(ui.mirroredToKeychain, true, "Preferences must mirror to iOS Keychain to survive app updates & reinstalls");
 });
