@@ -4494,7 +4494,7 @@ test("Client generates direct album share links from My Shelf & Story and recipi
     })()
   `);
 
-  assert.equal(senderOut.hasCrateShareBtn, true, "My Shelf album card must render 1-tap Share link button");
+  assert.equal(senderOut.hasCrateShareBtn, false, "v0.2.21: Share button moved from List View card to Record View");
   assert.equal(senderOut.hasStoryShareBtn, true, "Story view must render Share button without redundant Link button");
   assert.ok(senderOut.classicOfflineUrl.includes("?album=kind-of-blue"), `Expected curated ?album= link, got ${senderOut.classicOfflineUrl}`);
   assert.equal(senderOut.cloudUrl, "https://endgroove.netlify.app/s/ShrAbc1234");
@@ -5566,7 +5566,7 @@ test("73. Shelf shows In Discogs vs Not in Discogs, allows 1-tap sync back, and 
   })()`);
 
   assert.ok(initialHtml.includes("Not in Discogs"), "Unsynced items show Not in Discogs badge");
-  assert.ok(initialHtml.includes('data-sync-discogs-album="scan-hh-1"'), "Unsynced item exposes 1-tap Sync to Discogs button");
+  assert.ok(initialHtml.includes('data-discogs-status="unsynced"'), "Unsynced item shows unified Not in Discogs badge");
   assert.ok(initialHtml.includes('id="unified-list-toolbar"') && !initialHtml.includes('id="shelf-sync-discogs-btn"'), "Connected shelf uses unified toolbar without permanent Sync Discogs button");
 
   // 1-tap Sync to Discogs on scanned item (resolves releaseId via search, then adds)
@@ -8075,8 +8075,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.20", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.20-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.21", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.21-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8103,7 +8103,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.20"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.21"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8222,8 +8222,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.20"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "20"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.21"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "21"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9818,8 +9818,7 @@ test("162. Swipe-left Remove across Shelf/Wantlist/Recent, Shelf Media/Sleeve se
   assert.equal(uiChecks.gAfterPull.discogsBaseMedia, "VG+");
   assert.equal(uiChecks.gAfterPull.discogsBaseSleeve, "NM");
 
-  assert.ok(uiChecks.shelfHtml.includes('data-shelf-media-grade="alb_swipe_1"'), "Shelf card should render Media condition selector");
-  assert.ok(uiChecks.shelfHtml.includes('data-shelf-sleeve-grade="alb_swipe_1"'), "Shelf card should render Sleeve condition selector");
+  assert.ok(uiChecks.shelfHtml.includes('data-condition-icons="true"'), "v0.2.21: Shelf card renders compact disc/sleeve condition icons instead of inline dropdowns");
   assert.ok(uiChecks.shelfHtml.includes('data-swipe-log-play="alb_swipe_1"'), "Shelf card uses non-destructive swipe-left Log Play action");
   assert.ok(uiChecks.wantlistHtml.includes('data-swipe-hold-wantlist="alb_swipe_1"'), "Wantlist card uses non-destructive swipe-left Hold action");
   assert.ok(uiChecks.recentHtml.includes('data-swipe-remove-list="recent"'), "Recent card should include swipe-left Remove action");
@@ -9964,8 +9963,8 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
   })()`);
   assert.ok(wantHtml.includes('id="unified-list-toolbar"'), "Wantlist uses unified list toolbar for selection");
   assert.ok(!wantHtml.includes('data-shelf-media-grade="kind-of-blue"'), "Wantlist omits Media condition selector");
-  assert.ok(wantHtml.includes('data-share-crate-album="kind-of-blue"'), "Wantlist has Share button");
-  assert.ok(wantHtml.includes('data-remove-wantlist="kind-of-blue"') && wantHtml.includes("trash-2"), "Wantlist uses trash icon delete");
+  assert.ok(!wantHtml.includes('data-share-crate-album="kind-of-blue"'), "v0.2.21: Share button moved from Wantlist row to Record View");
+  assert.ok(!wantHtml.includes('data-remove-wantlist="kind-of-blue"'), "v0.2.21: Delete button moved from Wantlist row to Record View");
 
   const recentHtml = evalInApp(`(() => {
     state.shelfSection = "recent";
@@ -10392,7 +10391,7 @@ test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfe
   assert.ok(res.shelfSelHtml.includes('id="bulk-edit-media-cond-select"'), "Shelf Select includes Media Condition");
   assert.ok(res.shelfSelHtml.includes('id="bulk-edit-sleeve-cond-select"'), "Shelf Select includes Sleeve Condition");
   assert.ok(res.shelfSelHtml.includes('id="bulk-remove-shelf-btn"'), "Shelf Select includes Remove");
-  assert.ok(res.shelfSelHtml.includes('data-offer-transfer-album="kind-of-blue"'), "Shelf cards include single-record Transfer button");
+  assert.ok(!res.shelfSelHtml.includes('data-offer-transfer-album="kind-of-blue"') && res.storyShelfHtml.includes('data-offer-transfer-album="kind-of-blue"'), "v0.2.21: Single-record Transfer moved from List View to Record View");
 
   // Bulk condition persisted
   assert.strictEqual(res.gradesAfterBulk["kind-of-blue"].playGrade, "NM", "Bulk edit saves Media grade");
@@ -10694,7 +10693,7 @@ test("171. v0.1.86: Condition sync JSON-404 preservation, Wantlist two-way Disco
   // Verify state-aware swipe-right actions omit already-present states across all 4 lists
   assert.ok(html.includes('data-swipe-right-action="move-to-shelf"') && html.includes('!state.crateIds.includes(a.id)'), "Wantlist swipe-right omits To Shelf when already on Shelf");
   assert.ok(html.includes('data-swipe-right-action="add-shelf"') && html.includes('data-swipe-right-action="add-wantlist"'), "Recent swipe-right offers + Shelf / + Wantlist only for missing lists");
-  assert.ok(html.includes('data-swipe-right-action="transfer"') && html.includes('!getActiveTransferForAlbum(album.id)'), "Shelf swipe-right omits Transfer when an active transfer already exists");
+  assert.ok(html.includes('id="story-offer-transfer-btn"') && html.includes('inCrate && !activeTr'), "v0.2.21: Transfer button lives in Record View and omits Transfer when an active transfer exists");
   assert.ok(html.includes('data-swipe-right-action="accept-transfer"') && html.includes('data-swipe-right-travel="${canRespond ? 96 : 0}"'), "Transfers swipe-right offers Accept only when canRespond is true");
 });
 

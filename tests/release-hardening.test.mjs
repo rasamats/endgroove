@@ -312,7 +312,7 @@ test("Hardening 8 (v0.2.16): 3D Carousel parity, working price links, no duplica
   const appSwift = fs.readFileSync(path.join(ROOT, "ios/Endgroove/EndgrooveApp.swift"), "utf8");
 
   // 1. 3D Carousel metadata parity
-  assert.ok(html.includes("function renderCrateFlowBadgesHtml(album)"), "3D Carousel must render full List-view badges");
+  assert.ok(html.includes("function renderCrateFlowBadgesHtml(album"), "3D Carousel and List View must share unified badges helper");
   assert.ok(html.includes('id="shelf-crate-artist"'), "3D Carousel caption must render artist line");
   assert.ok(html.includes("badgesEl.innerHTML = renderCrateFlowBadgesHtml(active);"), "applyCrateFlowIndex must reuse renderCrateFlowBadgesHtml");
 
@@ -539,4 +539,63 @@ test("Hardening 13 (v0.2.20): Discogs price history direct link, swipe-back on R
   assert.ok(html.includes('"findCollectors": "Найти коллекционеров"'), "Russian translation for Find Collectors must be present");
   assert.ok(html.includes('${t("addToShelfFull")}'), "Record View Add to Shelf button must be localized");
   assert.ok(html.includes('${t("latestVinylPrices")}'), "Latest Vinyl Prices heading must be localized");
+});
+
+// ---------------------------------------------------------------------------
+// Hardening 14 (v0.2.21): Direct Discogs Price History ID extraction, anchored
+// List scroll restoration, Safari-style interactive swipe-back, auto-hiding
+// bottom nav with zero dead zone, unified List/3D item view with copy actions
+// moved to Record View, disc/sleeve condition icons, 3-scope Record View, and
+// 3-scope Wantlist selector
+// ---------------------------------------------------------------------------
+test("Hardening 14 (v0.2.21): Direct Discogs price history, anchored scroll restore, interactive swipe-back, unstuck nav, unified List/3D cards, condition icons & 3-scope Record/Wantlist", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+  // 1. Live unit verification of resolveDiscogsReleaseId() on curated releaseUrl / releaseLabel / id
+  const relFnMatch = html.match(/function resolveDiscogsReleaseId\(album, discogsObj\) \{[\s\S]*?\n    \}/);
+  assert.ok(relFnMatch, "resolveDiscogsReleaseId must be defined");
+  const ctx = {};
+  vm.runInNewContext(relFnMatch[0] + "\nthis.resolveDiscogsReleaseId = resolveDiscogsReleaseId;", ctx);
+  assert.equal(
+    ctx.resolveDiscogsReleaseId({ discogs: { releaseUrl: "https://www.discogs.com/release/2252871-Miles-Davis-Kind-Of-Blue" } }, null),
+    "2252871",
+    "resolveDiscogsReleaseId extracts numeric ID from releaseUrl"
+  );
+  assert.equal(
+    ctx.resolveDiscogsReleaseId({ discogs: { releaseLabel: "1959 US Mono LP [r2252871]" } }, null),
+    "2252871",
+    "resolveDiscogsReleaseId extracts numeric ID from [rID] releaseLabel"
+  );
+  assert.equal(
+    ctx.resolveDiscogsReleaseId({ id: "discogs-998877" }, null),
+    "998877",
+    "resolveDiscogsReleaseId extracts numeric ID from discogs-<id>"
+  );
+  assert.ok(
+    html.includes("const discogsRelId = resolveDiscogsReleaseId(album, discogs);") &&
+    html.includes('cachedHistoryUrl.includes("/sell/history/")'),
+    "Discogs Price History link resolves numeric releaseId and ignores stale non-/sell/history/ cache"
+  );
+
+  // 2. Anchored List View scroll restoration & contain-intrinsic-size: auto 92px
+  assert.ok(html.includes("contain-intrinsic-size: auto 92px;"), "Swipe rows use auto intrinsic height for stable scroll restoration");
+  assert.ok(html.includes("state.storyReturnRowOffset") && html.includes("setTimeout(() => restoreScroll(true), 80)"), "openAlbumStory & returnFromStoryView anchor tapped row offset across layout frames");
+
+  // 3. Safari-style interactive swipe-back animation
+  assert.ok(html.includes('indicator.id = "swipe-back-indicator"') && html.includes('vp.addEventListener("touchmove"'), "Interactive swipe-back drag & indicator must be wired");
+
+  // 4. Bottom nav unstuck + zero dead zone
+  assert.ok(html.includes("#bottom-nav.eg-nav-hidden") && !html.includes('id="bottom-nav" class="shrink-0 glass-bar border-t border-zinc-800/80 px-2 pt-2 pb-5'), "Bottom nav must drop pb-5 dead zone and support auto-hide");
+  assert.ok(html.includes('const hideOnDrilldown = state.activeTab === "story" || state.activeTab === "settings";'), "Bottom nav hides automatically on full-screen Record & Settings views");
+
+  // 5 & 6. Unified List & 3D item view + disc/sleeve SVG condition icons
+  const shelfCardMatch = html.match(/function renderShelfAlbumCard\(album, renderCtx = null\) \{[\s\S]*?\n    \}/);
+  assert.ok(shelfCardMatch, "renderShelfAlbumCard must exist");
+  assert.ok(shelfCardMatch[0].includes("renderCrateFlowBadgesHtml(album, renderCtx)"), "List View and 3D View must share renderCrateFlowBadgesHtml");
+  assert.ok(!shelfCardMatch[0].includes("data-share-crate-album") && !shelfCardMatch[0].includes("data-remove-crate") && !shelfCardMatch[0].includes("data-offer-transfer-album"), "Transfer, Share, and Delete must be removed from List View cards");
+  assert.ok(html.includes("EG_MEDIA_COND_ICON_SVG") && html.includes("EG_SLEEVE_COND_ICON_SVG") && html.includes('data-condition-icons="true"'), "Compact disc and sleeve SVG icons must replace M:/S: letters");
+
+  // 7 & 8. Record View 3 scopes (This Copy / This Pressing / Overall Record Story) + 3-scope Wantlist
+  assert.ok(html.includes('id="record-scope-copy"') && html.includes('id="record-scope-pressing"') && html.includes('id="record-scope-album"'), "Record View must clearly separate This Copy, This Pressing, and Overall Record Story");
+  assert.ok(html.includes('id="story-wantlist-scope-bar"') && html.includes('data-want-scope="') && html.includes('"wantScopeAlbum"') && html.includes('"wantScopePressing"') && html.includes('"wantScopeCopy"'), "Wantlist must support all 3 scopes (Any Pressing / This Pressing / This Copy)");
 });
