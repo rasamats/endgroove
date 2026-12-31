@@ -96,7 +96,7 @@ test("Phase 2.1: Bottom navigation collapses strictly to 3 surfaces (Scan, Activ
   assert.ok(navMatch, "Bottom nav #bottom-nav must exist");
   const navHtml = navMatch[0];
   const tabs = [...navHtml.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(tabs, ["scan", "activity", "crate"], "Top-level nav has strictly Scan, Activity, Shelf");
+  assert.deepEqual(tabs, ["crate", "scan", "activity"], "Top-level nav order is Records -> Lookup -> Activity");
   assert.ok(!navHtml.includes('data-tab="settings"'), "Settings is never a bottom tab");
   assert.ok(!navHtml.includes('data-tab="social"'), "Community is removed from bottom tabs");
   assert.ok(html.includes('id="bulk-action-bar"'), "Bulk Action Bar exists to replace bottom nav in selection mode");
