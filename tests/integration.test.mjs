@@ -3032,7 +3032,7 @@ test("Load Full Story: client handles cloud errors gracefully with browser Wikip
   assert.equal(alb.tracks[0].title, "Teardrop", "Discogs release tracklist must still merge cleanly");
 
   const storyHtml = evalInApp(`renderStoryView()`);
-  assert.ok(storyHtml.includes("Refresh Story"), "Button should transition from Load Full Story to Refresh Story");
+  assert.ok(!storyHtml.includes('id="refresh-story-btn"') && storyHtml.includes('id="refresh-album-context-btn"'), "Redundant Refresh Story button removed; top Refresh Context handles retries");
   assert.ok(storyHtml.includes('id="story-status-notice"'), "Visible status notice must explain the fallback");
   assert.ok(storyHtml.includes("Gemini quota exceeded"), "Notice must surface the underlying cloud error rather than failing silently");
 });
@@ -8076,8 +8076,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.27", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.27-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.28", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.28-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8104,7 +8104,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.27"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.28"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8223,8 +8223,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.27"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "27"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.28"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "28"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));

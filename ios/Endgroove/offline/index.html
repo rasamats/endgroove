@@ -736,7 +736,7 @@
       }
       .phone-shell > nav {
         padding-top: 0.2rem;
-        padding-bottom: calc(0.2rem + env(safe-area-inset-bottom, 0px) * 0.25);
+        padding-bottom: 0.1rem;
         padding-left: max(0.5rem, env(safe-area-inset-left));
         padding-right: max(0.5rem, env(safe-area-inset-right));
       }
@@ -982,7 +982,7 @@
       -webkit-backdrop-filter: none !important;
     }
     body.ux-hifi .phone-shell > nav.glass-bar .tab-btn {
-      padding: 12px 4px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 12px 4px 4px !important;
       border-right: 1px solid #232326;
       border-radius: 0 !important;
       font-family: var(--ux-font-display);
@@ -1096,7 +1096,7 @@
       position: absolute !important;
       left: 14px !important;
       right: 14px !important;
-      bottom: calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      bottom: 4px !important;
       border-radius: 999px !important;
       border: 1px solid rgba(255, 255, 255, 0.16) !important;
       padding: 6px 8px !important;
@@ -1139,7 +1139,7 @@
     body.ux-crate .phone-shell > nav.glass-bar {
       background: #dfcfb2 !important;
       border-top: 2px solid #4a3524 !important;
-      padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 6px 8px 4px !important;
       gap: 6px;
     }
     body.ux-crate .phone-shell > nav.glass-bar .tab-btn {
@@ -1192,7 +1192,7 @@
       background: #ffffff !important;
     }
     body.ux-swiss .phone-shell > nav.glass-bar .tab-btn {
-      padding: 12px 4px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 12px 4px 4px !important;
       border-right: 1px solid #0a0a0a;
       border-radius: 0 !important;
     }
@@ -1291,7 +1291,7 @@
       border-top: 2px solid #8a857a !important;
       box-shadow: inset 0 1px 0 rgba(255,255,255,0.85);
       gap: 6px;
-      padding: 8px 10px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 8px 10px 4px !important;
     }
     body.ux-turntable .phone-shell > nav.glass-bar .tab-btn {
       background: linear-gradient(180deg, #f3f1eb 0%, #dad6cc 100%);
@@ -1392,7 +1392,7 @@
     body.ux-flatlight .phone-shell > nav.glass-bar {
       background: #ffffff !important;
       border-top: 1px solid #ecece8 !important;
-      padding: 8px 12px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 8px 12px 4px !important;
     }
     body.ux-flatlight .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
       background: #eff6ff !important;
@@ -1426,7 +1426,7 @@
     body.ux-flatdark .phone-shell > nav.glass-bar {
       background: #141417 !important;
       border-top: 1px solid #222228 !important;
-      padding: 8px 12px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 8px 12px 4px !important;
     }
     body.ux-flatdark .phone-shell > nav.glass-bar .tab-btn.text-amber-400 {
       background: rgba(45, 212, 191, 0.14) !important;
@@ -1857,7 +1857,7 @@
     /* Bottom Hardware Switch Bank Navigation */
     body.ux-skeuo .phone-shell > nav.glass-bar {
       gap: 6px;
-      padding: 8px 10px calc(6px + env(safe-area-inset-bottom, 0px) * 0.25) !important;
+      padding: 8px 10px 4px !important;
       box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.32), 0 -6px 18px rgba(0,0,0,0.32);
     }
     body.ux-skeuo .phone-shell > nav.glass-bar .tab-btn {
@@ -2470,13 +2470,15 @@
     }
     #bottom-nav {
       padding-top: 0.2rem;
-      padding-bottom: calc(0.2rem + env(safe-area-inset-bottom, 0px) * 0.25);
-      max-height: 60px;
+      padding-bottom: 0.1rem !important;
+      margin-bottom: 0 !important;
+      max-height: 52px;
       transition: max-height 0.22s ease, opacity 0.18s ease, padding 0.22s ease, border-width 0.22s ease;
     }
     #bulk-action-bar {
-      padding-top: 0.35rem;
-      padding-bottom: calc(0.35rem + env(safe-area-inset-bottom, 0px) * 0.25);
+      padding-top: 0.3rem;
+      padding-bottom: 0.2rem !important;
+      margin-bottom: 0 !important;
     }
     #bottom-nav.eg-nav-hidden {
       height: 0 !important;
@@ -2549,7 +2551,7 @@
       body.ux-custom #app-viewport {
         padding-top: env(safe-area-inset-top) !important;
         padding-right: env(safe-area-inset-right) !important;
-        padding-bottom: env(safe-area-inset-bottom) !important;
+        padding-bottom: 0 !important;
         padding-left: 0 !important;
       }
       body .phone-shell > nav#bottom-nav,
@@ -2563,7 +2565,11 @@
         border-top: 0 !important;
         border-right: 1px solid rgba(63, 63, 70, 0.75) !important;
         border-radius: 0 !important;
-        padding: max(0.5rem, env(safe-area-inset-top)) 0.35rem max(0.5rem, env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left)) !important;
+        padding: max(0.45rem, env(safe-area-inset-top)) 0.35rem 0.45rem max(0.35rem, env(safe-area-inset-left)) !important;
+      }
+      body.theme-day .phone-shell > nav#bottom-nav,
+      body.theme-day.ux-custom .phone-shell > nav#bottom-nav {
+        border-right-color: rgba(212, 212, 216, 0.9) !important;
       }
       body .phone-shell > nav#bottom-nav .tab-btn,
       body.ux-custom .phone-shell > nav#bottom-nav .tab-btn {
@@ -2586,7 +2592,124 @@
         justify-content: center !important;
         border-top: 0 !important;
         border-right: 1px solid rgba(251, 191, 36, 0.35) !important;
-        padding: max(0.5rem, env(safe-area-inset-top)) 0.35rem max(0.5rem, env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left)) !important;
+        padding: max(0.45rem, env(safe-area-inset-top)) 0.35rem 0.45rem max(0.35rem, env(safe-area-inset-left)) !important;
+      }
+
+      /* Lookup Screen Landscape: fits 100% on screen; controls under viewfinder move to the LEFT */
+      #lookup-screen {
+        height: 100% !important;
+        max-height: 100dvh !important;
+        min-height: 0 !important;
+        display: grid !important;
+        grid-template-columns: minmax(210px, 1fr) auto !important;
+        grid-template-rows: auto auto 1fr !important;
+        column-gap: 0.85rem !important;
+        row-gap: 0.45rem !important;
+        padding: 0.5rem 0.75rem !important;
+        overflow: hidden !important;
+        align-items: start !important;
+      }
+      #lookup-top-header {
+        grid-column: 1 !important;
+        grid-row: 1 !important;
+        margin-bottom: 0 !important;
+      }
+      #scan-utility-bar {
+        grid-column: 1 !important;
+        grid-row: 2 !important;
+        margin-bottom: 0 !important;
+        flex-wrap: wrap !important;
+      }
+      #lookup-bottom-controls {
+        grid-column: 1 !important;
+        grid-row: 3 !important;
+        margin-top: auto !important;
+        padding-top: 0 !important;
+        align-self: end !important;
+        width: 100% !important;
+      }
+      #lookup-stage-wrap {
+        grid-column: 2 !important;
+        grid-row: 1 / 4 !important;
+        height: 100% !important;
+        max-height: calc(100dvh - 1rem) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        align-items: center !important;
+        overflow-y: auto !important;
+        min-width: 0 !important;
+      }
+      #lookup-stage-wrap:has(#scan-search-panel) {
+        justify-content: flex-start !important;
+        align-items: stretch !important;
+        width: min(56vw, 460px) !important;
+      }
+      #live-vf-stage {
+        height: calc(100dvh - 1.15rem) !important;
+        width: calc(100dvh - 1.15rem) !important;
+        max-width: min(48vw, calc(100dvh - 1.15rem)) !important;
+        max-height: calc(100dvh - 1.15rem) !important;
+        aspect-ratio: 1 / 1 !important;
+        margin: 0 !important;
+      }
+      #scan-sound-panel,
+      #scan-upload-panel {
+        margin-bottom: 0 !important;
+        padding: 0.85rem 1rem !important;
+        width: min(46vw, 340px) !important;
+        max-height: calc(100dvh - 1.15rem) !important;
+        overflow-y: auto !important;
+      }
+      #sound-listen-btn {
+        width: 4.75rem !important;
+        height: 4.75rem !important;
+      }
+      #identified-album-card {
+        margin-top: 0 !important;
+        margin-bottom: 0.4rem !important;
+        padding: 0.4rem 0.55rem !important;
+      }
+
+      /* Record View Landscape: 2-column split (Hero on Left, Tabs + Scrollable Content on Right) */
+      #story-view {
+        display: grid !important;
+        grid-template-columns: minmax(235px, 38%) 1fr !important;
+        height: 100% !important;
+        max-height: 100dvh !important;
+        overflow: hidden !important;
+        padding-bottom: 0 !important;
+      }
+      #record-hero-header {
+        height: 100% !important;
+        overflow-y: auto !important;
+        border-bottom: 0 !important;
+        border-right: 1px solid rgba(63, 63, 70, 0.65) !important;
+        padding: 0.5rem 0.75rem !important;
+      }
+      body.theme-day #record-hero-header {
+        border-right-color: rgba(212, 212, 216, 0.9) !important;
+      }
+      #record-hero-cover,
+      #record-hero-cover img {
+        width: 5.5rem !important;
+        height: 5.5rem !important;
+      }
+      #record-detail-pane {
+        height: 100% !important;
+        overflow-y: auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+      }
+
+      /* Records List View Landscape: 2-column card grid */
+      .eg-records-list-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 0.55rem !important;
+      }
+      .eg-records-list-grid > * {
+        margin-top: 0 !important;
       }
     }
     @media (min-width: 768px) and (min-height: 541px) {
@@ -2894,7 +3017,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.27";
+    const APP_VERSION = "0.2.28";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2942,6 +3065,11 @@
           document.body.classList.toggle("is-ipad", Boolean(isIPad));
           document.body.classList.toggle("is-landscape", Boolean(isLandscapePhone));
         }
+        if ((isIPad || isLandscapePhone) && typeof document !== "undefined") {
+          const navEl = document.getElementById("bottom-nav");
+          const onDrill = typeof state !== "undefined" && (state.activeTab === "story" || state.activeTab === "settings");
+          if (navEl && !onDrill) navEl.classList.remove("eg-nav-hidden");
+        }
         return isIPad;
       } catch (_) {
         return false;
@@ -2953,6 +3081,17 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.28",
+        date: "2027-01-01",
+        notes: [
+          "Removed redundant Refresh Story / Load Full Story button from Record View (Refresh Context already reloads story, metadata, and prices).",
+          "Eliminated leftover bottom padding below the navigation bar across iOS and PWA layouts.",
+          "Kept the left navigation rail pinned during scrolling in landscape mode.",
+          "Redesigned Lookup landscape layout to fit 100% on screen with Camera | Mic controls moved to the left of the viewfinder.",
+          "Upgraded landscape Record View to a 2-column split (album hero on left, tabs and content on right) and Records List to a 2-column grid."
+        ]
+      },
       {
         version: "0.2.27",
         date: "2027-01-01",
@@ -17566,9 +17705,9 @@
 
 
       return `
-        <div class="min-h-full flex flex-col px-5 pt-2 pb-2">
+        <div id="lookup-screen" class="min-h-full flex flex-col px-5 pt-2 pb-2">
           <!-- Top Header -->
-          <div class="flex items-center justify-between mb-3">
+          <div id="lookup-top-header" class="flex items-center justify-between mb-3">
             <div class="min-w-0">
               <h1 id="lookup-tab-heading" class="text-xl font-bold text-white tracking-tight truncate">${t("tabScan") || "Lookup"}</h1>
             </div>
@@ -17618,6 +17757,7 @@
             </button>
           </div>
 
+          <div id="lookup-stage-wrap" class="w-full">
           ${isUploadMode ? `
             <!-- Upload Photo or Audio Panel -->
             <div id="scan-upload-panel" class="mb-4 p-5 rounded-3xl bg-zinc-900/90 border border-zinc-800/90 shadow-xl flex flex-col items-center text-center space-y-4">
@@ -17947,8 +18087,9 @@
           `}
 
           ${state.showLookupTips ? renderLookupTipsPanel() : ''}
+          </div>
 
-          <div class="mt-auto pt-1">
+          <div id="lookup-bottom-controls" class="mt-auto pt-1">
             ${identifiedAlbum && !state.scanError ? `
               <!-- Identified Album Card (Bottom of First Screen — Clickable to Story) -->
               <button type="button" id="identified-album-card" data-open-identified-story="${identifiedAlbum.id}" class="mt-3 w-full flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-900/90 border border-amber-400/40 hover:border-amber-400 text-left shadow-lg active:scale-[0.99] transition cursor-pointer">
@@ -21264,19 +21405,11 @@
                 <i data-lucide="loader-2" class="w-4 h-4 text-amber-400 animate-spin shrink-0"></i>
                 <p class="text-xs font-medium text-amber-300">${t("loadingStoryBanner")}</p>
               </div>
-            ` : (album.isDiscogsImport ? `
-              <div class="flex items-center justify-end">
-                <button type="button" id="refresh-story-btn" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-amber-400 transition">
-                  <i data-lucide="sparkles" class="w-3 h-3"></i>
-                  <span>${album.storyLoaded ? t("refreshStory") : t("loadFullStory")}</span>
-                </button>
+            ` : (state.storyNoticeById && state.storyNoticeById[album.id] ? `
+              <div id="story-status-notice" class="p-3 rounded-2xl ${state.storyNoticeById[album.id].level === 'error' ? 'bg-rose-500/10 border border-rose-400/35 text-rose-300' : 'bg-amber-500/10 border border-amber-400/35 text-amber-300'} flex items-start gap-2 text-[11.5px] leading-snug">
+                <i data-lucide="${state.storyNoticeById[album.id].level === 'error' ? 'alert-circle' : 'info'}" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
+                <span>${escapeStoryText(state.storyNoticeById[album.id].text)}</span>
               </div>
-              ${state.storyNoticeById && state.storyNoticeById[album.id] ? `
-                <div id="story-status-notice" class="p-3 rounded-2xl ${state.storyNoticeById[album.id].level === 'error' ? 'bg-rose-500/10 border border-rose-400/35 text-rose-300' : 'bg-amber-500/10 border border-amber-400/35 text-amber-300'} flex items-start gap-2 text-[11.5px] leading-snug">
-                  <i data-lucide="${state.storyNoticeById[album.id].level === 'error' ? 'alert-circle' : 'info'}" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
-                  <span>${escapeStoryText(state.storyNoticeById[album.id].text)}</span>
-                </div>
-              ` : ''}
             ` : '')}
             <!-- The Liner Story -->
             <div id="story-liner-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80">
@@ -21746,7 +21879,7 @@
           ` : ''}
 
           <!-- Hero Album Header -->
-          <div class="relative px-5 pt-2 pb-5 bg-gradient-to-b from-zinc-900/90 to-[#0c0c0f] border-b border-zinc-800/60">
+          <div id="record-hero-header" class="relative px-5 pt-2 pb-5 bg-gradient-to-b from-zinc-900/90 to-[#0c0c0f] border-b border-zinc-800/60">
             <div class="eg-action-row flex flex-wrap items-center justify-between gap-2 mb-4">
               <button type="button" id="back-to-scan" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300 shrink-0">
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
@@ -21982,7 +22115,8 @@
             })()}
           </div>
 
-                    <!-- Clean Underline Scope Tab Bar: This Copy | This Pressing | Story | Creators | Tracks -->
+          <div id="record-detail-pane" class="min-w-0">
+          <!-- Clean Underline Scope Tab Bar: This Copy | This Pressing | Story | Creators | Tracks -->
           <div class="sticky top-0 z-20 px-4 bg-[#0c0c0f] border-b border-zinc-800/80">
             <div class="eg-inpage-tab-bar flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px] font-semibold">
               ${[
@@ -22003,8 +22137,9 @@
           </div>
 
           <!-- Active Section Content -->
-          <div class="px-5">
+          <div class="px-5 pb-4">
             ${sectionHtml}
+          </div>
           </div>
         </div>
       `;
@@ -23442,7 +23577,7 @@
                     <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">${g.label}</span>
                     <span class="text-[10.5px] text-zinc-400">${g.items.length} ${g.items.length === 1 ? 'record' : 'records'}</span>
                   </div>
-                  <div class="space-y-2.5">
+                  <div class="eg-records-list-grid space-y-2.5">
                     ${g.items.map(album => renderShelfAlbumCard(album, renderCtx)).join('')}
                   </div>
                 </div>
@@ -23451,7 +23586,7 @@
           `;
         }
         return `
-          <div class="space-y-3">
+          <div class="eg-records-list-grid space-y-3">
             ${savedAlbums.map(album => renderShelfAlbumCard(album, renderCtx)).join('')}
           </div>
         `;
@@ -28832,12 +28967,7 @@
         });
       });
 
-      const refreshStoryBtn = document.getElementById("refresh-story-btn");
-      if (refreshStoryBtn) {
-        refreshStoryBtn.addEventListener("click", () => {
-          loadFullStoryForAlbum(state.selectedAlbumId, true);
-        });
-      }
+
 
       document.querySelectorAll(".share-crate-btn").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -34031,13 +34161,20 @@
         handleHorizontalTabSwipe(dx, dy);
       }, { passive: true });
 
-      // Auto-hide bottom nav on scroll down, reveal on scroll up or near top
+      // Auto-hide bottom nav on scroll down in portrait only (never hide left rail in landscape/iPad)
       let lastScrollY = 0;
       vp.addEventListener("scroll", () => {
         const nav = document.getElementById("bottom-nav");
         if (!nav) return;
         if (state.activeTab === "story" || state.activeTab === "settings") {
           nav.classList.add("eg-nav-hidden");
+          return;
+        }
+        const isSideRail = Boolean(
+          document.body && (document.body.classList.contains("is-landscape") || document.body.classList.contains("is-ipad"))
+        ) || (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(orientation: landscape)").matches);
+        if (isSideRail) {
+          nav.classList.remove("eg-nav-hidden");
           return;
         }
         const curY = Math.max(0, Number(vp.scrollTop) || 0);

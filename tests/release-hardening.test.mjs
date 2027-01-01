@@ -726,6 +726,35 @@ test("Hardening 18 (v0.2.26): Camera | Mic toggle, unified Settings gear icon, S
   assert.ok(html.includes("async function hydrateFriendShelfScope(friendId)"), "Friend shelf scope must hydrate live cloud profile records");
 
   // 5. Compact bottom spacing & safe-area cap
-  assert.ok(html.includes("padding-bottom: calc(0.2rem + env(safe-area-inset-bottom, 0px) * 0.25);"), "Bottom nav safe-area padding must be capped");
+  assert.ok(html.includes("padding-bottom: 0.1rem !important;"), "Bottom nav must have zero extra bottom safe-area padding");
   assert.ok(!crateSlice.includes("pb-8"), "Shelf view must not have oversized pb-8 bottom padding");
+});
+
+
+// -----------------------------------------------------------------------------
+// Hardening 19 (v0.2.28): Remove Refresh Story button, zero nav bottom padding,
+// persistent landscape left rail on scroll, Lookup landscape left controls &
+// full-fit viewfinder, Record View 2-col split & Records 2-col grid in landscape
+// -----------------------------------------------------------------------------
+test("Hardening 19 (v0.2.28): Refresh Story removed, zero nav bottom padding, persistent landscape rail & full landscape audit", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+  // 1. Redundant Refresh Story button removed completely
+  assert.ok(!html.includes('id="refresh-story-btn"'), "Refresh Story button must be removed");
+
+  // 2. Zero bottom safe-area padding below navigation bar
+  assert.ok(html.includes("#bottom-nav {") && html.includes("padding-bottom: 0.1rem !important;"), "Bottom nav must have minimal bottom padding without safe-area dead space");
+  assert.ok(!html.includes("env(safe-area-inset-bottom, 0px) * 0.25"), "No leftover safe-area-inset-bottom multiplier on nav bars");
+
+  // 3. Landscape navigation rail never auto-hides during scrolling
+  assert.ok(html.includes("const isSideRail = Boolean(") && html.includes("if (isSideRail) {"), "Scroll listener must keep side rail visible in landscape/iPad mode");
+
+  // 4. Lookup landscape fits on screen & moves bottom controls to left of viewfinder
+  assert.ok(html.includes('id="lookup-screen"') && html.includes('id="lookup-bottom-controls"') && html.includes('id="lookup-stage-wrap"'), "Lookup screen must expose landscape grid containers");
+  assert.ok(html.includes("grid-template-columns: minmax(210px, 1fr) auto !important;") && html.includes("height: calc(100dvh - 1.15rem) !important;"), "Lookup landscape must place controls on left and fit viewfinder to viewport height");
+
+  // 5. Record View 2-column split and Records List 2-column grid in landscape
+  assert.ok(html.includes('id="record-hero-header"') && html.includes('id="record-detail-pane"'), "Record View must expose 2-column landscape containers");
+  assert.ok(html.includes("grid-template-columns: minmax(235px, 38%) 1fr !important;"), "Record View must split hero left and content right in landscape");
+  assert.ok(html.includes(".eg-records-list-grid") && html.includes("grid-template-columns: repeat(2, minmax(0, 1fr)) !important;"), "Records list view must use 2-column grid in landscape");
 });
