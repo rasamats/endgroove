@@ -5914,7 +5914,7 @@ test("80. Scan tab exposes Sound recognition mode and identify.mjs recognizes au
     render();
   `);
   const scanHtml = evalInApp(`document.getElementById("app-viewport").innerHTML`);
-  assert.ok(scanHtml.includes('data-thumb-scan-mode="sound"') && scanHtml.includes('<span>Listen</span>') && !scanHtml.includes('<span>Sound</span>'), "Thumb-level Scan toggle includes Listen mode button");
+  assert.ok(scanHtml.includes('data-thumb-scan-mode="sound"') && scanHtml.includes('<span>Mic</span>') && !scanHtml.includes('<span>Sound</span>'), "Thumb-level Scan toggle includes Mic mode button");
   assert.ok(scanHtml.includes('id="scan-sound-panel"'), "Renders Shazam-style sound recognition panel");
   assert.ok(scanHtml.includes('id="sound-listen-btn"'), "Renders microphone Listen button");
   assert.ok(!scanHtml.includes('id="sound-file-input"'), "Sound panel must not render a separate upload option");
@@ -6208,8 +6208,8 @@ test("86. Lookup and Scan icons are swapped, Network has Invite button, and Feed
     "Lookup bottom nav tab must use scan-search icon"
   );
   assert.ok(
-    /id="scan-thumb-mode-toggle"[\s\S]*?data-lucide="camera"[\s\S]*?<span>Camera<\/span>[\s\S]*?data-lucide="audio-lines"[\s\S]*?<span>Listen<\/span>/.test(INDEX_HTML),
-    "Thumb-level primary mode toggle must use camera and audio-lines icons for Camera | Listen"
+    /id="scan-thumb-mode-toggle"[\s\S]*?data-lucide="camera"[\s\S]*?<span>Camera<\/span>[\s\S]*?data-lucide="mic"[\s\S]*?<span>Mic<\/span>/.test(INDEX_HTML),
+    "Thumb-level primary mode toggle must use camera and mic icons for Camera | Mic"
   );
 
   // 2. Network header includes Invite button and owned posts expose Edit/Delete controls
@@ -8076,8 +8076,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.25", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.25-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.26", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.26-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8104,7 +8104,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.25"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.26"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8223,8 +8223,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.25"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "25"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.26"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "26"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));

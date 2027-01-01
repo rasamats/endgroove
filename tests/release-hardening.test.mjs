@@ -694,3 +694,35 @@ test("Hardening 17 (v0.2.25): Amazon per-card vinyl matching, Turntable Lab Shop
     "Landscape mode must place nav on left rail and Carousel metadata on right panel"
   );
 });
+
+// -----------------------------------------------------------------------------
+// Hardening 18 (v0.2.26): Camera | Mic toggle, unified Settings gear icon,
+// Shelf/Wantlist labels without "My", friend shelf isolation & bottom spacing
+// -----------------------------------------------------------------------------
+test("Hardening 18 (v0.2.26): Camera | Mic toggle, unified Settings gear icon, Shelf/Wantlist labels, friend shelf isolation & compact bottom spacing", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+  // 1. Camera | Mic toggle uses camera + mic icons and labels
+  assert.match(html, /id="scan-thumb-mode-toggle"[\s\S]*?data-lucide="camera"[\s\S]*?<span>Camera<\/span>[\s\S]*?data-lucide="mic"[\s\S]*?<span>Mic<\/span>/);
+
+  // 2. Settings icon in renderUnifiedListToolbar uses gear ("settings"), not sliders-horizontal
+  const toolbarIdx = html.indexOf("function renderUnifiedListToolbar(");
+  const toolbarSlice = html.slice(toolbarIdx, toolbarIdx + 6000);
+  assert.ok(toolbarSlice.includes('id="open-settings-modal-btn"') && toolbarSlice.includes('data-lucide="settings"'), "Unified toolbar Settings button must use settings gear icon");
+  assert.ok(!toolbarSlice.includes('data-lucide="sliders-horizontal"'), "Unified toolbar Settings button must not use sliders-horizontal");
+
+  // 3. No "My " prefix on Shelf / Wantlist switcher labels in English
+  assert.ok(html.includes('"myShelfCollection": "Shelf"'));
+  assert.ok(html.includes('"myWantlist": "Wantlist"'));
+  assert.ok(html.includes('"backToMyShelf": "Back to Shelf"'));
+
+  // 4. Friend shelf returns early without falling through to own shelf/wantlist
+  const crateFnIdx = html.indexOf("function renderCrateView()");
+  const crateSlice = html.slice(crateFnIdx, crateFnIdx + 7000);
+  assert.ok(crateSlice.includes("const isFriendScope =") && crateSlice.includes("if (isFriendScope) {"), "Friend shelf must return early so own shelf never renders below it");
+  assert.ok(html.includes("async function hydrateFriendShelfScope(friendId)"), "Friend shelf scope must hydrate live cloud profile records");
+
+  // 5. Compact bottom spacing & safe-area cap
+  assert.ok(html.includes("padding-bottom: calc(0.2rem + env(safe-area-inset-bottom, 0px) * 0.25);"), "Bottom nav safe-area padding must be capped");
+  assert.ok(!crateSlice.includes("pb-8"), "Shelf view must not have oversized pb-8 bottom padding");
+});
