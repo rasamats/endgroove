@@ -624,3 +624,18 @@ test("Hardening 15 (v0.2.23): Context-aware This Copy (4 modes), Record View UX 
   assert.ok(html.includes('id="shelf-initial-sync-state"'), "Shelf must render calm syncing state instead of empty-shelf box while hydrating from cloud");
   assert.ok(html.includes("const maybeOpenFirstRunOnboarding = () => {"), "First-run onboarding must wait for native auth restoration & skip when signed in or syncing");
 });
+
+
+// ---------------------------------------------------------------------------
+// Hardening 16 (v0.2.24): Unified Profile & Shelf Visibility control (removes
+// duplicate Public Profile switch) and unified AI Provider & API Key card
+// ---------------------------------------------------------------------------
+test("Hardening 16 (v0.2.24): Settings unifies Profile & Shelf Visibility and clarifies single AI Provider & API Key card", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes("Profile &amp; Shelf Visibility"), "Settings must show unified Profile & Shelf Visibility control");
+  assert.ok(!html.includes('id="toggle-profile-public-btn"'), "Duplicate Public Profile toggle must be removed from Settings");
+  assert.ok(html.includes("Direct share links and record transfers still work."), "Private visibility must clarify that direct links & transfers still work");
+  assert.ok(html.includes("AI Provider &amp; API Key"), "AI key card must use unified AI Provider & API Key title");
+  assert.ok(html.includes("Apply to Lookup, Story &amp; Surface Grading"), "AI key card must clarify one key powers Lookup, Story & Surface Grading");
+  assert.ok(html.includes('"settingsTabAppearance": "Interface"'), "Settings Appearance tab must be renamed to Interface");
+});

@@ -2853,7 +2853,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.23";
+    const APP_VERSION = "0.2.24";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2912,6 +2912,15 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.24",
+        date: "2027-01-01",
+        notes: [
+          "Merged duplicate Public Profile toggle and Shelf Visibility dropdown in Settings into one unified Profile & Shelf Visibility control (Private / Friends Only / Public Link), while keeping direct share links and transfers working on Private.",
+          "Clarified Settings AI Provider & API Key card so one key cleanly powers Cover & Label Lookup, Liner Notes (Story), Visual Surface Grading, and Record Chat (with Sound recognition handled automatically).",
+          "Renamed Settings \"Appearance\" tab to \"Interface\" across all 8 languages."
+        ]
+      },
       {
         version: "0.2.23",
         date: "2027-01-01",
@@ -4490,14 +4499,14 @@
 
     // Phase 2-4 & Settings Modal complete localization across all 8 bundled languages
     // v0.2.18: 5-tab Settings labels & dropdown prompts across all 8 bundled languages
-    Object.assign(I18N.en, {"settingsTabAccounts": "Accounts", "settingsTabAppearance": "Appearance", "settingsTabRecords": "Records", "settingsTabDefaults": "Defaults", "settingsTabAbout": "About", "backLabel": "Back", "storesDropdownPrompt": "Select a store to toggle…", "themeSectionTitle": "Theme", "fontSizeTitle": "Font Size", "discogsSyncTitle": "Discogs Sync", "onlineStoresTitle": "Online Vinyl Stores"});
-    Object.assign(I18N.ru, {"settingsTabAccounts": "Аккаунты", "settingsTabAppearance": "Внешний вид", "settingsTabRecords": "Пластинки", "settingsTabDefaults": "По умолчанию", "settingsTabAbout": "О приложении", "backLabel": "Назад", "storesDropdownPrompt": "Выберите магазин…", "themeSectionTitle": "Тема", "fontSizeTitle": "Размер шрифта", "discogsSyncTitle": "Синхронизация Discogs", "onlineStoresTitle": "Онлайн-магазины винила"});
-    Object.assign(I18N.es, {"settingsTabAccounts": "Cuentas", "settingsTabAppearance": "Apariencia", "settingsTabRecords": "Discos", "settingsTabDefaults": "Predeterminados", "settingsTabAbout": "Acerca de", "backLabel": "Atrás", "storesDropdownPrompt": "Selecciona una tienda…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamaño de fuente", "discogsSyncTitle": "Sincronización Discogs", "onlineStoresTitle": "Tiendas online de vinilo"});
-    Object.assign(I18N.fr, {"settingsTabAccounts": "Comptes", "settingsTabAppearance": "Apparence", "settingsTabRecords": "Disques", "settingsTabDefaults": "Par défaut", "settingsTabAbout": "À propos", "backLabel": "Retour", "storesDropdownPrompt": "Choisir un magasin…", "themeSectionTitle": "Thème", "fontSizeTitle": "Taille de police", "discogsSyncTitle": "Sync Discogs", "onlineStoresTitle": "Boutiques vinyles en ligne"});
-    Object.assign(I18N.de, {"settingsTabAccounts": "Konten", "settingsTabAppearance": "Darstellung", "settingsTabRecords": "Platten", "settingsTabDefaults": "Standard", "settingsTabAbout": "Über", "backLabel": "Zurück", "storesDropdownPrompt": "Shop auswählen…", "themeSectionTitle": "Design", "fontSizeTitle": "Schriftgröße", "discogsSyncTitle": "Discogs-Sync", "onlineStoresTitle": "Online-Plattenläden"});
-    Object.assign(I18N.it, {"settingsTabAccounts": "Account", "settingsTabAppearance": "Aspetto", "settingsTabRecords": "Dischi", "settingsTabDefaults": "Predefiniti", "settingsTabAbout": "Info", "backLabel": "Indietro", "storesDropdownPrompt": "Seleziona un negozio…", "themeSectionTitle": "Tema", "fontSizeTitle": "Dimensione carattere", "discogsSyncTitle": "Sincronizzazione Discogs", "onlineStoresTitle": "Negozi vinili online"});
-    Object.assign(I18N.pt, {"settingsTabAccounts": "Contas", "settingsTabAppearance": "Aparência", "settingsTabRecords": "Discos", "settingsTabDefaults": "Padrões", "settingsTabAbout": "Sobre", "backLabel": "Voltar", "storesDropdownPrompt": "Selecionar loja…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamanho da fonte", "discogsSyncTitle": "Sincronização Discogs", "onlineStoresTitle": "Lojas online de vinil"});
-    Object.assign(I18N.ja, {"settingsTabAccounts": "アカウント", "settingsTabAppearance": "外観", "settingsTabRecords": "レコード", "settingsTabDefaults": "デフォルト", "settingsTabAbout": "情報", "backLabel": "戻る", "storesDropdownPrompt": "ストアを選択…", "themeSectionTitle": "テーマ", "fontSizeTitle": "文字サイズ", "discogsSyncTitle": "Discogs同期", "onlineStoresTitle": "オンラインレコードストア"});
+    Object.assign(I18N.en, {"settingsTabAccounts": "Accounts", "settingsTabAppearance": "Interface", "settingsTabRecords": "Records", "settingsTabDefaults": "Defaults", "settingsTabAbout": "About", "backLabel": "Back", "storesDropdownPrompt": "Select a store to toggle…", "themeSectionTitle": "Theme", "fontSizeTitle": "Font Size", "discogsSyncTitle": "Discogs Sync", "onlineStoresTitle": "Online Vinyl Stores"});
+    Object.assign(I18N.ru, {"settingsTabAccounts": "Аккаунты", "settingsTabAppearance": "Интерфейс", "settingsTabRecords": "Пластинки", "settingsTabDefaults": "По умолчанию", "settingsTabAbout": "О приложении", "backLabel": "Назад", "storesDropdownPrompt": "Выберите магазин…", "themeSectionTitle": "Тема", "fontSizeTitle": "Размер шрифта", "discogsSyncTitle": "Синхронизация Discogs", "onlineStoresTitle": "Онлайн-магазины винила"});
+    Object.assign(I18N.es, {"settingsTabAccounts": "Cuentas", "settingsTabAppearance": "Interfaz", "settingsTabRecords": "Discos", "settingsTabDefaults": "Predeterminados", "settingsTabAbout": "Acerca de", "backLabel": "Atrás", "storesDropdownPrompt": "Selecciona una tienda…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamaño de fuente", "discogsSyncTitle": "Sincronización Discogs", "onlineStoresTitle": "Tiendas online de vinilo"});
+    Object.assign(I18N.fr, {"settingsTabAccounts": "Comptes", "settingsTabAppearance": "Interface", "settingsTabRecords": "Disques", "settingsTabDefaults": "Par défaut", "settingsTabAbout": "À propos", "backLabel": "Retour", "storesDropdownPrompt": "Choisir un magasin…", "themeSectionTitle": "Thème", "fontSizeTitle": "Taille de police", "discogsSyncTitle": "Sync Discogs", "onlineStoresTitle": "Boutiques vinyles en ligne"});
+    Object.assign(I18N.de, {"settingsTabAccounts": "Konten", "settingsTabAppearance": "Oberfläche", "settingsTabRecords": "Platten", "settingsTabDefaults": "Standard", "settingsTabAbout": "Über", "backLabel": "Zurück", "storesDropdownPrompt": "Shop auswählen…", "themeSectionTitle": "Design", "fontSizeTitle": "Schriftgröße", "discogsSyncTitle": "Discogs-Sync", "onlineStoresTitle": "Online-Plattenläden"});
+    Object.assign(I18N.it, {"settingsTabAccounts": "Account", "settingsTabAppearance": "Interfaccia", "settingsTabRecords": "Dischi", "settingsTabDefaults": "Predefiniti", "settingsTabAbout": "Info", "backLabel": "Indietro", "storesDropdownPrompt": "Seleziona un negozio…", "themeSectionTitle": "Tema", "fontSizeTitle": "Dimensione carattere", "discogsSyncTitle": "Sincronizzazione Discogs", "onlineStoresTitle": "Negozi vinili online"});
+    Object.assign(I18N.pt, {"settingsTabAccounts": "Contas", "settingsTabAppearance": "Interface", "settingsTabRecords": "Discos", "settingsTabDefaults": "Padrões", "settingsTabAbout": "Sobre", "backLabel": "Voltar", "storesDropdownPrompt": "Selecionar loja…", "themeSectionTitle": "Tema", "fontSizeTitle": "Tamanho da fonte", "discogsSyncTitle": "Sincronização Discogs", "onlineStoresTitle": "Lojas online de vinil"});
+    Object.assign(I18N.ja, {"settingsTabAccounts": "アカウント", "settingsTabAppearance": "インターフェース", "settingsTabRecords": "レコード", "settingsTabDefaults": "デフォルト", "settingsTabAbout": "情報", "backLabel": "戻る", "storesDropdownPrompt": "ストアを選択…", "themeSectionTitle": "テーマ", "fontSizeTitle": "文字サイズ", "discogsSyncTitle": "Discogs同期", "onlineStoresTitle": "オンラインレコードストア"});
     Object.assign(I18N.en, {"tabActivity": "Activity", "tabHolding": "Holding", "tabHistory": "History", "bulkTag": "Tag", "bulkMove": "Move", "bulkTransfer": "Transfer", "bulkDelete": "Delete", "doneBtn": "Done", "cancelBtn": "Cancel", "selectedCount": "Selected", "clearAllBtn": "Clear All", "selectAllBtn": "Select All", "selectRecords": "Select Records", "secAccount": "1. Account & Sharing", "secDiscogs": "2. Discogs", "secDefaults": "3. In-Store & Defaults", "secData": "4. Data & Storage", "guestLocal": "Guest (Local Only)", "signIn": "Sign In", "signOut": "Sign Out", "shelfVisibility": "Shelf Visibility", "visPrivate": "Private", "visFriends": "Friends", "visLink": "Link", "copyShelfLink": "Copy Shelf Link", "friendsLabel": "Friends", "alertsLabel": "Alerts", "confirmShort": "Confirm?", "removeBtn": "Remove", "pendingLabel": "pending", "connectedLabel": "Connected", "notConnected": "Not connected", "disconnectBtn": "Disconnect", "syncNow": "Sync Now", "syncingLabel": "Syncing…", "fullReconcile": "Full Reconcile", "mirrorTransfers": "Mirror transfers to Discogs", "startScreenLabel": "Start Screen", "currencyLabel": "Currency", "defaultFolderId": "Default Discogs Folder ID", "exportCsv": "Export CSV", "exportJson": "Export JSON", "clearOfflineCache": "Clear Offline Cache", "advancedBtn": "Advanced", "estTotal": "Est. Total", "addStore": "Add Store", "notHoldingTitle": "Not holding any records", "putBack": "Put Back", "checkoutLabel": "Checkout", "noHistoryTitle": "No lookup history yet", "recentLookupsSub": "Recent lookups & decisions", "clearHistory": "Clear History", "confirmClearAll": "Confirm Clear All?", "actPass": "Pass", "actHold": "Hold", "actWant": "Want", "actBought": "Bought", "decBought": "Bought", "decWant": "Want", "decPassed": "Passed", "decHeld": "Held", "decViewed": "Viewed"});
     Object.assign(I18N.ru, {"tabScan": "Поиск", "tabCrate": "Пластинки", "tabActivity": "Активность", "tabHolding": "В руках", "tabHistory": "История", "bulkTag": "Тег", "bulkMove": "Переместить", "bulkTransfer": "Передать", "bulkDelete": "Удалить", "doneBtn": "Готово", "cancelBtn": "Отмена", "selectedCount": "Выбрано", "clearAllBtn": "Снять всё", "selectAllBtn": "Выбрать все", "selectRecords": "Выбрать пластинки", "secAccount": "1. Аккаунт и доступ", "secDiscogs": "2. Discogs", "secDefaults": "3. Магазин и настройки", "secData": "4. Данные и хранилище", "guestLocal": "Гость (локально)", "signIn": "Войти", "signOut": "Выйти", "shelfVisibility": "Видимость полки", "visPrivate": "Приватная", "visFriends": "Друзья", "visLink": "По ссылке", "copyShelfLink": "Ссылка на полку", "friendsLabel": "Друзья", "alertsLabel": "Уведомления", "confirmShort": "Точно?", "removeBtn": "Удалить", "pendingLabel": "в очереди", "connectedLabel": "Подключено", "notConnected": "Не подключено", "disconnectBtn": "Отключить", "syncNow": "Синхронизировать", "syncingLabel": "Синхронизация…", "fullReconcile": "Полная сверка", "mirrorTransfers": "Отражать передачи в Discogs", "startScreenLabel": "Стартовый экран", "currencyLabel": "Валюта", "defaultFolderId": "ID папки Discogs", "exportCsv": "Экспорт CSV", "exportJson": "Экспорт JSON", "clearOfflineCache": "Очистить кэш", "advancedBtn": "Расширенные", "estTotal": "Итого", "addStore": "Выбрать магазин", "notHoldingTitle": "Пока нет пластинок в руках", "putBack": "Убрать", "checkoutLabel": "Купить", "noHistoryTitle": "История поиска пуста", "recentLookupsSub": "Недавние поиски и решения", "clearHistory": "Очистить историю", "confirmClearAll": "Очистить всё?", "actPass": "Мимо", "actHold": "В руки", "actWant": "Хочу", "actBought": "Купил", "decBought": "Куплено", "decWant": "Хочу", "decPassed": "Пропущено", "decHeld": "В руках", "decViewed": "Просмотр"});
     Object.assign(I18N.es, {"tabScan": "Buscar", "tabCrate": "Discos", "tabActivity": "Actividad", "tabHolding": "En mano", "tabHistory": "Historial", "bulkTag": "Etiqueta", "bulkMove": "Mover", "bulkTransfer": "Transferir", "bulkDelete": "Eliminar", "doneBtn": "Listo", "cancelBtn": "Cancelar", "selectedCount": "Seleccionados", "clearAllBtn": "Desmarcar", "selectAllBtn": "Seleccionar todo", "selectRecords": "Seleccionar discos", "secAccount": "1. Cuenta y compartir", "secDiscogs": "2. Discogs", "secDefaults": "3. Tienda y ajustes", "secData": "4. Datos y almacenamiento", "guestLocal": "Invitado (solo local)", "signIn": "Iniciar sesión", "signOut": "Cerrar sesión", "shelfVisibility": "Visibilidad", "visPrivate": "Privado", "visFriends": "Amigos", "visLink": "Enlace", "copyShelfLink": "Copiar enlace", "friendsLabel": "Amigos", "alertsLabel": "Alertas", "confirmShort": "¿Confirmar?", "removeBtn": "Quitar", "pendingLabel": "pendientes", "connectedLabel": "Conectado", "notConnected": "No conectado", "disconnectBtn": "Desconectar", "syncNow": "Sincronizar", "syncingLabel": "Sincronizando…", "fullReconcile": "Conciliar todo", "mirrorTransfers": "Reflejar transferencias en Discogs", "startScreenLabel": "Pantalla inicial", "currencyLabel": "Moneda", "defaultFolderId": "ID de carpeta Discogs", "exportCsv": "Exportar CSV", "exportJson": "Exportar JSON", "clearOfflineCache": "Borrar caché", "advancedBtn": "Avanzado", "estTotal": "Total est.", "addStore": "Añadir tienda", "notHoldingTitle": "No tienes discos en mano", "putBack": "Devolver", "checkoutLabel": "Comprar", "noHistoryTitle": "Sin historial aún", "recentLookupsSub": "Búsquedas y decisiones recientes", "clearHistory": "Borrar historial", "confirmClearAll": "¿Borrar todo?", "actPass": "Pasar", "actHold": "Guardar", "actWant": "Quiero", "actBought": "Comprado", "decBought": "Comprado", "decWant": "Quiero", "decPassed": "Pasado", "decHeld": "En mano", "decViewed": "Visto"});
@@ -15562,8 +15571,12 @@
 
     function setProfilePublic(isPublic) {
       state.profilePublic = Boolean(isPublic);
+      state.profileVisibility = state.profilePublic
+        ? (state.profileVisibility && state.profileVisibility !== "private" ? state.profileVisibility : "link")
+        : "private";
+      if (typeof saveSettingsModalPrefs === "function") saveSettingsModalPrefs();
       persistCrate();
-      showToast(state.profilePublic ? "Profile is now public" : "Profile set to private");
+      showToast(state.profilePublic ? "Profile & shelf are now visible" : "Profile & shelf set to private");
       render();
       return state.profilePublic;
     }
@@ -17228,14 +17241,14 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
-              <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">AI Chat Agent</span>
+              <span class="text-xs font-semibold uppercase tracking-wider text-zinc-300">AI Provider &amp; API Key</span>
             </div>
             <span class="text-[10px] font-medium text-emerald-300">${isNativeIOSApp() ? 'iOS Keychain' : 'Stored locally'}</span>
           </div>
           <p class="text-[11px] text-zinc-400 leading-snug">
             ${isNativeIOSApp()
-              ? 'On iOS, AI scans, stories, and Record Chat use your own API key (stored securely in iOS Keychain). Free Wikipedia stories and Discogs search work without a key.'
-              : 'Connect your own AI provider and API key for Record Chat on the Lookup screen. Keys stay on this device only (browsers cannot reuse logged-in web app sessions).'}
+              ? 'One key powers Cover &amp; Label Lookup, Liner Notes (Story), Visual Surface Grading, and Record Chat (saved in iOS Keychain). Sound recognition uses Shazam/AudD automatically — no extra key needed.'
+              : 'One key powers Cover &amp; Label Lookup, Liner Notes (Story), Visual Surface Grading, and Record Chat. Sound recognition uses Shazam/AudD automatically — no extra key needed.'}
           </p>
           <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
             ${Object.values(AI_CHAT_PROVIDERS).map(p => `
@@ -17276,7 +17289,7 @@
           <div class="space-y-1.5 pt-0.5">
             <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
               <input id="settings-chat-lookup-toggle" type="checkbox" ${state.chatUseForLookup !== false ? 'checked' : ''} class="rounded border-zinc-700 bg-zinc-950 text-amber-400 focus:ring-amber-400" />
-              <span>Use my AI key for Lookup &amp; Story</span>
+              <span>Apply to Lookup, Story &amp; Surface Grading</span>
             </label>
             <div class="flex items-center justify-between gap-2">
               <label class="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
@@ -25232,7 +25245,7 @@
 
       const settingsTabs = [
         { id: "accounts", label: t("settingsTabAccounts") || "Accounts" },
-        { id: "appearance", label: t("settingsTabAppearance") || "Appearance" },
+        { id: "appearance", label: t("settingsTabAppearance") || "Interface" },
         { id: "records", label: t("settingsTabRecords") || "Records" },
         { id: "defaults", label: t("settingsTabDefaults") || "Defaults" },
         { id: "about", label: t("settingsTabAbout") || "About" }
@@ -25297,51 +25310,46 @@
                 </div>
               ` : ''}
 
-              <div class="pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-semibold text-white">Public Profile</span>
-                    <span id="profile-visibility-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${state.profilePublic ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400 border border-zinc-700'}">${state.profilePublic ? 'Public' : 'Private'}</span>
-                  </div>
-                  <p class="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                    ${state.profilePublic
-                      ? 'Anyone with your profile link can view your shelf, crates & vinyl ratings.'
-                      : 'Only visible on your own signed-in devices.'}
-                  </p>
-                </div>
-                <button type="button" id="toggle-profile-public-btn" role="switch" aria-checked="${state.profilePublic ? 'true' : 'false'}" aria-label="Make profile public" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${state.profilePublic ? 'bg-emerald-600/90' : 'bg-zinc-700'}">
-                  <span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${state.profilePublic ? 'translate-x-6' : 'translate-x-1'}"></span>
-                </button>
-              </div>
-
-              ${state.profilePublic ? `
-                <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2">
-                  ${state.username ? `
-                    <div class="min-w-0 flex-1">
-                      <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Shareable Profile URL</p>
-                      <p id="public-profile-url-text" class="text-[11px] font-mono text-amber-300 truncate mt-0.5">${getPublicProfileUrl()}</p>
-                    </div>
-                    <button type="button" id="copy-public-profile-btn" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
-                      <i data-lucide="copy" class="w-3 h-3"></i>
-                      <span>Copy</span>
-                    </button>
-                  ` : `
-                    <p class="text-[11px] text-zinc-400">Sign in with Apple, Google, Facebook, or Email to activate your shareable public profile link.</p>
-                  `}
-                </div>
-              ` : ''}
             </div>
 
-          <!-- Shelf Visibility & Connected Friends -->
+          <!-- Unified Profile & Shelf Visibility + Connected Friends -->
           <div id="settings-sharing-card" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2.5">
-            <div class="flex items-center justify-between text-xs text-zinc-300">
-              <span class="font-medium">${t("shelfVisibility")}</span>
-              <select id="sm-visibility-select" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
+            <div class="flex items-center justify-between gap-2 text-xs text-zinc-300">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-white">Profile &amp; Shelf Visibility</span>
+                  <span id="profile-visibility-badge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${visibility === 'private' ? 'bg-zinc-800 text-zinc-400 border border-zinc-700' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}">${visibility === 'private' ? 'Private' : (visibility === 'friends' ? 'Friends' : 'Public')}</span>
+                </div>
+                <p class="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  ${visibility === 'private'
+                    ? 'Only visible to you. Direct share links and record transfers still work.'
+                    : (visibility === 'friends'
+                        ? 'Connected friends can browse your shelf & crates. Direct transfers always work.'
+                        : 'Anyone with your link can view your profile, shelf & crates.')}
+                </p>
+              </div>
+              <select id="sm-visibility-select" aria-label="Profile and shelf visibility" class="shrink-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="private" ${visibility === "private" ? "selected" : ""}>${t("visPrivate")}</option>
                 <option value="friends" ${visibility === "friends" ? "selected" : ""}>${t("visFriends")}</option>
                 <option value="link" ${visibility === "link" ? "selected" : ""}>${t("visLink")}</option>
               </select>
             </div>
+            ${visibility !== "private" ? `
+              <div class="p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2">
+                ${state.username ? `
+                  <div class="min-w-0 flex-1">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Shareable Shelf URL</p>
+                    <p id="public-profile-url-text" class="text-[11px] font-mono text-amber-300 truncate mt-0.5">${getPublicProfileUrl()}</p>
+                  </div>
+                  <button type="button" id="copy-public-profile-btn" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                    <i data-lucide="copy" class="w-3 h-3"></i>
+                    <span>Copy</span>
+                  </button>
+                ` : `
+                  <p class="text-[11px] text-zinc-400">Sign in to activate your shareable profile &amp; shelf link.</p>
+                `}
+              </div>
+            ` : ''}
             <div class="flex items-center gap-2">
               <button type="button" id="sm-copy-shelf-link" ${visibility === "private" ? 'aria-disabled="true"' : ""} class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold ${visibility === "private" ? "text-zinc-500 opacity-60" : "text-zinc-200"}">${t("copyShelfLink")}</button>
               <button type="button" id="sm-manage-friends" class="flex-1 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${t("friendsLabel")} (${connectedFriends.length})</button>

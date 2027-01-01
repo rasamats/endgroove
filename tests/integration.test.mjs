@@ -1129,15 +1129,15 @@ test("Settings allows users to toggle Public Profile on/off, persists state, and
   // Default is private
   assert.equal(evalInApp(`state.profilePublic`), false, "Profiles must default to private");
   const privateSettings = evalInApp(`renderSettingsView()`);
-  assert.ok(privateSettings.includes('id="toggle-profile-public-btn"'), "Settings must render Public Profile switch");
-  assert.ok(privateSettings.includes('aria-checked="false"'), "Public Profile switch starts off");
+  assert.ok(privateSettings.includes('id="sm-visibility-select"'), "Settings must render unified Profile & Shelf Visibility selector");
+  assert.ok(!privateSettings.includes('id="toggle-profile-public-btn"'), "Duplicate Public Profile toggle must be removed");
   assert.ok(!privateSettings.includes('id="copy-public-profile-btn"'), "Shareable URL stays hidden while private");
 
   // Sign in with a username and make profile public
   evalInApp(`state.username = "vinyl_fan"; setProfilePublic(true);`);
   assert.equal(evalInApp(`state.profilePublic`), true);
   const publicSettings = evalInApp(`renderSettingsView()`);
-  assert.ok(publicSettings.includes('aria-checked="true"'), "Public Profile switch reflects public state");
+  assert.ok(publicSettings.includes('value="link" selected'), "Unified Visibility selector reflects public state");
   assert.ok(publicSettings.includes("?profile=vinyl_fan"), "Public settings must show shareable ?profile= URL");
   assert.ok(publicSettings.includes('id="copy-public-profile-btn"'), "Public settings must include Copy button");
 
@@ -8076,8 +8076,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.23", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.23-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.24", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.24-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8104,7 +8104,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.23"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.24"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8223,8 +8223,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.23"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "23"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.24"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "24"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
