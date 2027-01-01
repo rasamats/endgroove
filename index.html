@@ -641,11 +641,11 @@
         inset: 0;
         z-index: 90;
         display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 0.45rem;
+        flex-direction: row;
+        align-items: stretch;
+        gap: 0.75rem;
         margin: 0 !important;
-        padding: 0.45rem max(0.75rem, env(safe-area-inset-right)) max(0.45rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+        padding: max(0.45rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.45rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
         background: #09090b;
       }
       body.theme-day #shelf-crate-flow,
@@ -683,8 +683,14 @@
       }
       #shelf-crate-caption,
       #friend-shelf-crate-caption {
-        padding: 0.5rem 0.9rem;
-        margin: 0;
+        width: clamp(210px, 34vw, 290px);
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        overflow-y: auto;
+        padding: 0.75rem 0.95rem;
+        margin: 0 !important;
         transition: opacity 0.22s ease, transform 0.22s ease;
       }
       #shelf-crate-flow.crate-landscape-minimal,
@@ -1079,13 +1085,13 @@
       --ux-accent: #e8c589;
       --ux-primary: #e8c589;
       --ux-on-primary: #090a0e;
-      --ux-radius-card: 24px;
-      --ux-radius-ctrl: 16px;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 7px;
       --ux-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.36);
       --ux-shell-border: rgba(232, 197, 137, 0.24);
     }
-    body.ux-midnight #app-viewport {
-      padding-bottom: 98px !important;
+    body.ux-midnight #app-viewport:has(+ #bottom-nav:not(.eg-nav-hidden)) {
+      padding-bottom: 72px;
     }
     body.ux-midnight :is(.bg-zinc-900, [class*="bg-zinc-900/"]) {
       -webkit-backdrop-filter: blur(20px) saturate(150%);
@@ -1331,8 +1337,8 @@
       --ux-accent: #e0ad68;
       --ux-primary: linear-gradient(180deg, #e0ad68 0%, #b57e3a 100%);
       --ux-on-primary: #1a110b;
-      --ux-radius-card: 16px;
-      --ux-radius-ctrl: 10px;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 7px;
       --ux-card-shadow: inset 0 1px 0 rgba(255,224,182,0.14), 0 6px 14px rgba(0,0,0,0.48);
       --ux-font-display: "Iowan Old Style", "New York", Georgia, serif;
       --ux-shell-border: #61402a;
@@ -1381,8 +1387,8 @@
       --ux-on-primary: #ffffff;
       --ux-seg-active-bg: #2563eb;
       --ux-seg-active-fg: #ffffff;
-      --ux-radius-card: 16px;
-      --ux-radius-ctrl: 12px;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 7px;
     }
     body.ux-flatlight * {
       box-shadow: none !important;
@@ -1415,8 +1421,8 @@
       --ux-on-primary: #0b0b0d;
       --ux-seg-active-bg: #2dd4bf;
       --ux-seg-active-fg: #0b0b0d;
-      --ux-radius-card: 16px;
-      --ux-radius-ctrl: 12px;
+      --ux-radius-card: 10px;
+      --ux-radius-ctrl: 7px;
     }
     body.ux-flatdark * {
       box-shadow: none !important;
@@ -2469,9 +2475,9 @@
       touch-action: pan-y;
     }
     #bottom-nav {
-      padding-top: 0.4rem;
-      padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
-      max-height: 92px;
+      padding-top: 0.25rem;
+      padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+      max-height: 76px;
       transition: max-height 0.22s ease, opacity 0.18s ease, padding 0.22s ease, border-width 0.22s ease;
     }
     #bulk-action-bar {
@@ -2513,6 +2519,12 @@
       color: #09090b;
     }
 
+    /* Global tighter corner radius tokens (v0.2.25) */
+    .rounded-3xl { border-radius: 12px !important; }
+    .rounded-2xl { border-radius: 10px !important; }
+    .rounded-xl { border-radius: 8px !important; }
+    .rounded-lg { border-radius: 6px !important; }
+
     /* Final Cascade Guarantee: Landscape phone & iPad tablet mode always win over UX theme rules */
     @media (orientation: landscape) and (max-height: 540px) {
       body,
@@ -2530,6 +2542,7 @@
         border: 0 !important;
         border-radius: 0 !important;
         box-shadow: none !important;
+        flex-direction: row-reverse !important;
       }
       body .day-status-bar,
       body.ux-custom .day-status-bar {
@@ -2537,15 +2550,46 @@
       }
       body #app-viewport,
       body.ux-custom #app-viewport {
-        padding-left: env(safe-area-inset-left) !important;
+        padding-top: env(safe-area-inset-top) !important;
         padding-right: env(safe-area-inset-right) !important;
+        padding-bottom: env(safe-area-inset-bottom) !important;
+        padding-left: 0 !important;
       }
       body .phone-shell > nav#bottom-nav,
       body.ux-custom .phone-shell > nav#bottom-nav {
-        padding-top: 0.35rem !important;
-        padding-bottom: max(0.45rem, env(safe-area-inset-bottom)) !important;
-        padding-left: max(0.75rem, env(safe-area-inset-left)) !important;
-        padding-right: max(0.75rem, env(safe-area-inset-right)) !important;
+        position: static !important;
+        width: calc(68px + env(safe-area-inset-left)) !important;
+        max-height: none !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        gap: 0.45rem !important;
+        border-top: 0 !important;
+        border-right: 1px solid rgba(63, 63, 70, 0.75) !important;
+        border-radius: 0 !important;
+        padding: max(0.5rem, env(safe-area-inset-top)) 0.35rem max(0.5rem, env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left)) !important;
+      }
+      body .phone-shell > nav#bottom-nav .tab-btn,
+      body.ux-custom .phone-shell > nav#bottom-nav .tab-btn {
+        flex: 0 0 auto !important;
+        width: 100% !important;
+        padding: 0.5rem 0.2rem !important;
+        border-radius: 8px !important;
+      }
+      body .phone-shell > nav#bottom-nav.eg-nav-hidden,
+      body.ux-custom .phone-shell > nav#bottom-nav.eg-nav-hidden {
+        width: 0 !important;
+        max-width: 0 !important;
+        padding: 0 !important;
+        border-right-width: 0 !important;
+      }
+      body .phone-shell > #bulk-action-bar,
+      body.ux-custom .phone-shell > #bulk-action-bar {
+        width: calc(82px + env(safe-area-inset-left)) !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        border-top: 0 !important;
+        border-right: 1px solid rgba(251, 191, 36, 0.35) !important;
+        padding: max(0.5rem, env(safe-area-inset-top)) 0.35rem max(0.5rem, env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left)) !important;
       }
     }
     @media (min-width: 768px) and (min-height: 541px) {
@@ -2853,7 +2897,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.24";
+    const APP_VERSION = "0.2.25";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2912,6 +2956,18 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.25",
+        date: "2027-01-01",
+        title: "Accurate Store Pricing & Links, Clean Record View & Deep Landscape Mode",
+        notes: [
+          "Fixed Discogs Price History links to open the public release statistics anchor (/release/<id>#release-stats) instead of hitting Discogs' login wall, and persisted resolved release IDs back onto records.",
+          "Fixed Turntable Lab search and product links by parsing Shopify's embedded productVariants payload for exact album matches and updating search URLs to type=product&options[prefix]=last.",
+          "Fixed Amazon Vinyl pricing so the declared price and product link always come from the same matched non-sponsored vinyl search card (skipping CDs, MP3s, and unrelated items).",
+          "Hid Hold / Bought / Pass triage pills on copies you already own or are transferring in Record View.",
+          "Removed excess bottom viewport spacing, removed grey borders on unselected list view items, reduced corner radii across the app, and upgraded phone landscape mode with a left navigation rail and side-by-side Carousel layout."
+        ]
+      },
       {
         version: "0.2.24",
         date: "2027-01-01",
@@ -6384,7 +6440,7 @@
             name: "Turntable Lab",
             live: false,
             price: "",
-            url: `https://www.turntablelab.com/search?q=${qPlain}`,
+            url: `https://www.turntablelab.com/search?type=product&options%5Bprefix%5D=last&q=${qPlain}`,
             statusText: "Vinyl & audiophile editions"
           },
           {
@@ -6436,7 +6492,7 @@
     const PURCHASE_INFO_STORAGE_KEY = "endgroove_purchase_info_v1";
 
     const DEFAULT_RETAILERS_LIST = [
-      { id: "turntablelab", name: "Turntable Lab", url: "https://www.turntablelab.com/search?q={query}", enabled: true, builtIn: true },
+      { id: "turntablelab", name: "Turntable Lab", url: "https://www.turntablelab.com/search?type=product&options%5Bprefix%5D=last&q={query}", enabled: true, builtIn: true },
       { id: "roughtrade", name: "Rough Trade", url: "https://www.roughtrade.com/en-us/search?q={query}", enabled: true, builtIn: true },
       { id: "acousticsounds", name: "Acoustic Sounds", url: "https://store.acousticsounds.com/index.cfm?get=results&searchtext={query}", enabled: true, builtIn: true },
       { id: "amoeba", name: "Amoeba Music", url: "https://www.amoeba.com/search/?search_term={query}&format=vinyl", enabled: true, builtIn: true },
@@ -6455,7 +6511,12 @@
           if (Array.isArray(parsed) && parsed.length > 0) loaded = parsed;
         }
       } catch (_) {}
-      const list = loaded || DEFAULT_RETAILERS_LIST.map(r => ({ ...r }));
+      const list = (loaded || DEFAULT_RETAILERS_LIST.map(r => ({ ...r }))).map(r => {
+        if (r && r.id === "turntablelab" && r.url === "https://www.turntablelab.com/search?q={query}") {
+          return { ...r, url: "https://www.turntablelab.com/search?type=product&options%5Bprefix%5D=last&q={query}" };
+        }
+        return r;
+      });
       state.retailersConfig = list;
       return list;
     }
@@ -7106,6 +7167,11 @@
           if (data && data.ok) {
             state.albumPricesCache[albumId] = data;
             setCachedAlbumPriceLocal(albumId, data);
+            if (data.discogs && data.discogs.releaseId) {
+              album.discogs = album.discogs || {};
+              if (!album.discogs.releaseId) album.discogs.releaseId = String(data.discogs.releaseId);
+              if (!album.discogs.releaseUrl) album.discogs.releaseUrl = `https://www.discogs.com/release/${encodeURIComponent(data.discogs.releaseId)}`;
+            }
             if (data.discogs && data.discogs.lowestPrice) album.discogsLowestPrice = data.discogs.lowestPrice;
             if (data.discogs && typeof data.discogs.numForSale === "number") album.discogsNumForSale = data.discogs.numForSale;
             if (force) showToast("Updated latest vinyl prices");
@@ -7186,15 +7252,17 @@
             const fallbackQuery = encodeURIComponent([album.artist, album.title, "vinyl"].filter(Boolean).join(" ").trim());
             const discogsRelId = resolveDiscogsReleaseId(album, discogs);
             const directDiscogsPriceHistoryUrl = discogsRelId
-              ? `https://www.discogs.com/sell/history/${encodeURIComponent(discogsRelId)}`
-              : ((discogs && discogs.salesHistoryUrl && String(discogs.salesHistoryUrl).includes("/sell/history/"))
+              ? `https://www.discogs.com/release/${encodeURIComponent(discogsRelId)}#release-stats`
+              : ((discogs && discogs.salesHistoryUrl && String(discogs.salesHistoryUrl).includes("#release-stats"))
                   ? discogs.salesHistoryUrl
-                  : ((album.discogs && album.discogs.releaseUrl) || `https://www.discogs.com/search/?q=${encodeURIComponent([album.artist, album.title].filter(Boolean).join(" "))}&type=release`));
+                  : ((album.discogs && album.discogs.releaseUrl)
+                      ? `${String(album.discogs.releaseUrl).split("#")[0]}#release-stats`
+                      : `https://www.discogs.com/search/?q=${encodeURIComponent([album.artist, album.title].filter(Boolean).join(" "))}&type=release`));
             const fallbackEbaySoldUrl = (ebay && ebay.soldUrl)
               ? ebay.soldUrl
               : `https://www.ebay.com/sch/i.html?_nkw=${fallbackQuery}&LH_Sold=1&LH_Complete=1`;
             const cachedHistoryUrl = p.historyLinks && p.historyLinks.discogsReleaseStats;
-            const cachedIsDirectHistory = typeof cachedHistoryUrl === "string" && cachedHistoryUrl.includes("/sell/history/");
+            const cachedIsDirectHistory = typeof cachedHistoryUrl === "string" && cachedHistoryUrl.includes("#release-stats");
             const hl = {
               discogsReleaseStats: discogsRelId
                 ? directDiscogsPriceHistoryUrl
@@ -19351,7 +19419,7 @@
       if (tab === "bin_log" && actTriage !== "all") actPills.push({ key: "activityTriageFilter", label: `Action: ${actTriage}` });
 
       return `
-        <div id="activity-view" class="px-5 pt-2 pb-24 min-h-full flex flex-col">
+        <div id="activity-view" class="px-5 pt-2 pb-4 min-h-full flex flex-col">
           ${renderUnifiedListToolbar({
             title: t("tabActivity"),
             count: activeList.length,
@@ -20969,7 +21037,7 @@
                 <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0"></span>
                 <span class="text-[10.5px] font-bold uppercase tracking-wider truncate">${escapeStoryText(copyCtx.label)}</span>
               </div>
-              ${!copyCtx.readOnly ? `
+              ${copyCtx.kind === "scanned" ? `
                 <div id="story-quick-decision-bar" class="flex items-center gap-1 shrink-0">
                   ${[
                     ["held", t("actHold")],
@@ -21594,7 +21662,7 @@
       }
 
       return `
-        <div id="story-view" class="pb-8 ${isDeckArchitecture() ? 'dk-stage' : ''}">
+        <div id="story-view" class="pb-3 ${isDeckArchitecture() ? 'dk-stage' : ''}">
           ${isDeckArchitecture() ? (() => {
             const spinSec = getDeckSpinSeconds();
             const heroShowsBack = state.recordCoverSideById[album.id] === 1 && Boolean(album.backCover);
@@ -22907,7 +22975,7 @@
               <span>Log Play</span>
             </button>
           </div>
-          <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border ${isLtbSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800/80'}">
+          <div data-shelf-album-card="${album.id}" class="eg-swipe-card relative z-10 p-3 rounded-2xl border ${isLtbSelected ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-transparent'}">
             <div class="eg-card-header-row flex items-center gap-2.5">
               ${inLtbSel ? `
               <button type="button" data-ltb-row-toggle="${album.id}" data-toggle-select="${album.id}" aria-label="Select ${album.title}" class="eg-card-select-btn select-crate-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
@@ -23575,7 +23643,7 @@
                               <span>Remove</span>
                             </button>
                           </div>
-                          <div class="eg-swipe-card recent-history-card eg-card-header-row relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-zinc-800'}" style="transform: translateX(0px);">
+                          <div class="eg-swipe-card recent-history-card eg-card-header-row relative z-10 p-3 rounded-2xl border flex items-center gap-2.5 transition-transform duration-150 ease-out ${isSelR ? 'bg-zinc-800 border-amber-400/60' : 'bg-zinc-900 border-transparent'}" style="transform: translateX(0px);">
                             <button type="button" data-toggle-recent-select="${escapeHtml(item.id)}" aria-label="Select ${escapeHtml(item.title || '')}" class="eg-card-select-btn select-recent-btn p-1 text-zinc-400 hover:text-amber-400 shrink-0">
                               <i data-lucide="${isSelR ? 'check-square' : 'square'}" class="w-4 h-4 ${isSelR ? 'text-amber-400' : 'text-zinc-500'}"></i>
                             </button>
@@ -24280,7 +24348,7 @@
       const crateName = getFriendAlbumCrateName(viewing, a.id);
       const metaBits = [a.label, a.genre, crateName, a.catalogNo].filter(Boolean).slice(0, 3).join(" · ");
       return `
-        <div data-friend-album-card="${a.id}" class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80">
+        <div data-friend-album-card="${a.id}" class="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/70 border border-transparent">
           <button type="button" data-social-open-album="${a.id}" class="social-open-album-btn flex items-center gap-2.5 flex-1 min-w-0 text-left">
             <img src="${a.cover || VINYL_FALLBACK_SVG}" alt="${a.title}" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-zinc-800" />
             <div class="min-w-0 flex-1">
@@ -25956,7 +26024,7 @@
       `;
 
       return `
-        <div id="settings-page-root" class="px-5 pt-2 pb-10 min-h-full flex flex-col space-y-3">
+        <div id="settings-page-root" class="px-5 pt-2 pb-4 min-h-full flex flex-col space-y-3">
           <!-- Top Back Header (matches Record View, no Done button) -->
           <div class="flex items-center justify-between gap-2">
             <button type="button" id="legacy-settings-back-btn" class="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300 shrink-0 py-1">

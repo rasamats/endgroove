@@ -505,8 +505,8 @@ test("Hardening 13 (v0.2.20): Discogs price history direct link, swipe-back on R
   const pricesSrc = fs.readFileSync(path.join(ROOT, "netlify", "functions", "prices.mjs"), "utf8");
 
   // 1. Direct Discogs Price History URL (/sell/history/<releaseId>)
-  assert.ok(pricesSrc.includes("https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}"), "prices.mjs must point historyLinks.discogsReleaseStats directly to /sell/history/<releaseId>");
-  assert.ok(html.includes("https://www.discogs.com/sell/history/${encodeURIComponent(discogsRelId)}"), "index.html must point Discogs Price History directly to /sell/history/<releaseId>");
+  assert.ok(pricesSrc.includes("https://www.discogs.com/release/${encodeURIComponent(discogs.releaseId)}#release-stats"), "prices.mjs must point historyLinks.discogsReleaseStats directly to /release/<releaseId>#release-stats");
+  assert.ok(html.includes("https://www.discogs.com/release/${encodeURIComponent(discogsRelId)}#release-stats"), "index.html must point Discogs Price History directly to /release/<releaseId>#release-stats");
 
   // 2. Swipe left on Record View and in Settings returns to parent
   assert.ok(html.includes("function returnFromStoryView()"), "Record View back navigation must use returnFromStoryView()");
@@ -573,7 +573,7 @@ test("Hardening 14 (v0.2.21): Direct Discogs price history, anchored scroll rest
   );
   assert.ok(
     html.includes("const discogsRelId = resolveDiscogsReleaseId(album, discogs);") &&
-    html.includes('cachedHistoryUrl.includes("/sell/history/")'),
+    html.includes('cachedHistoryUrl.includes("#release-stats")'),
     "Discogs Price History link resolves numeric releaseId and ignores stale non-/sell/history/ cache"
   );
 
@@ -638,4 +638,59 @@ test("Hardening 16 (v0.2.24): Settings unifies Profile & Shelf Visibility and cl
   assert.ok(html.includes("AI Provider &amp; API Key"), "AI key card must use unified AI Provider & API Key title");
   assert.ok(html.includes("Apply to Lookup, Story &amp; Surface Grading"), "AI key card must clarify one key powers Lookup, Story & Surface Grading");
   assert.ok(html.includes('"settingsTabAppearance": "Interface"'), "Settings Appearance tab must be renamed to Interface");
+});
+
+// -----------------------------------------------------------------------------
+// Hardening 17 (v0.2.25): Accurate Amazon/Turntable Lab/Discogs links, hide
+// Hold/Bought/Pass on owned copies, tighter radii & deep landscape layout
+// -----------------------------------------------------------------------------
+test("Hardening 17 (v0.2.25): Amazon per-card vinyl matching, Turntable Lab Shopify variant matching, Discogs #release-stats, owned triage hidden & landscape rail", async () => {
+  const { parseAmazonSearchHtml, extractShopifySearchVariants } = await import("../netlify/functions/prices.mjs");
+
+  // 1. Amazon per-card parser skips sponsored ads & CDs and binds price + /dp/ASIN from the SAME matched vinyl card
+  const amazonHtml = `
+    <div data-asin="B000SPONSR" data-component-type="s-search-result"><span class="puis-sponsored-label-text">Sponsored</span><h2>Miles Davis Kind of Blue Vinyl LP</h2><span class="a-offscreen">$14.99</span></div>
+    <div data-asin="B000CDONLY" data-component-type="s-search-result"><h2>Miles Davis Kind of Blue Audio CD</h2><span class="a-offscreen">$9.99</span></div>
+    <div data-asin="B0041TM5OU" data-component-type="s-search-result"><h2>Miles Davis - Kind of Blue [180g Vinyl LP]</h2><span class="a-offscreen">$27.98</span></div>
+  `;
+  const amzMatch = parseAmazonSearchHtml(amazonHtml, { artist: "Miles Davis", title: "Kind of Blue" });
+  assert.equal(amzMatch.formatted, "$27.98", "Amazon must pick the matched non-sponsored vinyl card price");
+  assert.equal(amzMatch.productUrl, "https://www.amazon.com/dp/B0041TM5OU", "Amazon link must match the exact ASIN of the priced vinyl card");
+
+  const amzMismatch = parseAmazonSearchHtml(
+    `<div data-asin="B000OTHER1" data-component-type="s-search-result"><h2>Taylor Swift Midnights Vinyl LP</h2><span class="a-offscreen">$29.99</span></div>`,
+    { artist: "Miles Davis", title: "Kind of Blue" }
+  );
+  assert.equal(amzMismatch.formatted, "", "Amazon must return empty price when no vinyl card matches the album");
+
+  // 2. Turntable Lab Shopify search_submitted parser extracts exact product URL & price
+  const ttlHtml = `<script>webPixelsManagerAPI.publish("search_submitted",{\"searchResult\":{\"query\":\"Miles Davis Kind of Blue\",\"productVariants\":[{\"price\":{\"amount\":26.95,\"currencyCode\":\"USD\"},\"product\":{\"title\":\"Miles Davis: Kind Of Blue (Stereo 180g) Vinyl LP\",\"vendor\":\"Miles Davis\",\"url\":\"\/products\/miles-davis-kind-of-blue-stereo-180g-pressing-vinyl-lp?_pos=1\"}}]}});</script>`;
+  const ttlRes = extractShopifySearchVariants(ttlHtml, {
+    artist: "Miles Davis",
+    title: "Kind of Blue",
+    domain: "www.turntablelab.com"
+  });
+  assert.equal(ttlRes.foundPayload, true);
+  assert.ok(ttlRes.match);
+  assert.equal(ttlRes.match.formatted, "$26.95");
+  assert.equal(ttlRes.match.productUrl, "https://www.turntablelab.com/products/miles-davis-kind-of-blue-stereo-180g-pressing-vinyl-lp");
+
+  // 3. UI & layout assertions in index.html
+  assert.ok(
+    INDEX_HTML.includes('copyCtx.kind === "scanned" ? `'),
+    "Hold / Bought / Pass quick decision bar must only show for scanned/unowned copies"
+  );
+  assert.ok(
+    INDEX_HTML.includes("https://www.turntablelab.com/search?type=product&options%5Bprefix%5D=last&q="),
+    "Turntable Lab fallback search URL must include type=product&options[prefix]=last"
+  );
+  assert.ok(
+    INDEX_HTML.includes(".rounded-3xl { border-radius: 12px !important; }"),
+    "Global corner radius reduction must be applied"
+  );
+  assert.ok(
+    INDEX_HTML.includes("flex-direction: row-reverse !important;") &&
+    INDEX_HTML.includes("width: clamp(210px, 34vw, 290px);"),
+    "Landscape mode must place nav on left rail and Carousel metadata on right panel"
+  );
 });

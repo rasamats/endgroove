@@ -317,6 +317,163 @@ export function parseEbayListingsFromHtml(html, { isSold = false } = {}) {
  * Supports JSON-LD, OpenGraph price tags, Amazon a-offscreen / a-price-whole,
  * eBay s-item__price, and currency patterns near matching product text.
  */
+export function parseAmazonSearchHtml(html, { title = "", artist = "" } = {}) {
+  if (!html || typeof html !== "string") {
+    return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
+  }
+  const hasResultCards = /data-component-type="s-search-result"|data-asin="[A-Z0-9]{10}"/i.test(html);
+  const isVinylText = (txt) => /\b(vinyl|lp|180\s*g|180-gram|2lp|3lp|gatefold|record)\b/i.test(txt);
+  const isNonVinylOnly = (txt) =>
+    /\b(audio cd|compact disc|mp3|streaming|cassette|blu-ray|dvd|paperback|hardcover|kindle)\b/i.test(txt) &&
+    !isVinylText(txt);
+
+  if (hasResultCards) {
+    // Split on each search result card that carries a 10-char ASIN
+    const cardRe = /<div[^>]*data-asin="([A-Z0-9]{10})"[^>]*data-component-type="s-search-result"[^>]*>([\s\S]*?)(?=<div[^>]*data-asin="[A-Z0-9]{10}"[^>]*data-component-type="s-search-result"|<\/body>|$)/gi;
+    const matchedCards = [];
+    let cm;
+    while ((cm = cardRe.exec(html)) !== null) {
+      const asin = cm[1];
+      const block = cm[2] || "";
+      if (!asin) continue;
+      // Skip sponsored/ad placements
+      if (/AdHolder|puis-sponsored-label|Sponsored<\/span>/i.test(block.slice(0, 1200))) continue;
+      // Extract readable text from headings, links, and format badges inside this card
+      const textOnly = block
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&#x27;|&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/\s+/g, " ")
+        .trim();
+      if (isNonVinylOnly(textOnly)) continue;
+      if (!isVinylText(textOnly)) continue;
+      if ((artist || title) && !matchesRetailerProduct(textOnly, { artist, title })) continue;
+
+      // Extract price strictly from THIS SAME card
+      let priceNum = null;
+      const offMatch = block.match(/class="a-offscreen"[^>]*>\s*\$([0-9,]+(?:\.[0-9]{2})?)\s*</i);
+      if (offMatch) {
+        const n = Number(offMatch[1].replace(/,/g, ""));
+        if (isReasonableVinylPrice(n)) priceNum = n;
+      }
+      if (priceNum == null) {
+        const wholeMatch = block.match(/class="a-price-whole"[^>]*>([0-9,]+)[^<]*<span[^>]*class="a-price-decimal"[^>]*>\.<\/span><\/span><span[^>]*class="a-price-fraction"[^>]*>([0-9]{2})/i);
+        if (wholeMatch) {
+          const n = Number(`${wholeMatch[1].replace(/,/g, "")}.${wholeMatch[2]}`);
+          if (isReasonableVinylPrice(n)) priceNum = n;
+        }
+      }
+      if (priceNum != null) {
+        matchedCards.push({
+          priceNum,
+          formatted: formatMoney(priceNum, "USD"),
+          currency: "USD",
+          productUrl: `https://www.amazon.com/dp/${asin}`
+        });
+      }
+    }
+    if (!matchedCards.length) {
+      return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
+    }
+    matchedCards.sort((a, b) => a.priceNum - b.priceNum);
+    return matchedCards[0];
+  }
+
+  // Fallback for minimal non-card snippets (e.g. unit test fixtures)
+  const dpMatch = html.match(/href="(\/[^"]*\/dp\/([A-Z0-9]{10})[^"]*)"/i);
+  const offMatch = html.match(/class="a-offscreen"[^>]*>\s*\$([0-9,]+(?:\.[0-9]{2})?)\s*</i);
+  if (dpMatch && offMatch) {
+    const snippetText = `${dpMatch[1].replace(/[-_/]+/g, " ")} ${html.replace(/<[^>]+>/g, " ")}`;
+    if (!isNonVinylOnly(snippetText) && (!(artist || title) || matchesRetailerProduct(snippetText, { artist, title }))) {
+      const n = Number(offMatch[1].replace(/,/g, ""));
+      if (isReasonableVinylPrice(n)) {
+        return {
+          priceNum: n,
+          formatted: formatMoney(n, "USD"),
+          currency: "USD",
+          productUrl: `https://www.amazon.com/dp/${dpMatch[2]}`
+        };
+      }
+    }
+  }
+  return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
+}
+
+export function extractShopifySearchVariants(html, { artist = "", title = "", domain = "" } = {}) {
+  if (!html || typeof html !== "string") return { foundPayload: false, match: null };
+  const idx = html.indexOf("search_submitted");
+  if (idx === -1) return { foundPayload: false, match: null };
+  const slice = html.slice(idx, idx + 80000);
+  const pvIdx = slice.indexOf('"productVariants"');
+  const pvEscIdx = slice.indexOf('\\"productVariants\\"');
+  if (pvIdx === -1 && pvEscIdx === -1) return { foundPayload: false, match: null };
+
+  // Decode escaped JSON string if embedded inside a JS string literal
+  const rawSegment = pvEscIdx !== -1 && (pvIdx === -1 || pvEscIdx < pvIdx)
+    ? slice.slice(pvEscIdx).replace(/\\"/g, '"').replace(/\\\//g, "/").replace(/\\u0026/g, "&")
+    : slice.slice(pvIdx).replace(/\\\//g, "/").replace(/\\u0026/g, "&");
+
+  const startBracket = rawSegment.indexOf("[");
+  if (startBracket === -1) return { foundPayload: false, match: null };
+  // Balanced bracket scan for the productVariants array
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let endBracket = -1;
+  for (let i = startBracket; i < rawSegment.length; i++) {
+    const ch = rawSegment[i];
+    if (esc) { esc = false; continue; }
+    if (ch === "\\") { esc = true; continue; }
+    if (ch === '"') { inStr = !inStr; continue; }
+    if (inStr) continue;
+    if (ch === "[") depth++;
+    else if (ch === "]") {
+      depth--;
+      if (depth === 0) { endBracket = i; break; }
+    }
+  }
+  if (endBracket === -1) return { foundPayload: false, match: null };
+
+  let variants = [];
+  try {
+    variants = JSON.parse(rawSegment.slice(startBracket, endBracket + 1));
+  } catch {
+    return { foundPayload: false, match: null };
+  }
+  if (!Array.isArray(variants)) return { foundPayload: false, match: null };
+
+  const candidates = [];
+  for (const v of variants) {
+    const prod = (v && v.product) || {};
+    const prodTitle = String(prod.title || prod.untranslatedTitle || "").trim();
+    const vendor = String(prod.vendor || "").trim();
+    const combined = `${prodTitle} ${vendor}`.trim();
+    if (!combined) continue;
+    if ((artist || title) && !matchesRetailerProduct(combined, { artist, title })) continue;
+    const priceNum = Number(v?.price?.amount);
+    if (!isReasonableVinylPrice(priceNum)) continue;
+    const rawUrl = String(prod.url || "").split("?")[0].trim();
+    if (!rawUrl) continue;
+    const cleanUrl = rawUrl.startsWith("http") ? rawUrl : (domain ? `https://${domain}${rawUrl}` : rawUrl);
+    const isVinyl = /\b(vinyl|lp|180g|2lp|3lp|12"|7"|record)\b/i.test(`${prodTitle} ${v.title || ""}`);
+    const isNonVinyl = /\b(cd|cassette|t-shirt|hoodie|slipmat|book|turntable|needle|cartridge)\b/i.test(prodTitle) && !isVinyl;
+    if (isNonVinyl) continue;
+    candidates.push({
+      priceNum,
+      formatted: formatMoney(priceNum, v?.price?.currencyCode || "USD"),
+      currency: v?.price?.currencyCode || "USD",
+      productUrl: cleanUrl,
+      isVinyl
+    });
+  }
+  if (!candidates.length) return { foundPayload: true, match: null };
+  candidates.sort((a, b) => (b.isVinyl ? 1 : 0) - (a.isVinyl ? 1 : 0) || a.priceNum - b.priceNum);
+  return { foundPayload: true, match: candidates[0] };
+}
+
 export function extractPriceFromHtml(html, { title = "", artist = "", domain = "", store = "" } = {}) {
   if (!html || typeof html !== "string") return { priceNum: null, formatted: "", currency: "USD", productUrl: "" };
   const candidates = [];
@@ -331,15 +488,7 @@ export function extractPriceFromHtml(html, { title = "", artist = "", domain = "
 
   // 1. Store-specific high-precision selectors
   if (store === "amazon") {
-    const offscreenRe = /class="a-offscreen"[^>]*>\s*\$([0-9,]+(?:\.[0-9]{2})?)\s*</gi;
-    let m;
-    while ((m = offscreenRe.exec(html)) !== null) {
-      pushCandidate(m[1], "USD", 3);
-    }
-    const wholeRe = /class="a-price-whole"[^>]*>([0-9,]+)[^<]*<span[^>]*class="a-price-decimal"[^>]*>\.<\/span><\/span><span[^>]*class="a-price-fraction"[^>]*>([0-9]{2})/gi;
-    while ((m = wholeRe.exec(html)) !== null) {
-      pushCandidate(`${m[1]}.${m[2]}`, "USD", 3);
-    }
+    return parseAmazonSearchHtml(html, { title, artist });
   }
 
   if (store === "ebay") {
@@ -481,8 +630,15 @@ async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) 
   }
 
   try {
-    const salesHistoryUrl = `https://www.discogs.com/sell/history/${encodeURIComponent(resolvedReleaseId)}`;
-    const [statsRes, suggRes, histRes] = await Promise.all([
+    const releasePageUrl = `https://www.discogs.com/release/${encodeURIComponent(resolvedReleaseId)}`;
+    const salesHistoryUrl = `${releasePageUrl}#release-stats`;
+    const legacySalesHistoryUrl = `https://www.discogs.com/sell/history/${encodeURIComponent(resolvedReleaseId)}`;
+    const htmlFetchHeaders = {
+      "User-Agent": BROWSER_UA,
+      "Accept": "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9"
+    };
+    const [statsRes, suggRes, releasePageRes] = await Promise.all([
       fetchWithTimeout(
         `https://api.discogs.com/marketplace/stats/${encodeURIComponent(resolvedReleaseId)}?curr_abbr=USD`,
         { headers }
@@ -493,23 +649,20 @@ async function lookupDiscogsOfferings({ releaseId, artist, title, authHeader }) 
             { headers }
           ).catch(() => null)
         : Promise.resolve(null),
-      fetchWithTimeout(
-        salesHistoryUrl,
-        {
-          headers: {
-            "User-Agent": BROWSER_UA,
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9"
-          }
-        },
-        3800
-      ).catch(() => null)
+      fetchWithTimeout(releasePageUrl, { headers: htmlFetchHeaders }, 3800).catch(() => null)
     ]);
 
     let salesHistory = null;
-    if (histRes && histRes.ok) {
-      const histHtml = await histRes.text().catch(() => "");
-      salesHistory = parseDiscogsSalesHistoryHtml(histHtml);
+    if (releasePageRes && releasePageRes.ok) {
+      const releaseHtml = await releasePageRes.text().catch(() => "");
+      salesHistory = parseDiscogsSalesHistoryHtml(releaseHtml);
+    }
+    if (!salesHistory) {
+      const legacyRes = await fetchWithTimeout(legacySalesHistoryUrl, { headers: htmlFetchHeaders }, 2500).catch(() => null);
+      if (legacyRes && legacyRes.ok) {
+        const histHtml = await legacyRes.text().catch(() => "");
+        salesHistory = parseDiscogsSalesHistoryHtml(histHtml);
+      }
     }
 
     let conditionPrices = null;
@@ -842,17 +995,31 @@ async function lookupShopifyRetailer({ id, name, domain, searchUrl, fallbackStat
     }, 3000);
     if (htmlRes.ok) {
       const html = await htmlRes.text();
-      const parsed = extractPriceFromHtml(html, { title, artist, domain, store: id });
-      if (parsed.formatted) {
+      const shopifyParsed = extractShopifySearchVariants(html, { artist, title, domain });
+      if (shopifyParsed.match) {
         return {
           id,
           name,
           live: true,
-          price: parsed.formatted,
+          price: shopifyParsed.match.formatted,
           inStock: true,
-          url: parsed.productUrl || searchUrl,
-          statusText: `${parsed.formatted} · Vinyl listing`
+          url: shopifyParsed.match.productUrl || searchUrl,
+          statusText: `${shopifyParsed.match.formatted} · Vinyl listing`
         };
+      }
+      if (!shopifyParsed.foundPayload) {
+        const parsed = extractPriceFromHtml(html, { title, artist, domain, store: id });
+        if (parsed.formatted) {
+          return {
+            id,
+            name,
+            live: true,
+            price: parsed.formatted,
+            inStock: true,
+            url: parsed.productUrl || searchUrl,
+            statusText: `${parsed.formatted} · Vinyl listing`
+          };
+        }
       }
     }
   } catch {}
@@ -866,17 +1033,31 @@ async function lookupShopifyRetailer({ id, name, domain, searchUrl, fallbackStat
       }, 3000);
       if (htmlRes.ok) {
         const html = await htmlRes.text();
-        const parsed = extractPriceFromHtml(html, { title, artist: "", domain, store: id });
-        if (parsed.formatted) {
+        const shopifyParsed = extractShopifySearchVariants(html, { artist: "", title, domain });
+        if (shopifyParsed.match) {
           return {
             id,
             name,
             live: true,
-            price: parsed.formatted,
+            price: shopifyParsed.match.formatted,
             inStock: true,
-            url: parsed.productUrl || titleSearchUrl,
-            statusText: `${parsed.formatted} · Vinyl listing`
+            url: shopifyParsed.match.productUrl || titleSearchUrl,
+            statusText: `${shopifyParsed.match.formatted} · Vinyl listing`
           };
+        }
+        if (!shopifyParsed.foundPayload) {
+          const parsed = extractPriceFromHtml(html, { title, artist: "", domain, store: id });
+          if (parsed.formatted) {
+            return {
+              id,
+              name,
+              live: true,
+              price: parsed.formatted,
+              inStock: true,
+              url: parsed.productUrl || titleSearchUrl,
+              statusText: `${parsed.formatted} · Vinyl listing`
+            };
+          }
         }
       }
     } catch {}
@@ -1100,7 +1281,7 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
       id: "turntablelab",
       name: "Turntable Lab",
       domain: "www.turntablelab.com",
-      searchUrl: `https://www.turntablelab.com/search?q=${qPlain}`,
+      searchUrl: `https://www.turntablelab.com/search?type=product&options%5Bprefix%5D=last&q=${qPlain}`,
       fallbackStatus: "Check current stock & price",
       artist,
       title
@@ -1269,7 +1450,7 @@ export async function handlePricesRequest(req, { historyStore: injectedHistorySt
     ? ebay.soldUrl
     : `https://www.ebay.com/sch/i.html?_nkw=${camelQuery}&LH_Sold=1&LH_Complete=1`;
   const discogsReleaseStatsUrl = discogs.releaseId
-    ? `https://www.discogs.com/sell/history/${encodeURIComponent(discogs.releaseId)}`
+    ? `https://www.discogs.com/release/${encodeURIComponent(discogs.releaseId)}#release-stats`
     : `https://www.discogs.com/search/?q=${qPlain}&type=release`;
   const historyLinks = {
     discogsReleaseStats: discogsReleaseStatsUrl,
