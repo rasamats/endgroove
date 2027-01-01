@@ -599,3 +599,28 @@ test("Hardening 14 (v0.2.21): Direct Discogs price history, anchored scroll rest
   assert.ok(html.includes('id="record-scope-copy"') && html.includes('id="record-scope-pressing"') && html.includes('id="record-scope-album"'), "Record View must clearly separate This Copy, This Pressing, and Overall Record Story");
   assert.ok(html.includes('id="story-wantlist-scope-bar"') && html.includes('data-want-scope="') && html.includes('"wantScopeAlbum"') && html.includes('"wantScopePressing"') && html.includes('"wantScopeCopy"'), "Wantlist must support all 3 scopes (Any Pressing / This Pressing / This Copy)");
 });
+
+
+// ---------------------------------------------------------------------------
+// Hardening 15 (v0.2.23): Record View UX overhaul — context-aware This Copy
+// across 4 real-world states (owned, store/scanned, transfer, friend read-only),
+// deduplicated Pressing/Deadwax & slim hero, underline 5-tab bar, and startup
+// empty-shelf / onboarding sync-race fix
+// ---------------------------------------------------------------------------
+test("Hardening 15 (v0.2.23): Context-aware This Copy (4 modes), Record View UX cleanup & startup sync-race guard", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+  // 1. Context-aware This Copy helper & 4 real-world copy contexts
+  assert.ok(html.includes("function getRecordCopyContext(album)"), "getRecordCopyContext helper must exist");
+  for (const key of ["copyCtxOwned", "copyCtxTransfer", "copyCtxFriend", "copyCtxStore", "copyCtxScanned"]) {
+    assert.ok(html.includes(key), `i18n key ${key} must be defined`);
+  }
+  assert.ok(html.includes('id="record-hero-status-strip"'), "Compact hero status strip must exist");
+  assert.ok(html.includes('data-story-section="copy"'), "Underline tab bar must include This Copy tab");
+  assert.ok(html.includes('const RECORD_SWIPE_SECTIONS = ["copy", "pressing", "story", "personnel", "tracks"];'), "Horizontal swipe must include copy tab");
+
+  // 2. Startup empty-shelf / onboarding sync-race protection
+  assert.ok(html.includes("bootCloudSyncPending: false,"), "bootCloudSyncPending state flag must exist");
+  assert.ok(html.includes('id="shelf-initial-sync-state"'), "Shelf must render calm syncing state instead of empty-shelf box while hydrating from cloud");
+  assert.ok(html.includes("const maybeOpenFirstRunOnboarding = () => {"), "First-run onboarding must wait for native auth restoration & skip when signed in or syncing");
+});

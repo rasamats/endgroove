@@ -288,6 +288,7 @@ test("CUJ 1: Brand-new user auto-opens Interactive Guide, creates account first,
   const cloud = createCloudBlobBackend();
   const iosKeychain = new Map();
   const app = bootEndgrooveApp({ cloud, iosKeychain });
+  await new Promise(r => setTimeout(r, 10));
 
   // 1. Fresh launch auto-opens 2-screen OnboardingGuideController (not legacy 6-step Guided Tour)
   const boot = app.evalInApp(`({ obOpen: OnboardingGuideController.getState().open, obStep: OnboardingGuideController.getState().step, legacyTour: state.showGuidedTour })`);
@@ -1019,8 +1020,13 @@ test("CUJ 14: Pressing hallmarks deduplicate, Historic Value curve avoids >9.0 c
   `);
   const sixEyeCount = (pressingHtml.match(/Columbia 6-Eye/g) || []).length;
   assert.equal(sixEyeCount, 1, "Pressing hallmarks UI must deduplicate identical lines");
-  assert.ok(pressingHtml.includes('id="vinyl-surface-grader-card"'), "Pressing tab should render Visual Surface Check card");
-  assert.ok(pressingHtml.includes('id="surface-play-grade-select"'), "Pressing tab should render manual play-grade selector");
+  const copyHtml = evalInApp(`
+    state.storySection = "copy";
+    render();
+    document.getElementById("app-viewport").innerHTML;
+  `);
+  assert.ok(copyHtml.includes('id="vinyl-surface-grader-card"'), "This Copy tab should render Visual Surface Check card");
+  assert.ok(copyHtml.includes('id="surface-play-grade-select"'), "This Copy tab should render manual play-grade selector");
 
   const prevKey = process.env.GEMINI_API_KEY;
   const prevFetch = globalThis.fetch;

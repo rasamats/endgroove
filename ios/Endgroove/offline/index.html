@@ -2853,7 +2853,7 @@
   </div>
 
   <script>
-    const APP_VERSION = "0.2.22";
+    const APP_VERSION = "0.2.23";
     function handleIosOAuthBounce(locObj) {
       try {
         const loc = locObj || (typeof window !== "undefined" ? window.location : null);
@@ -2912,6 +2912,17 @@
       window.addEventListener("orientationchange", detectTabletShell);
     }
     const APP_CHANGELOG = [
+      {
+        version: "0.2.23",
+        date: "2027-01-01",
+        notes: [
+          "Overhauled Record View UX into 3 clean underline-style scope tabs: This Copy, This Pressing, and Album Story.",
+          "Made This Copy context-aware across all 4 real-world cases: Your Copy (on Shelf), Scanned / In-Store Copy, Incoming Transfer Copy, and Someone Else's Shelf Copy (read-only).",
+          "Eliminated duplicate controls across Record View (top-bar Crate dropdown, hero Add Photos pill, duplicate Pressing Plant/Catalog/Origin rows, and Surface Grader moved from Pressing into This Copy).",
+          "De-cluttered the above-the-fold hero into a compact 1-row top bar, enlarged cover + metadata, and a single Copy Context & 3-scope Wantlist strip.",
+          "Fixed startup race where signed-in users briefly saw an empty-shelf or onboarding dialog before cloud sync hydrated their records."
+        ]
+      },
       {
         version: "0.2.22",
         date: "2026-12-31",
@@ -4514,6 +4525,66 @@
     Object.assign(I18N.pt, {"scopeThisCopy": "Esta cópia", "scopeThisPressing": "Esta prensagem", "scopeOverallAlbum": "História do álbum", "wantScopeAlbum": "Qualquer prensagem", "wantScopePressing": "Esta prensagem", "wantScopeCopy": "Esta cópia", "wantScopePrompt": "Alvo de desejos"});
     Object.assign(I18N.ja, {"scopeThisCopy": "この1枚（所有盤）", "scopeThisPressing": "このプレス盤", "scopeOverallAlbum": "アルバム全体の物語", "wantScopeAlbum": "どのプレスでも", "wantScopePressing": "このプレス盤", "wantScopeCopy": "この1枚", "wantScopePrompt": "欲しい対象"});
 
+    Object.assign(I18N.en, {"copyCtxOwned": "Your Copy · On Shelf", "copyCtxTransfer": "Incoming Transfer Copy", "copyCtxFriend": "Friend's Shelf Copy", "copyCtxStore": "In-Store Copy", "copyCtxScanned": "Scanned Copy", "tabAlbumStory": "Album Story"});
+    Object.assign(I18N.ru, {"copyCtxOwned": "Ваш экземпляр · На полке", "copyCtxTransfer": "Входящая передача", "copyCtxFriend": "Экземпляр с полки друга", "copyCtxStore": "Экземпляр в магазине", "copyCtxScanned": "Найденный экземпляр", "tabAlbumStory": "Об альбоме"});
+    Object.assign(I18N.es, {"copyCtxOwned": "Tu copia · En estante", "copyCtxTransfer": "Copia en transferencia", "copyCtxFriend": "Copia de otro estante", "copyCtxStore": "Copia en tienda", "copyCtxScanned": "Copia escaneada", "tabAlbumStory": "Álbum"});
+    Object.assign(I18N.fr, {"copyCtxOwned": "Votre exemplaire · Étagère", "copyCtxTransfer": "Transfert entrant", "copyCtxFriend": "Exemplaire d'un ami", "copyCtxStore": "Exemplaire en boutique", "copyCtxScanned": "Exemplaire scanné", "tabAlbumStory": "Album"});
+    Object.assign(I18N.de, {"copyCtxOwned": "Dein Exemplar · Im Regal", "copyCtxTransfer": "Eingehende Übertragung", "copyCtxFriend": "Exemplar eines Freundes", "copyCtxStore": "Exemplar im Laden", "copyCtxScanned": "Gescantes Exemplar", "tabAlbumStory": "Album"});
+    Object.assign(I18N.it, {"copyCtxOwned": "Tua copia · In scaffale", "copyCtxTransfer": "Copia in trasferimento", "copyCtxFriend": "Copia di un amico", "copyCtxStore": "Copia in negozio", "copyCtxScanned": "Copia scansionata", "tabAlbumStory": "Album"});
+    Object.assign(I18N.pt, {"copyCtxOwned": "Sua cópia · Na estante", "copyCtxTransfer": "Transferência recebida", "copyCtxFriend": "Cópia de um amigo", "copyCtxStore": "Cópia na loja", "copyCtxScanned": "Cópia escaneada", "tabAlbumStory": "Álbum"});
+    Object.assign(I18N.ja, {"copyCtxOwned": "所有盤・棚に登録済", "copyCtxTransfer": "受け取り待ちの盤", "copyCtxFriend": "友達の棚の盤", "copyCtxStore": "店頭の盤", "copyCtxScanned": "スキャンした盤", "tabAlbumStory": "アルバム"});
+
+    function getRecordCopyContext(album) {
+      const inShelf = state.crateIds.includes(album.id);
+      const activeTr = getActiveTransferForAlbum(album.id);
+      if (activeTr && activeTr.canAccept) {
+        const sender = activeTr.transfer && activeTr.transfer.fromUser ? `@${activeTr.transfer.fromUser}` : "";
+        return {
+          kind: "transfer",
+          label: sender ? `${t("copyCtxTransfer")} · ${sender}` : t("copyCtxTransfer"),
+          tone: "sky",
+          readOnly: false,
+          activeTr
+        };
+      }
+      const friendShelf = state.activeFriendShelf && !inShelf ? state.activeFriendShelf : null;
+      const sharedBanner = state.sharedAlbumBanner && state.sharedAlbumBanner.albumId === album.id && !inShelf ? state.sharedAlbumBanner : null;
+      if (friendShelf || sharedBanner) {
+        const owner = (friendShelf && (friendShelf.nickname || friendShelf.username)) || (sharedBanner && sharedBanner.sharedBy) || "";
+        return {
+          kind: "friend",
+          label: owner ? `${owner} · ${t("copyCtxFriend")}` : t("copyCtxFriend"),
+          tone: "violet",
+          readOnly: true,
+          ownerName: owner,
+          sharedBanner
+        };
+      }
+      if (inShelf) {
+        return {
+          kind: "owned",
+          label: t("copyCtxOwned"),
+          tone: "emerald",
+          readOnly: false,
+          activeTr
+        };
+      }
+      if (state.storeMode || state.storeName) {
+        return {
+          kind: "store",
+          label: state.storeName ? `${t("copyCtxStore")} · ${state.storeName}` : t("copyCtxStore"),
+          tone: "amber",
+          readOnly: false
+        };
+      }
+      return {
+        kind: "scanned",
+        label: t("copyCtxScanned"),
+        tone: "zinc",
+        readOnly: false
+      };
+    }
+
     function resolveDiscogsReleaseId(album, discogsObj) {
       const extractNum = (val) => {
         const s = String(val || "").trim();
@@ -4799,7 +4870,8 @@
       albumPricesCache: {}, // { [albumId]: { checkedAt, discogs, ebay, amazon, retailers } }
       albumPricesBusyId: null,
       syncStatus: "local",
-      cloudShelfHydrated: false, // 'local' | 'syncing' | 'synced'
+      cloudShelfHydrated: false,
+      bootCloudSyncPending: false, // 'local' | 'syncing' | 'synced'
       crateIds: [],
       selectedCrateIds: [],
       discogsCollectionIds: [],
@@ -5764,17 +5836,27 @@
             }
             saveLocalShelfFor(user);
             state.cloudShelfHydrated = true;
+            state.bootCloudSyncPending = false;
             state.syncStatus = "synced";
+            if (state.crateIds.length > 0) {
+              if (state.showGuidedTour) state.showGuidedTour = false;
+              if (typeof OnboardingGuideController !== "undefined" && OnboardingGuideController.getState().open) {
+                OnboardingGuideController.skipOrFinish();
+              }
+            }
             if (!silent) showToast(`Synced @${user}'s shelf from cloud`);
           } else {
             // New cloud user (or local records not yet in cloud): push current local shelf up
             state.cloudShelfHydrated = true;
+            state.bootCloudSyncPending = false;
             await pushCloudShelf(user);
           }
         } else {
+          state.bootCloudSyncPending = false;
           state.syncStatus = "local";
         }
       } catch (e) {
+        state.bootCloudSyncPending = false;
         state.syncStatus = "local";
       }
       render();
@@ -7381,13 +7463,25 @@
               state.authRefreshToken = parsed.refreshToken || "";
               state.username = sanitizeUsername(state.authUser.handle || "");
               if (state.showGuidedTour) state.showGuidedTour = false;
+              if (typeof OnboardingGuideController !== "undefined" && OnboardingGuideController.getState().open) {
+                OnboardingGuideController.skipOrFinish();
+              }
+              if (state.username && state.crateIds.length === 0) {
+                loadLocalShelfFor(state.username);
+              }
+              if (state.activeTab === "settings") {
+                state.activeTab = state.startScreenPreference === "shelf" ? "crate" : "scan";
+              }
+              if (state.username && state.crateIds.length === 0 && canCallCloudApi()) {
+                state.bootCloudSyncPending = true;
+              }
               saveAuthSessionLocal();
               if (typeof render === "function") render();
               if (canCallCloudApi()) {
                 await refreshAuthSessionSilently();
                 restoreUserPreferencesFromCloud();
                 restoreAccountApiKeysFromCloud();
-                if (state.username) pullCloudShelf(state.username, true);
+                if (state.username) await pullCloudShelf(state.username, true);
               }
               return true;
             }
@@ -20827,14 +20921,247 @@
       const svc = getServiceConfig();
       const isLoadingStory = state.storyLoadingId === album.id;
 
+      const copyCtx = getRecordCopyContext(album);
       let sectionHtml = "";
-      if (state.storySection === "story") {
+      if (state.storySection === "copy") {
+        const inWant = isInWantlist(album.id);
+        const inDiscogsNow = isAlbumInDiscogs(album.id);
+        const activeTr = getActiveTransferForAlbum(album.id);
+        const purchaseInfo = getAlbumPurchaseInfo(album.id);
+        const draftPriceVal = purchaseInfo && purchaseInfo.price != null ? purchaseInfo.price : (state.storePriceDraftById[album.id] || "");
+        const draftSrc = (purchaseInfo && purchaseInfo.source) || (state.storeMode ? "store" : (activeTr ? "transfer" : "store"));
+        const draftStore = (purchaseInfo && purchaseInfo.storeName) || state.storeName || "";
+        const gradeRecStory = (loadVinylGradesStore()[album.id]) || {};
+        const storyMediaCond = normalizeConditionShort(gradeRecStory.playGrade || "");
+        const storySleeveCond = normalizeConditionShort(gradeRecStory.sleeveGrade || "");
+        const storyCondSummary = [storyMediaCond, storySleeveCond].filter(Boolean).join("/");
+        const storyCrateId = getAlbumCrateId(album.id);
+        const storyCrateObj = storyCrateId ? getCrateById(storyCrateId) : null;
+        const condOptsStory = ["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"];
+        const recPhotos = getRecordPhotos(album.id);
+        const photoBusy = state.recordPhotoBusyId === album.id;
+        const ctxToneCls = copyCtx.tone === "emerald"
+          ? "bg-emerald-500/10 border-emerald-400/35 text-emerald-300"
+          : (copyCtx.tone === "sky"
+              ? "bg-sky-500/10 border-sky-400/35 text-sky-300"
+              : (copyCtx.tone === "violet"
+                  ? "bg-violet-500/10 border-violet-400/35 text-violet-300"
+                  : (copyCtx.tone === "amber"
+                      ? "bg-amber-500/10 border-amber-400/35 text-amber-300"
+                      : "bg-zinc-900/80 border-zinc-800 text-zinc-300")));
+        sectionHtml = `
+          <div id="record-scope-copy" class="space-y-4">
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${ctxToneCls}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0"></span>
+                <span class="text-[10.5px] font-bold uppercase tracking-wider truncate">${escapeStoryText(copyCtx.label)}</span>
+              </div>
+              ${!copyCtx.readOnly ? `
+                <div id="story-quick-decision-bar" class="flex items-center gap-1 shrink-0">
+                  ${[
+                    ["held", t("actHold")],
+                    ["bought", t("actBought")],
+                    ["passed", t("actPass")]
+                  ].map(([act, lbl]) => {
+                    const active = state.storyLastDecisionById && state.storyLastDecisionById[album.id] === act;
+                    return `<button type="button" data-story-decision="${act}" data-story-album-id="${escapeHtml(album.id)}" class="px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium transition ${active ? 'bg-zinc-200 text-zinc-950 border-zinc-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}">${lbl}</button>`;
+                  }).join("")}
+                </div>
+              ` : ''}
+            </div>
+
+            ${copyCtx.readOnly ? `
+              <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+                <p class="text-xs text-zinc-300 leading-relaxed">
+                  You&apos;re viewing ${copyCtx.ownerName ? `<strong>${escapeStoryText(copyCtx.ownerName)}&apos;s</strong>` : 'another collector&apos;s'} copy. Copy-specific edits and deletion are hidden.
+                </p>
+                <div id="story-action-pills" class="mt-3.5 flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span>${t("addToShelfFull")}</span>
+                  </button>
+                  ${!inWant ? `
+                    <button type="button" id="save-wantlist-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
+                      <i data-lucide="bookmark" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>${t("addToWantlistFull")}</span>
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+            ` : `
+              <div class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-3">
+                <div id="story-action-pills" class="mt-3.5 flex flex-wrap items-center gap-1.5">
+                  ${!inCrate ? `
+                    <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                      <span>${t("addToShelfFull")}</span>
+                    </button>
+                  ` : ''}
+                  ${!inDiscogsNow ? `
+                    <button type="button" id="story-add-discogs-pill" ${state.discogsBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition ${state.discogsBusy ? 'opacity-60 cursor-wait' : ''}">
+                      <i data-lucide="${state.discogsBusy ? 'loader-2' : 'disc-3'}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
+                      <span>${t("addToDiscogsFull")}</span>
+                    </button>
+                  ` : ''}
+                  ${inCrate && !activeTr ? `
+                    <button type="button" id="story-offer-transfer-btn" data-offer-transfer-album="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
+                      <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>${t("transferBtn")}</span>
+                    </button>
+                  ` : ''}
+                  ${activeTr && activeTr.canCancel ? `
+                    <button type="button" id="story-cancel-transfer-btn" data-transfer-id="${escapeHtml(activeTr.transfer.id)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-semibold transition">
+                      <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+                      <span>${t("cancelTransfer")}</span>
+                    </button>
+                  ` : ''}
+                  ${activeTr && activeTr.canAccept ? `
+                    <button type="button" id="story-accept-transfer-btn" data-transfer-id="${escapeHtml(activeTr.transfer.id)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/45 text-emerald-50 text-[11px] font-bold transition">
+                      <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                      <span>${t("acceptTransfer")}</span>
+                    </button>
+                  ` : ''}
+                  ${inCrate ? `
+                    <button type="button" id="story-condition-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryConditionEditor || storyCondSummary ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
+                      ${storyMediaCond || storySleeveCond
+                        ? `<span class="inline-flex items-center gap-1">${storyMediaCond ? `${EG_MEDIA_COND_ICON_SVG}<span>${escapeHtml(storyMediaCond)}</span>` : ''}${storyMediaCond && storySleeveCond ? '<span class="text-zinc-500">·</span>' : ''}${storySleeveCond ? `${EG_SLEEVE_COND_ICON_SVG}<span>${escapeHtml(storySleeveCond)}</span>` : ''}</span>`
+                        : `${EG_MEDIA_COND_ICON_SVG}<span>${t("conditionLabel")}</span>`}
+                    </button>
+                    <button type="button" id="story-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryCrateEditor || storyCrateObj ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
+                      <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400"></i>
+                      <span>${storyCrateObj ? `${t("crateLabel")} · ${escapeHtml(storyCrateObj.name)}` : t("crateLabel")}</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" id="story-just-bought-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${purchaseInfo && purchaseInfo.price != null ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'}">
+                    <i data-lucide="receipt" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>${purchaseInfo && purchaseInfo.price != null ? `Paid $${Number(purchaseInfo.price).toFixed(2)}` : t("justBought")}</span>
+                  </button>
+                  ${inCrate ? `
+                    <button type="button" id="story-remove-shelf-btn" data-remove-story-shelf="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      <span>${t("removeFromShelf")}</span>
+                    </button>
+                  ` : (inWant ? `
+                    <button type="button" id="story-remove-wantlist-btn" data-remove-story-wantlist="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      <span>${t("removeFromWantlist")}</span>
+                    </button>
+                  ` : '')}
+                </div>
+                ${inCrate && state.showStoryConditionEditor ? `
+                  <div id="story-condition-editor" class="p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold text-amber-300">${t("changeCondition")}</span>
+                      <button type="button" id="close-story-condition-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <select id="story-media-grade-select" data-story-media-grade="${album.id}" aria-label="Media condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                        ${condOptsStory.map(opt => `<option value="${opt}" ${storyMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: —'}</option>`).join('')}
+                      </select>
+                      <select id="story-sleeve-grade-select" data-story-sleeve-grade="${album.id}" aria-label="Sleeve condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                        ${condOptsStory.map(opt => `<option value="${opt}" ${storySleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: —'}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                ` : ''}
+                ${inCrate && state.showStoryCrateEditor ? `
+                  <div id="story-crate-editor" class="p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold text-amber-300">${t("assignCrate")}</span>
+                      <button type="button" id="close-story-crate-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
+                    </div>
+                    <select id="story-crate-select" data-story-crate-album="${album.id}" aria-label="Assign crate" class="crate-select w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                      <option value="" ${!storyCrateId ? 'selected' : ''}>${t("noCrate")}</option>
+                      ${state.crates.map(c => `<option value="${c.id}" ${storyCrateId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                ` : ''}
+                ${state.showPurchasePriceEditor ? `
+                  <form id="story-purchase-price-form" class="p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold text-amber-300">${t("recordPurchasePrice")}</span>
+                      <button type="button" id="close-purchase-editor-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <input id="purchase-price-input" type="number" step="0.01" min="0" inputmode="decimal" value="${escapeHtml(String(draftPriceVal))}" placeholder="Price paid ($)" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                      <select id="purchase-source-select" aria-label="Purchase source" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
+                        <option value="store" ${draftSrc === 'store' ? 'selected' : ''}>In Store</option>
+                        <option value="transfer" ${draftSrc === 'transfer' ? 'selected' : ''}>Transfer</option>
+                        <option value="discogs" ${draftSrc === 'discogs' ? 'selected' : ''}>Discogs</option>
+                        <option value="online" ${draftSrc === 'online' ? 'selected' : ''}>Online Retailer</option>
+                      </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <input id="purchase-store-input" type="text" value="${escapeHtml(String(draftStore))}" placeholder="Store or seller name (optional)" class="flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
+                      <button type="submit" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">Save</button>
+                    </div>
+                  </form>
+                ` : ''}
+              </div>
+
+              <div id="record-photos-section" class="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <i data-lucide="images" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                    <span class="text-[11px] font-bold text-zinc-200 truncate">${t("recordPhotos")}${recPhotos.length > 0 ? ` (${recPhotos.length})` : ''}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="record-add-photo-btn" ${photoBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-zinc-950 text-[11px] font-bold transition">
+                      <i data-lucide="${photoBusy ? 'loader-2' : 'camera'}" class="w-3 h-3 ${photoBusy ? 'animate-spin' : ''}"></i>
+                      <span>${photoBusy ? t("enhancingLabel") : t("takePhoto")}</span>
+                    </button>
+                    <button type="button" id="record-pick-photo-btn" ${photoBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
+                      <i data-lucide="image-plus" class="w-3 h-3 text-amber-400"></i>
+                      <span>${t("libraryBtn")}</span>
+                    </button>
+                  </div>
+                </div>
+                <input id="record-photo-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
+                <input id="record-photo-library-input" type="file" accept="image/*" multiple class="hidden" />
+                ${photoBusy ? `
+                  <div id="record-photo-processing-banner" class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center gap-2 text-[11px] text-amber-300">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 animate-pulse shrink-0"></i>
+                    <span>${escapeHtml(state.recordPhotoStatusText || 'Correcting glare, keystone & auto-cropping…')}</span>
+                  </div>
+                ` : ''}
+                ${recPhotos.length > 0 ? `
+                  <div id="record-photos-strip" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                    ${recPhotos.map((ph, idx) => {
+                      const corrList = [
+                        ph.corrections && ph.corrections.glareReduced ? 'Glare' : '',
+                        ph.corrections && ph.corrections.keystoneCorrected ? 'Keystone' : '',
+                        ph.corrections && ph.corrections.autoCropped ? 'Crop' : ''
+                      ].filter(Boolean);
+                      return `
+                        <div class="relative shrink-0 group">
+                          <button type="button" data-open-record-photo="${ph.id}" class="record-photo-thumb block w-16 h-16 rounded-xl overflow-hidden border border-zinc-700/90 hover:border-amber-400/80 bg-zinc-950 transition">
+                            <img src="${ph.dataUrl}" alt="Record photo ${idx + 1}" class="w-full h-full object-cover" />
+                          </button>
+                          ${corrList.length > 0 ? `<span title="${corrList.join(' · ')} corrected" class="pointer-events-none absolute bottom-1 left-1 px-1 py-0.2 rounded bg-black/75 text-[8.5px] font-semibold text-emerald-300 leading-tight">✓</span>` : ''}
+                          <button type="button" data-delete-record-photo="${ph.id}" aria-label="Delete photo ${idx + 1}" class="record-photo-delete-btn absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-950/90 border border-zinc-700 text-zinc-300 hover:text-rose-300 hover:border-rose-400 flex items-center justify-center text-[10px]">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                          </button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : `
+                  <p class="text-[10.5px] text-zinc-500">Snap sleeve, back cover, gatefold, or vinyl label — auto-fixes glare, keystone &amp; crop.</p>
+                `}
+              </div>
+
+              ${renderVinylSurfaceGraderCard(album)}
+            `}
+          </div>
+        `;
+      } else if (state.storySection === "story") {
         sectionHtml = `
           <div class="space-y-4">
             <div id="record-scope-album" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/80 border border-zinc-800/80">
               <span class="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"></span>
               <span class="text-[10px] font-bold uppercase tracking-wider text-sky-300">${t("scopeOverallAlbum")}</span>
             </div>
+            ${album.tagline ? `<p class="text-xs text-zinc-300 leading-relaxed italic border-l-2 border-amber-400/60 pl-3">${album.tagline}</p>` : ''}
             ${isLoadingStory ? `
               <div class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 flex items-center gap-2.5">
                 <i data-lucide="loader-2" class="w-4 h-4 text-amber-400 animate-spin shrink-0"></i>
@@ -21234,20 +21561,6 @@
               <div class="p-2.5 rounded-xl bg-black/70 border border-zinc-800 font-mono text-xs text-amber-200 break-all">
                 ${album.pressing.runoutSample}
               </div>
-              <div class="mt-3 space-y-2 text-xs">
-                <div class="flex justify-between gap-3">
-                  <span class="text-zinc-500">Pressing Plant</span>
-                  <span class="text-zinc-200 text-right">${renderPressingPlantValue(album.pressing.plants, true)}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span class="text-zinc-500">Catalog #</span>
-                  <span class="text-zinc-200 font-mono">${album.pressing.catalog}</span>
-                </div>
-                <div class="flex justify-between gap-3">
-                  <span class="text-zinc-500">Origin</span>
-                  <span class="text-zinc-200">${album.pressing.country}</span>
-                </div>
-              </div>
             </div>
 
             <!-- How to Spot an Original -->
@@ -21263,7 +21576,6 @@
               </ul>
             </div>
 
-            ${renderVinylSurfaceGraderCard(album)}
           </div>
         `;
       }
@@ -21343,23 +21655,13 @@
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
                 <span>${state.storyOriginTab === "scan" ? (t("tabScan") || "Lookup") : (state.storyOriginTab === "social" ? (t("tabSocial") || "Community") : (state.storyOriginTab === "activity" ? (t("tabActivity") || "Activity") : (t("tabCrate") || "Records")))}</span>
               </button>
-              <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-
+              <div class="flex items-center justify-end gap-1.5 shrink-0">
                 <button type="button" id="refresh-album-context-btn" title="Refresh Context (reload live metadata, story &amp; prices)" aria-label="Refresh Context" ${state.contextRefreshBusyId === album.id ? 'disabled' : ''} class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-amber-300 transition ${state.contextRefreshBusyId === album.id ? 'opacity-60' : ''}">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${state.contextRefreshBusyId === album.id ? 'animate-spin text-amber-400' : ''}"></i>
-                </button>
-                <button type="button" id="copy-cat-btn" title="Copy catalog number" class="px-2 py-0.5 rounded-md bg-transparent border border-dashed border-zinc-700/65 text-[10.5px] font-mono text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition">
-                  ${album.catalogNo}
                 </button>
                 <button type="button" id="story-share-social-btn" data-share-story-album="${album.id}" title="Share album" aria-label="Share album" class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-800/90 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700/70 text-amber-400 transition shrink-0">
                   <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                 </button>
-              ${inCrate ? `
-                <select id="story-move-crate-select" aria-label="Assign to crate" class="crate-select max-w-[120px] px-2 py-1 rounded-lg bg-zinc-950/60 border border-zinc-800/90 text-[11px] font-medium text-zinc-300 focus:outline-none focus:border-amber-400">
-                  <option value="">No crate</option>
-                  ${state.crates.map(c => `<option value="${c.id}" ${getAlbumCrateId(album.id) === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
-                </select>
-              ` : ''}
               </div>
             </div>
 
@@ -21544,241 +21846,62 @@
                     <i data-lucide="music" class="w-3 h-3"></i>
                     <span>${svc.name}</span>
                   </a>
-                  <button type="button" id="story-add-photos-studio-btn" data-studio-album-id="${escapeHtml(album.id)}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 hover:border-amber-400 text-[10px] font-semibold text-zinc-200 transition">
-                    <i data-lucide="camera" class="w-3 h-3 text-amber-400"></i>
-                    <span>Add Photos</span>
-                  </button>
+
                 </div>
               </div>
             </div>
 
-            <p class="text-xs text-zinc-300 mt-4 leading-relaxed italic border-l-2 border-amber-400/60 pl-3">
-              ${album.tagline}
-            </p>
-
-            <!-- State-Aware Record Action Pills & Purchase Price Tracker -->
             ${(() => {
               const inWant = isInWantlist(album.id);
-              const inDiscogsNow = isAlbumInDiscogs(album.id);
-              const activeTr = getActiveTransferForAlbum(album.id);
-              const purchaseInfo = getAlbumPurchaseInfo(album.id);
-              const draftPriceVal = purchaseInfo && purchaseInfo.price != null ? purchaseInfo.price : (state.storePriceDraftById[album.id] || "");
-              const draftSrc = (purchaseInfo && purchaseInfo.source) || (state.storeMode ? "store" : (activeTr ? "transfer" : "store"));
-              const draftStore = (purchaseInfo && purchaseInfo.storeName) || state.storeName || "";
-              const gradeRecStory = (loadVinylGradesStore()[album.id]) || {};
-              const storyMediaCond = normalizeConditionShort(gradeRecStory.playGrade || "");
-              const storySleeveCond = normalizeConditionShort(gradeRecStory.sleeveGrade || "");
-              const storyCondSummary = [storyMediaCond, storySleeveCond].filter(Boolean).join("/");
-              const storyCrateId = getAlbumCrateId(album.id);
-              const storyCrateObj = storyCrateId ? getCrateById(storyCrateId) : null;
-              const condOptsStory = ["", "M", "NM", "VG+", "VG", "G+", "G", "F/P"];
+              const gradeRecCompact = (loadVinylGradesStore()[album.id]) || {};
+              const mCond = normalizeConditionShort(gradeRecCompact.playGrade || "");
+              const sCond = normalizeConditionShort(gradeRecCompact.sleeveGrade || "");
+              const crateIdCompact = getAlbumCrateId(album.id);
+              const crateObjCompact = crateIdCompact ? getCrateById(crateIdCompact) : null;
               return `
-            <div id="record-scope-copy" class="mt-3.5 p-3 rounded-2xl bg-zinc-950/70 border border-zinc-800/90 space-y-2.5">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5">
-                  <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                  <span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">${t("scopeThisCopy")}</span>
-                </div>
-                <div id="story-quick-decision-bar" class="flex flex-wrap items-center gap-1">
-                  ${[
-                    ["held", t("actHold")],
-                    ["bought", t("actBought")],
-                    ["passed", t("actPass")],
-                    ["want", t("actWant")]
-                  ].map(([act, lbl]) => {
-                    const active = state.storyLastDecisionById && state.storyLastDecisionById[album.id] === act;
-                    return `<button type="button" data-story-decision="${act}" data-story-album-id="${escapeHtml(album.id)}" class="px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium transition ${active ? 'bg-zinc-200 text-zinc-950 border-zinc-200' : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}">${lbl}</button>`;
-                  }).join("")}
-                </div>
-              </div>
-            <div id="story-action-pills" class="mt-3.5 flex flex-wrap items-center gap-1.5">
-              ${!inCrate ? `
-                <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-bold transition">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                  <span>${t("addToShelfFull")}</span>
-                </button>
-              ` : ''}
-              ${!inDiscogsNow ? `
-                <button type="button" id="story-add-discogs-pill" ${state.discogsBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition ${state.discogsBusy ? 'opacity-60 cursor-wait' : ''}">
-                  <i data-lucide="${state.discogsBusy ? 'loader-2' : 'disc-3'}" class="w-3.5 h-3.5 text-amber-400 ${state.discogsBusy ? 'animate-spin' : ''}"></i>
-                  <span>${t("addToDiscogsFull")}</span>
-                </button>
-              ` : ''}
-              ${!inWant && !inCrate ? `
-                <button type="button" id="save-wantlist-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
-                  <i data-lucide="bookmark" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${t("addToWantlistFull")}</span>
-                </button>
-              ` : ''}
-              ${inCrate && !activeTr ? `
-                <button type="button" id="story-offer-transfer-btn" data-offer-transfer-album="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-amber-400 hover:text-zinc-950 border border-zinc-700 text-zinc-100 text-[11px] font-semibold transition">
-                  <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${t("transferBtn")}</span>
-                </button>
-              ` : ''}
-              ${activeTr && activeTr.canCancel ? `
-                <button type="button" id="story-cancel-transfer-btn" data-transfer-id="${escapeHtml(activeTr.transfer.id)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-semibold transition">
-                  <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
-                  <span>${t("cancelTransfer")}</span>
-                </button>
-              ` : ''}
-              ${activeTr && activeTr.canAccept ? `
-                <button type="button" id="story-accept-transfer-btn" data-transfer-id="${escapeHtml(activeTr.transfer.id)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-700/90 hover:bg-emerald-600/90 border border-emerald-500/45 text-emerald-50 text-[11px] font-bold transition">
-                  <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
-                  <span>${t("acceptTransfer")}</span>
-                </button>
-              ` : ''}
-              ${inCrate ? `
-                <button type="button" id="story-condition-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryConditionEditor || storyCondSummary ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                  ${storyMediaCond || storySleeveCond
-                    ? `<span class="inline-flex items-center gap-1">${storyMediaCond ? `${EG_MEDIA_COND_ICON_SVG}<span>${escapeHtml(storyMediaCond)}</span>` : ''}${storyMediaCond && storySleeveCond ? '<span class="text-zinc-500">·</span>' : ''}${storySleeveCond ? `${EG_SLEEVE_COND_ICON_SVG}<span>${escapeHtml(storySleeveCond)}</span>` : ''}</span>`
-                    : `${EG_MEDIA_COND_ICON_SVG}<span>${t("conditionLabel")}</span>`}
-                </button>
-                <button type="button" id="story-crate-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${state.showStoryCrateEditor || storyCrateObj ? 'bg-amber-400/15 border-amber-400/45 text-amber-200' : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'}">
-                  <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400"></i>
-                  <span>${storyCrateObj ? `${t("crateLabel")} · ${escapeHtml(storyCrateObj.name)}` : t("crateLabel")}</span>
-                </button>
-              ` : ''}
-              <button type="button" id="story-just-bought-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-semibold transition ${purchaseInfo && purchaseInfo.price != null ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'}">
-                <i data-lucide="receipt" class="w-3.5 h-3.5 text-amber-400"></i>
-                <span>${purchaseInfo && purchaseInfo.price != null ? `Paid $${Number(purchaseInfo.price).toFixed(2)}` : t("justBought")}</span>
-              </button>
-              ${inCrate ? `
-                <button type="button" id="story-remove-shelf-btn" data-remove-story-shelf="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  <span>${t("removeFromShelf")}</span>
-                </button>
-              ` : (inWant ? `
-                <button type="button" id="story-remove-wantlist-btn" data-remove-story-wantlist="${album.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold transition">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  <span>${t("removeFromWantlist")}</span>
-                </button>
-              ` : '')}
-            </div>
-            ${inCrate && state.showStoryConditionEditor ? `
-              <div id="story-condition-editor" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-bold text-amber-300">${t("changeCondition")}</span>
-                  <button type="button" id="close-story-condition-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <select id="story-media-grade-select" data-story-media-grade="${album.id}" aria-label="Media condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
-                    ${condOptsStory.map(opt => `<option value="${opt}" ${storyMediaCond === opt ? 'selected' : ''}>${opt ? 'Media: ' + opt : 'Media: —'}</option>`).join('')}
-                  </select>
-                  <select id="story-sleeve-grade-select" data-story-sleeve-grade="${album.id}" aria-label="Sleeve condition" class="crate-select px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
-                    ${condOptsStory.map(opt => `<option value="${opt}" ${storySleeveCond === opt ? 'selected' : ''}>${opt ? 'Sleeve: ' + opt : 'Sleeve: —'}</option>`).join('')}
-                  </select>
-                </div>
-              </div>
-            ` : ''}
-            ${inCrate && state.showStoryCrateEditor ? `
-              <div id="story-crate-editor" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-bold text-amber-300">${t("assignCrate")}</span>
-                  <button type="button" id="close-story-crate-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
-                </div>
-                <select id="story-crate-select" data-story-crate-album="${album.id}" aria-label="Assign crate" class="crate-select w-full px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
-                  <option value="" ${!storyCrateId ? 'selected' : ''}>${t("noCrate")}</option>
-                  ${state.crates.map(c => `<option value="${c.id}" ${storyCrateId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-                </select>
-              </div>
-            ` : ''}
-            ${state.showPurchasePriceEditor ? `
-              <form id="story-purchase-price-form" class="mt-2.5 p-3 rounded-2xl bg-zinc-950/90 border border-amber-400/35 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-bold text-amber-300">${t("recordPurchasePrice")}</span>
-                  <button type="button" id="close-purchase-editor-btn" class="text-[10.5px] text-zinc-400 hover:text-white">${t("close")}</button>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <input id="purchase-price-input" type="number" step="0.01" min="0" inputmode="decimal" value="${escapeHtml(String(draftPriceVal))}" placeholder="Price paid ($)" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <select id="purchase-source-select" aria-label="Purchase source" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-amber-400">
-                    <option value="store" ${draftSrc === 'store' ? 'selected' : ''}>In Store</option>
-                    <option value="transfer" ${draftSrc === 'transfer' ? 'selected' : ''}>Transfer</option>
-                    <option value="discogs" ${draftSrc === 'discogs' ? 'selected' : ''}>Discogs</option>
-                    <option value="online" ${draftSrc === 'online' ? 'selected' : ''}>Online Retailer</option>
-                  </select>
-                </div>
-                <div class="flex items-center gap-2">
-                  <input id="purchase-store-input" type="text" value="${escapeHtml(String(draftStore))}" placeholder="Store or seller name (optional)" class="flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400" />
-                  <button type="submit" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-bold shrink-0 transition">Save</button>
-                </div>
-              </form>
-            ` : ''}
-            </div>`;
-            })()}
-
-            <!-- Record Photos Gallery (Take / Add Photos with Glare, Keystone & Auto-Crop) -->
-            ${(() => {
-              const recPhotos = getRecordPhotos(album.id);
-              const photoBusy = state.recordPhotoBusyId === album.id;
-              return `
-                <div id="record-photos-section" class="mt-3.5 pt-3 border-t border-zinc-800/70 space-y-2">
-                  <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <i data-lucide="images" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
-                      <span class="text-[11px] font-bold text-zinc-200 truncate">${t("recordPhotos")}${recPhotos.length > 0 ? ` (${recPhotos.length})` : ''}</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      <button type="button" id="record-add-photo-btn" ${photoBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-zinc-950 text-[11px] font-bold transition">
-                        <i data-lucide="${photoBusy ? 'loader-2' : 'camera'}" class="w-3 h-3 ${photoBusy ? 'animate-spin' : ''}"></i>
-                        <span>${photoBusy ? t("enhancingLabel") : t("takePhoto")}</span>
+                <div id="record-hero-status-strip" class="mt-3 pt-2.5 border-t border-zinc-800/70 flex items-center justify-between gap-2 flex-wrap">
+                  <button type="button" data-story-section="copy" class="story-seg-btn inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200 hover:text-amber-300 transition min-w-0">
+                    <span class="w-1.5 h-1.5 rounded-full ${copyCtx.tone === 'emerald' ? 'bg-emerald-400' : (copyCtx.tone === 'sky' ? 'bg-sky-400' : (copyCtx.tone === 'violet' ? 'bg-violet-400' : 'bg-amber-400'))} shrink-0"></span>
+                    <span class="truncate">${escapeStoryText(copyCtx.label)}</span>
+                    ${mCond || sCond ? renderConditionBadgeHtml(mCond, sCond, "ml-0.5") : ''}
+                    ${crateObjCompact ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[10px] text-amber-300">${escapeStoryText(crateObjCompact.name)}</span>` : ''}
+                  </button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${!inCrate && !inWant ? `
+                      <button type="button" id="save-wantlist-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10.5px] font-semibold transition">
+                        <i data-lucide="bookmark" class="w-3 h-3 text-amber-400"></i>
+                        <span>${t("addToWantlistFull")}</span>
                       </button>
-                      <button type="button" id="record-pick-photo-btn" ${photoBusy ? 'disabled' : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 text-zinc-200 text-[11px] font-semibold transition">
-                        <i data-lucide="image-plus" class="w-3 h-3 text-amber-400"></i>
-                        <span>${t("libraryBtn")}</span>
+                    ` : ''}
+                    ${!inCrate && !copyCtx.readOnly ? `
+                      <button type="button" id="save-crate-btn" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[10.5px] font-bold transition">
+                        <i data-lucide="plus" class="w-3 h-3"></i>
+                        <span>${t("addToShelfFull")}</span>
                       </button>
-                    </div>
+                    ` : ''}
                   </div>
-                  <input id="record-photo-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
-                  <input id="record-photo-library-input" type="file" accept="image/*" multiple class="hidden" />
-                  ${photoBusy ? `
-                    <div id="record-photo-processing-banner" class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center gap-2 text-[11px] text-amber-300">
-                      <i data-lucide="sparkles" class="w-3.5 h-3.5 animate-pulse shrink-0"></i>
-                      <span>${escapeHtml(state.recordPhotoStatusText || 'Correcting glare, keystone & auto-cropping…')}</span>
-                    </div>
-                  ` : ''}
-                  ${recPhotos.length > 0 ? `
-                    <div id="record-photos-strip" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                      ${recPhotos.map((ph, idx) => {
-                        const corrList = [
-                          ph.corrections && ph.corrections.glareReduced ? 'Glare' : '',
-                          ph.corrections && ph.corrections.keystoneCorrected ? 'Keystone' : '',
-                          ph.corrections && ph.corrections.autoCropped ? 'Crop' : ''
-                        ].filter(Boolean);
-                        return `
-                          <div class="relative shrink-0 group">
-                            <button type="button" data-open-record-photo="${ph.id}" class="record-photo-thumb block w-16 h-16 rounded-xl overflow-hidden border border-zinc-700/90 hover:border-amber-400/80 bg-zinc-950 transition">
-                              <img src="${ph.dataUrl}" alt="Record photo ${idx + 1}" class="w-full h-full object-cover" />
-                            </button>
-                            ${corrList.length > 0 ? `<span title="${corrList.join(' · ')} corrected" class="pointer-events-none absolute bottom-1 left-1 px-1 py-0.2 rounded bg-black/75 text-[8.5px] font-semibold text-emerald-300 leading-tight">✓</span>` : ''}
-                            <button type="button" data-delete-record-photo="${ph.id}" aria-label="Delete photo ${idx + 1}" class="record-photo-delete-btn absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-950/90 border border-zinc-700 text-zinc-300 hover:text-rose-300 hover:border-rose-400 flex items-center justify-center text-[10px]">
-                              <i data-lucide="x" class="w-3 h-3"></i>
-                            </button>
-                          </div>
-                        `;
-                      }).join('')}
-                    </div>
-                  ` : `
-                    <p class="text-[10.5px] text-zinc-500">Snap sleeve, back cover, gatefold, or vinyl label — auto-fixes glare, keystone &amp; crop and keeps them in your Shelf.</p>
-                  `}
                 </div>
               `;
             })()}
           </div>
 
-          <!-- iOS 4-Way Segmented Control: Pressing | Story | Creators | Tracks -->
-          <div class="sticky top-0 z-20 px-5 py-3 bg-[#0c0c0f] border-b border-zinc-800/60">
-            <div class="eg-inpage-tab-bar grid grid-cols-4 p-1 rounded-xl bg-zinc-900 border border-zinc-800/80 text-[11px] font-medium gap-0.5">
+                    <!-- Clean Underline Scope Tab Bar: This Copy | This Pressing | Story | Creators | Tracks -->
+          <div class="sticky top-0 z-20 px-4 bg-[#0c0c0f] border-b border-zinc-800/80">
+            <div class="eg-inpage-tab-bar flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px] font-semibold">
               ${[
-                { id: "pressing", label: t("segPressing") },
+                { id: "copy", label: t("scopeThisCopy") },
+                { id: "pressing", label: t("scopeThisPressing") },
                 { id: "story", label: t("segStory") },
                 { id: "personnel", label: t("segWhoPlays") },
                 { id: "tracks", label: t("segTracks") || "Tracks" }
-              ].map(seg => `
-                <button type="button" data-story-section="${seg.id}" class="story-seg-btn py-1.5 px-1 rounded-lg truncate transition ${(state.storySection === seg.id || (seg.id === "pressing" && state.storySection === "discogs")) ? 'ios-segment-active eg-inpage-tab-active' : 'text-zinc-400 hover:text-zinc-200'}">
-                  ${seg.label}
-                </button>
-              `).join('')}
+              ].map(seg => {
+                const isActiveSeg = state.storySection === seg.id || (seg.id === "pressing" && state.storySection === "discogs");
+                return `
+                  <button type="button" data-story-section="${seg.id}" class="story-seg-btn shrink-0 px-2.5 py-2.5 border-b-2 transition ${isActiveSeg ? 'border-amber-400 text-amber-400 eg-inpage-tab-active' : 'border-transparent text-zinc-400 hover:text-zinc-200'}">
+                    ${seg.label}
+                  </button>
+                `;
+              }).join('')}
             </div>
           </div>
 
@@ -23884,7 +24007,15 @@
           ` : ''}
           ` : ''}
 
-          ${state.crateIds.length === 0 ? `
+          ${state.crateIds.length === 0 && (state.syncStatus === "syncing" || state.bootCloudSyncPending) ? `
+            <div id="shelf-initial-sync-state" class="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 rounded-3xl bg-zinc-900/40 border border-zinc-800/80">
+              <div class="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">
+                <i data-lucide="loader-2" class="w-6 h-6 text-amber-400 animate-spin"></i>
+              </div>
+              <h2 class="text-sm font-semibold text-white">Syncing your shelf…</h2>
+              <p class="text-xs text-zinc-400 mt-1 max-w-[230px] leading-relaxed">Loading your saved records from the cloud.</p>
+            </div>
+          ` : state.crateIds.length === 0 ? `
             <div class="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 rounded-3xl bg-zinc-900/40 border border-dashed border-zinc-800">
               <div class="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">
                 <i data-lucide="disc-3" class="w-7 h-7 text-amber-400"></i>
@@ -33366,7 +33497,7 @@
     }
 
     const LOOKUP_SWIPE_MODES = ["cover", "sound"];
-    const RECORD_SWIPE_SECTIONS = ["pressing", "story", "personnel", "tracks"];
+    const RECORD_SWIPE_SECTIONS = ["copy", "pressing", "story", "personnel", "tracks"];
     const COMMUNITY_SWIPE_SECTIONS = ["feed", "people", "transfers"];
 
     function returnFromStoryView() {
@@ -33766,7 +33897,7 @@
       });
     }
     loadUserPreferencesLocalAndNative();
-    restoreAuthSessionFromNativeAndRefresh();
+    const nativeAuthRestorePromise = Promise.resolve(restoreAuthSessionFromNativeAndRefresh()).catch(() => false);
     if (typeof loadSecretFromNative === "function" && !hasAnyDiscogsCredential()) {
       loadSecretFromNative("endgroove_discogs_creds_v1").then((rawKc) => {
         if (!rawKc || hasAnyDiscogsCredential()) return;
@@ -33786,12 +33917,24 @@
     getOrCreateClientQuotaId();
     initLocalFirstLayer();
     if (state.startScreenPreference === "shelf" && (!location || !String(location.search || "").includes("claim="))) state.activeTab = "crate";
-    maybeAutoOpenGuidedTour();
-    try {
-      if (!state.guidedTourOpen && !localStorage.getItem("endgroove_onboarding_v2_done") && state.crateIds.length === 0 && !state.authUser && typeof location !== "undefined" && !location.search.includes("claim=")) {
-        OnboardingGuideController.open();
-      }
-    } catch (_) {}
+    if (state.username && state.crateIds.length === 0 && canCallCloudApi()) {
+      state.bootCloudSyncPending = true;
+    }
+    const maybeOpenFirstRunOnboarding = () => {
+      if (hasLoggedInAccount() || state.crateIds.length > 0 || state.bootCloudSyncPending) return;
+      maybeAutoOpenGuidedTour();
+      try {
+        if (!state.guidedTourOpen && !localStorage.getItem("endgroove_onboarding_v2_done") && state.crateIds.length === 0 && !hasLoggedInAccount() && typeof location !== "undefined" && !location.search.includes("claim=")) {
+          OnboardingGuideController.open();
+          render();
+        }
+      } catch (_) {}
+    };
+    if (isNativeIOSApp() && !hasLoggedInAccount()) {
+      nativeAuthRestorePromise.finally(() => maybeOpenFirstRunOnboarding());
+    } else {
+      maybeOpenFirstRunOnboarding();
+    }
     render();
     try { checkIncomingClaimLinkOnBoot(); } catch (_) {}
     try {

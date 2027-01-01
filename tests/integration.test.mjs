@@ -887,7 +887,7 @@ test("Albums support private 1-5 black vinyl record ratings persisted per user w
   assert.equal(evalInApp(`getAlbumRating("kind-of-blue")`), 4);
 
   // Story view keeps #story-user-rating clean (Share/Transfer only; interactive rating moved to Share modal)
-  const storyHtml = evalInApp(`state.selectedAlbumId = "kind-of-blue"; renderStoryView();`);
+  const storyHtml = evalInApp(`state.selectedAlbumId = "kind-of-blue"; state.storySection = "copy"; renderStoryView();`);
   assert.ok(storyHtml.includes('id="story-action-pills"'), "Story view must render #story-action-pills block");
   assert.equal((storyHtml.match(/vinyl-point-filled/g) || []).length, 0, "Story view must not render inline interactive vinyl rating icons");
 
@@ -7771,6 +7771,7 @@ test("116. Record view rating bar wraps cleanly and keeps Rating label non-shrin
     ALBUMS["rt1"] = { id: "rt1", title: "Blue Train", artist: "John Coltrane", year: "1957", label: "Blue Note", genre: "Jazz", cover: "", tagline: "", story: [], tracks: [], personnel: [], pressing: {} };
     state.activeTab = "story";
     state.selectedAlbumId = "rt1";
+    state.storySection = "copy";
     render();
     return document.getElementById("app-viewport").innerHTML;
   })()`);
@@ -8075,8 +8076,8 @@ test("121. version string includes branch name via BUILD_BRANCH and stamp-build-
     if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
   }
   const { evalInApp } = createClientHarness();
-  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.22", "Unstamped git source stays clean without hardcoded branch");
-  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.22-osich");
+  assert.equal(evalInApp("formatVersionDisplay()"), "v0.2.23", "Unstamped git source stays clean without hardcoded branch");
+  assert.equal(evalInApp('(() => { return APP_VERSION ? `v${APP_VERSION}-osich` : ""; })()'), "v0.2.23-osich");
 });
 
 // 122. Native iOS app wrapper & CI workflow scaffold
@@ -8103,7 +8104,7 @@ test("122. iOS app scaffold exists with valid plist, asset manifests, and CI wor
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios"));
   assert.ok(projectYml.includes("PRODUCT_BUNDLE_IDENTIFIER: app.endgroove.ios.dev"));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.22"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.23"'));
   const plist = fs.readFileSync("ios/Endgroove/Info.plist", "utf8");
   assert.ok(plist.includes("NSCameraUsageDescription"));
   assert.ok(plist.includes("NSMicrophoneUsageDescription"));
@@ -8222,8 +8223,8 @@ test("125. App supports landscape mode, iPad multitasking, and tablet left navig
   assert.ok(plist.includes("UIInterfaceOrientationLandscapeRight"));
   const projectYml = fs.readFileSync("ios/project.yml", "utf8");
   assert.ok(projectYml.includes('TARGETED_DEVICE_FAMILY: "1,2"'));
-  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.22"'));
-  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "22"'));
+  assert.ok(projectYml.includes('MARKETING_VERSION: "0.2.23"'));
+  assert.ok(projectYml.includes('CURRENT_PROJECT_VERSION: "23"'));
   const wv = fs.readFileSync("ios/Endgroove/EndgrooveWebView.swift", "utf8");
   assert.ok(wv.includes("userInterfaceIdiom == .pad"));
   assert.ok(INDEX_HTML.includes("body.is-ipad"));
@@ -9628,7 +9629,7 @@ test("158. Large and XL font sizes apply root scale, un-truncate titles, and kee
     state.crateIds = ["xl-test"];
     state.activeTab = "story";
     state.selectedAlbumId = "xl-test";
-    state.storySection = "pressing";
+    state.storySection = "copy";
     render();
     const storyHtml = document.getElementById("app-viewport").innerHTML;
 
@@ -9883,7 +9884,7 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
   })()`);
   assert.ok(storyHtml.includes("Creators"), "Who Plays must be renamed to Creators");
   assert.ok(!storyHtml.includes("Who Plays"), "Old Who Plays label must be gone");
-  assert.ok(storyHtml.includes("grid-cols-4"), "Segmented control must be 4-way (Pressing | Story | Creators | Tracks)");
+  assert.ok(storyHtml.includes('data-story-section="copy"') && storyHtml.includes('data-story-section="pressing"') && storyHtml.includes('data-story-section="story"') && storyHtml.includes('data-story-section="personnel"') && storyHtml.includes('data-story-section="tracks"'), "Underline scope tab bar must expose This Copy | This Pressing | Story | Creators | Tracks");
   assert.ok(storyHtml.includes('id="pressing-discogs-card"'), "Discogs card must be merged inside Pressing tab");
   assert.ok(!storyHtml.includes('data-story-section="discogs"'), "Standalone Discogs segment button must be removed");
   assert.ok(!storyHtml.includes("bg-[#0c0c0f]/95 backdrop-blur-md"), "Top sticky segmented bar must not be blurred");
@@ -9895,6 +9896,7 @@ test("164. v0.1.79 unified record lists, state-aware Record View pills, Pressing
     state.discogsCollectionIds = [];
     state.transfers = [];
     state.selectedAlbumId = "kind-of-blue";
+    state.storySection = "copy";
     return renderStoryView();
   })()`);
   assert.ok(notOwnedPills.includes("Add to Shelf"), "Unowned record shows Add to Shelf pill");
@@ -10349,6 +10351,7 @@ test("169. v0.1.84 Select mode with list-specific actions, bulk & single Transfe
     state.shelfSection = "shelf";
     state.transfers = [];
     state.selectedAlbumId = "kind-of-blue";
+    state.storySection = "copy";
     state.showStoryConditionEditor = true;
     state.showStoryCrateEditor = true;
     const storyShelfHtml = renderStoryView();
@@ -10792,6 +10795,7 @@ test("v0.1.92: Lookup tab header, iOS 26 top blur fix, and Record View multi-pho
 
     state.selectedAlbumId = sampleId;
     state.activeTab = "story";
+    state.storySection = "copy";
     const storyHtml = renderStoryView();
     const shelfCardHtml = renderShelfAlbumCard(ALBUMS[sampleId]);
 
