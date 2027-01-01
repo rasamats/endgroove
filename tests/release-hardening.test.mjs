@@ -705,11 +705,14 @@ test("Hardening 18 (v0.2.26): Camera | Mic toggle, unified Settings gear icon, S
   // 1. Camera | Mic toggle uses camera + mic icons and labels
   assert.match(html, /id="scan-thumb-mode-toggle"[\s\S]*?data-lucide="camera"[\s\S]*?<span>Camera<\/span>[\s\S]*?data-lucide="mic"[\s\S]*?<span>Mic<\/span>/);
 
-  // 2. Settings icon in renderUnifiedListToolbar uses gear ("settings"), not sliders-horizontal
+  // 2. Settings icon uses sliders-horizontal consistently on Lookup, Records, and Activity
   const toolbarIdx = html.indexOf("function renderUnifiedListToolbar(");
   const toolbarSlice = html.slice(toolbarIdx, toolbarIdx + 6000);
-  assert.ok(toolbarSlice.includes('id="open-settings-modal-btn"') && toolbarSlice.includes('data-lucide="settings"'), "Unified toolbar Settings button must use settings gear icon");
-  assert.ok(!toolbarSlice.includes('data-lucide="sliders-horizontal"'), "Unified toolbar Settings button must not use sliders-horizontal");
+  assert.ok(toolbarSlice.includes('id="open-settings-modal-btn"') && toolbarSlice.includes('data-lucide="sliders-horizontal"'), "Unified toolbar Settings button must use sliders-horizontal icon");
+  const scanIdx = html.indexOf("function renderScanView()");
+  const scanSlice = html.slice(scanIdx, scanIdx + 6000);
+  assert.ok(scanSlice.includes('id="open-settings-modal-btn"') && scanSlice.includes('data-lucide="sliders-horizontal"'), "Lookup Settings button must use sliders-horizontal icon");
+  assert.ok(!html.includes("border-bottom: 1px solid rgba(63, 63, 70, 0.55);"), "Records list item .eg-card-main-btn must not render a leftover thin grey bottom line");
 
   // 3. No "My " prefix on Shelf / Wantlist switcher labels in English
   assert.ok(html.includes('"myShelfCollection": "Shelf"'));
